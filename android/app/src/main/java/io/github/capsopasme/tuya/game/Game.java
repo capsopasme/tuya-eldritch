@@ -4133,8 +4133,10 @@ public final class Game {
         Hero d = dd;
         d.dino = true;
         d.dinoT = 0;
-        d.dinoSq = 0.45;
+        d.dinoSq = 0.48;
         d.dinoSqV = 0;
+        d.dinoBelly = -0.35;
+        d.dinoBellyV = 8.0;
         d.dinoPh = d.dinoSpin = d.hop = d.hopV = 0;
         d.trick = TRICK_NONE;
         d.tuck = d.flare = 0;
@@ -4153,6 +4155,7 @@ public final class Game {
         if (!d.dino) return;
         d.dino = false;
         d.hop = d.hopV = d.dinoSpin = 0;
+        d.dinoBelly = d.dinoBellyV = 0;
         d.swim = 0;
         flipT = -1;
         dinoRunT = 0;
@@ -4164,18 +4167,21 @@ public final class Game {
         nextDinoSc = scoreAtY(topY) + (scared ? 80 : 0);
     }
 
-    /** 落地弹起的滑稽劲儿：恐龙压扁再拉长、主角被颠离鞍子、隔几跳连人带龙翻个跟头 */
+    /** 落地弹起的滑稽劲儿：恐龙软肚皮 duangduang 弹晃，主角被高高颠离恐龙像踩蹦床一样手舞足蹈再跌回鞍子 */
     private void dinoBounce(double x, double y, double power) {
         Hero d = dd;
-        d.dinoSq = Math.min(0.9, 0.55 * power);
+        d.dinoSq = Math.min(0.95, 0.58 * power);
         d.dinoSqV = 0;
-        d.hopV = 190 * power;
+        d.dinoBelly = -0.38 * power;
+        d.dinoBellyV = 10.5 * power;
+        d.hopV = 385 * power;
+        d.swim = Math.max(d.swim, 0.55);
         dinoJumps++;
-        if ((dinoJumps % 3 == 0 || power > 1) && flipT < 0) {
+        if ((dinoJumps % 2 == 0 || power > 1) && flipT < 0) {
             flipT = 0;
             flipDir = d.vx < -25 ? -1 : d.vx > 25 ? 1 : d.facing;
         }
-        if (dinoJumps % 4 == 2) popText(x, y - 74, DINO_YELL[(int) (rnd() * DINO_YELL.length)], 19, 0x9cf45e, 0, 0.7);
+        if (dinoJumps % 4 == 2) popText(x, y - 82, DINO_YELL[(int) (rnd() * DINO_YELL.length)], 19, 0x9cf45e, 0, 0.7);
         puff(x, y, 8, 170);
         shockwave(x, y, 265, 2.8, 0x9ef46a, 0.25, 0.32, 0);
         burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
@@ -4185,27 +4191,35 @@ public final class Game {
     private void dinoStep(double dt, int st) {
         Hero d = dd;
         d.dinoT += dt;
-        d.dinoSqV += (-230 * d.dinoSq - 9 * d.dinoSqV) * dt; // 压扁 -> 弹长 -> 晃几下
-        d.dinoSq = clamp(d.dinoSq + d.dinoSqV * dt, -0.6, 0.9);
+        d.dinoSqV += (-220 * d.dinoSq - 8.5 * d.dinoSqV) * dt; // 压扁 -> 弹长 -> 晃几下
+        d.dinoSq = clamp(d.dinoSq + d.dinoSqV * dt, -0.65, 0.95);
+        d.dinoBellyV += (-160 * d.dinoBelly - 5.0 * d.dinoBellyV) * dt; // 软肚肚低阻尼果冻回弹（duangduang）
+        d.dinoBelly = clamp(d.dinoBelly + d.dinoBellyV * dt, -0.75, 0.95);
         d.dinoPh += dt * (5 + 24 * clamp(-d.vy / C.DINO_V, 0, 1)); // 腿在半空蹬个不停
-        d.hopV -= 1000 * dt;
+        d.hopV -= 1050 * dt;
         d.hop += d.hopV * dt;
         if (d.hop < 0) {
             d.hop = 0;
-            d.hopV = d.hopV < -70 ? -d.hopV * 0.35 : 0;
+            if (d.hopV < -90) {
+                d.dinoSq = Math.max(d.dinoSq, 0.36);
+                d.dinoBellyV += 6.8;
+                d.hopV = -d.hopV * 0.28;
+            } else {
+                d.hopV = 0;
+            }
         }
         if (flipT >= 0) {
             flipT += dt;
-            double u = flipT / 0.62;
+            double u = flipT / 0.68;
             d.dinoSpin = ease2(u) * TAU * flipDir;
             if (u >= 1) {
                 flipT = -1;
                 d.dinoSpin = 0;
             }
         }
-        boolean flail = st == NORMAL && (d.vy < -240 || d.hop > 4);
-        d.swim += ((flail ? 1 : 0) - d.swim) * ease(14, dt);
-        d.swimPh += dt * TAU * 2.7;
+        boolean flail = st == NORMAL && (d.vy < -160 || d.hop > 2);
+        d.swim += ((flail ? 1 : 0) - d.swim) * ease(22, dt);
+        d.swimPh += dt * TAU * 3.1;
         if (d.vy < -380) {
             ghostT = Math.max(ghostT, 0.05);
             ghostGap = 0.05;
@@ -4305,6 +4319,8 @@ public final class Game {
         }
     }
 
+    private static final int[] BLOOD_PETALS = {0xffff384a, 0xff8c0a22, 0xffffe8ec};
+
     /** 伏诛的那一下 */
     void bossKilled(int kind) {
         int n0 = fx.size();
@@ -4312,25 +4328,37 @@ public final class Game {
         score = (int) Math.floor(maxH / 2) + bonus;
         double x = boss.x, y = camY + boss.y;
         boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
-        int main = bl ? 0xff2a3a : dr ? 0xff9a24 : 0xffe27a;
-        hitStop = (dr || bl) ? 0.12 : 0.14;
-        shake = (dr || bl) ? 15 : 14;
-        flash = (dr || bl) ? 0.62 : 0.8;
-        flashCol = bl ? 0xff182a : dr ? 0xffb838 : 0xffffff;
+        int main = bl ? 0xff2840 : dr ? 0xffc038 : 0xffe27a;
         sfx(Snd.BOSS_DIE);
         if (dr || bl) {
+            // 第一幕：干净极致的黑白水墨一闪 + 单道决绝太刀斩痕（零杂乱糊屏粒子）
+            hitStop = 0.135;
+            shake = 14;
+            flash = 0.72;
+            flashCol = dr ? 0xfff5d4 : 0xfff0f4;
             impactKind = bl ? 2 : 1;
-            impactT = impactMax = 0.14;
+            impactT = impactMax = 0.22;
             sfx(Snd.INK_CLEAVE);
-            inkSlash(x, y, bl ? -0.52 : -2.35, 2.8, 146, 26, 0x0b080e, main, 0.58, 0);
-            inkSplat(x, y, 132, 14, bl ? 0x18080e : 0x1a1008, 0.72, 0);
-            inkRing(x, y, 760, 11, 0x0f0b10, 1, 0.78, 0);
+            if (dr) {
+                inkSlash(x, y, -1.52, 3.0, 210, 26, 0x0b0704, 0xffd050, 0.45, 0);
+                inkRing(x, y, 760, 5, 0x100b06, 1, 0.46, 0);
+            } else {
+                inkSlash(x, y, -0.58, 3.0, 195, 22, 0x09050c, 0xff2840, 0.48, 0);
+                inkSlash(x, y, 2.54, 2.9, 188, 20, 0x09050c, 0xffffff, 0.46, 0.025);
+                inkRing(x, y, 760, 5, 0x12060c, 1, 0.46, 0);
+            }
+            popText(W / 2, y + 114, dr ? "苍龙 · 断天" : "修罗 · 一闪", 38, main, 0.14, 1.85);
+        } else {
+            hitStop = 0.14;
+            shake = 14;
+            flash = 0.8;
+            flashCol = 0xffffff;
+            shockwave(x, y, 900, 10, main, 1, 0.7, 0);
+            shockwave(x, y, 650, 4, 0xffffff, 1, 0.6, 0.05);
+            rays(x, y, 24, 0, (TAU * 23) / 24, 260, 5, main, 0.6, 0);
+            glow(x, y, 220, main, 0.7, 0);
+            popText(W / 2, y + 96, "弑神!!", 42, main, 0.1, 2.1);
         }
-        shockwave(x, y, 900, 10, main, 1, 0.7, 0);
-        shockwave(x, y, 650, 4, 0xffffff, 1, 0.6, 0.05);
-        rays(x, y, 24, 0, (TAU * 23) / 24, 260, 5, main, 0.6, 0);
-        glow(x, y, 220, main, 0.7, 0);
-        popText(W / 2, y + 96, dr ? "苍龙·墨焚天!!" : bl ? "血斩·神灭!!" : "弑神!!", 42, main, 0.1, 2.1);
         pinFrom(n0);
     }
 
@@ -4339,76 +4367,31 @@ public final class Game {
         int n0 = fx.size();
         double x = boss.x, y = camY + boss.y;
         int kind = boss.killKind;
-        if (kind == Boss.KILL_BLOOD) {
-            // 慢动作修罗水墨斩：血雷连劈 + 墨刃居合 -> 黑白红一闪十字大斩 -> 裂解化墨
-            for (int i = 0; i < 3; i++) {
-                if (crossed(prev, now, 0.07 + i * 0.09)) {
-                    double tx = x + (i - 1) * 42, ty = y + (i == 1 ? -8 : 16);
-                    double ang = i == 0 ? -0.7 : i == 1 ? 2.4 : 0.15;
-                    strikeBolt(tx + (rnd() - 0.5) * 110, camY - 20, tx, ty, 12);
-                    inkSlash(tx, ty, ang, 2.3, 98, 16, 0x0d080d, 0xff2838, 0.42, 0);
-                    inkSplat(tx, ty, 92, 9, 0x18080e, 0.48, 0);
-                    glow(tx, ty, 84, 0xff2a3a, 0.28, 0);
-                    shake = Math.max(shake, 11);
-                    sfx(Snd.ZAP);
-                }
+        boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
+        if (dr || bl) {
+            // 第二幕（0.18 ~ 0.88s）：静默断离留白——仅在裂缝边缘飘起几缕轻烟余烬
+            if (crossed(prev, now, 0.36) || crossed(prev, now, 0.62)) {
+                burst(x, y, 4, 18, -PI * 0.7, -PI * 0.3, 28, 76, -80, 1.0, 2.0, 4.0, 0.45, 0.75, 16, SH_FD, dr ? EMBER : BLOOD_PETALS);
             }
-            if (crossed(prev, now, 0.42)) {
-                impactKind = 2;
-                impactT = impactMax = 0.20;
-                hitStop = Math.max(hitStop, 0.095);
-                inkSlash(x, y, -0.62, 2.9, 176, 28, 0x0a070c, 0xff2838, 0.75, 0);
-                inkSlash(x, y, 2.52, 2.9, 176, 28, 0x0a070c, 0xffffff, 0.75, 0.02);
-                inkSplat(x, y, 155, 16, 0x0c080e, 0.88, 0);
-                inkSplat(x, y, 115, 10, 0x8c0c1c, 0.85, 0.02);
-                inkRing(x, y, 960, 12, 0x0b080e, 1, 0.92, 0);
-                inkRing(x, y, 680, 6, 0x9c0e22, 1, 0.85, 0.04);
-                strikeBolt(x - 185, y - 115, x + 185, y + 110, 22);
-                strikeBolt(x + 185, y - 115, x - 185, y + 110, 22);
-                flash = Math.max(flash, 0.72);
-                flashCol = 0xfff0f2;
+            // 第三幕（0.88s）：收刀归鞘·一记干净通透的极意碎裂！
+            if (crossed(prev, now, 0.88)) {
+                impactKind = bl ? 2 : 1;
+                impactT = impactMax = 0.14;
+                hitStop = Math.max(hitStop, 0.07);
                 shake = 17;
+                flash = Math.max(flash, 0.68);
+                flashCol = bl ? 0xfff0f4 : 0xfff8e2;
                 sfx(Snd.INK_CLEAVE);
-                sfx(Snd.BLOOD_END);
+                sfx(dr ? Snd.ULT_BOOM : Snd.BLOOD_END);
+                inkRing(x, y, 960, 9, dr ? 0x140d06 : 0x12060c, 1, 0.72, 0);
+                shockwave(x, y, 820, 6, dr ? 0xffb830 : 0xff2840, 1, 0.62, 0);
+                shockwave(x, y, 560, 3, 0xffffff, 1, 0.50, 0.04);
+                for (int i = -1; i <= 1; i += 2) dust(x + i * 38, y + (bl ? i * 16 : 0), 78, 92, 160, true, 1.3, -44, 0);
+                burst(x, y, 22, 24, -PI * 0.85, -PI * 0.15, 70, 260, -160, 1.2, 2.2, 5.2, 0.65, 1.35, 22, SH_SSD, dr ? EMBER : BLOOD_PETALS);
             }
-            if (crossed(prev, now, 0.65) || crossed(prev, now, 1.05)) {
-                for (int i = -1; i <= 1; i += 2) dust(x + i * 44, y, 86, 100, 190, true, 1.5, -38, 0);
-                inkSplat(x, y, 110, 8, 0x16080d, 0.55, 0);
+            if (crossed(prev, now, 1.38)) {
+                popText(W / 2, y + 132, "+" + C.BOSS_SCORE + "分", 28, 0xffd848, 0.1, 1.45);
             }
-        } else if (kind == Boss.KILL_DRAGON) {
-            // 慢动作苍龙水墨破神：龙爪墨痕撕裂 -> 黑白金焰破灭一闪 -> 灼焰墨尘
-            for (int i = 0; i < 4; i++) {
-                if (crossed(prev, now, 0.08 + i * 0.09)) {
-                    double bx = x + (i - 1.5) * 34, by = y + (rnd() - 0.5) * 44;
-                    double ang = (i % 2 == 0 ? -0.8 : 2.3) + (rnd() - 0.5) * 0.3;
-                    dragonBlastFx(bx, by, 0);
-                    inkSlash(bx, by, ang, 2.35, 104, 17, 0x120d08, 0xffaa28, 0.44, 0);
-                    inkSplat(bx, by, 96, 9, 0x18100a, 0.48, 0);
-                    shake = Math.max(shake, 11);
-                    if (i % 2 == 0) sfx(Snd.BOOM);
-                }
-            }
-            if (crossed(prev, now, 0.45)) {
-                impactKind = 1;
-                impactT = impactMax = 0.20;
-                hitStop = Math.max(hitStop, 0.095);
-                inkSlash(x, y, -1.57, 3.0, 180, 30, 0x0e0a06, 0xffb830, 0.78, 0);
-                inkSlash(x, y, -0.35, 2.7, 160, 22, 0x0e0a06, 0xffffff, 0.72, 0.02);
-                inkSplat(x, y, 158, 16, 0x0e0a08, 0.88, 0);
-                inkRing(x, y, 960, 12, 0x140d08, 1, 0.92, 0);
-                inkRing(x, y, 720, 7, 0xff9820, 1, 0.85, 0.04);
-                flash = Math.max(flash, 0.72);
-                flashCol = 0xfff6dc;
-                shake = 17;
-                sfx(Snd.INK_CLEAVE);
-                sfx(Snd.BOOM);
-            }
-            if (crossed(prev, now, 0.72) || crossed(prev, now, 1.15)) {
-                for (int i = -1; i <= 1; i += 2) dust(x + i * 38, y, 80, 96, 170, true, 1.4, -46, 0);
-                inkSplat(x, y, 105, 8, 0x160e08, 0.55, 0);
-            }
-            if (now < 1.45 && fx.size() < 300)
-                burst(x + (rnd() - 0.5) * 100, y + 30, 2, 0, -PI * 0.75, -PI * 0.25, 120, 420, -180, 1.4, 3, 6, 0.4, 0.8, 10, SH_FD, EMBER);
         } else {
             for (int i = 0; i < 12; i++) {
                 if (crossed(prev, now, 0.1 + i * 0.13)) {
@@ -4420,19 +4403,19 @@ public final class Game {
                     if (i % 3 == 0) sfx(Snd.FIREBALL);
                 }
             }
-        }
-        if (crossed(prev, now, 1.75)) {
-            // 最后那一下大爆
-            shockwave(x, y, 1100, 12, 0xffffff, 1, 0.8, 0);
-            shockwave(x, y, 800, 7, 0xffc23a, 1, 0.8, 0.08);
-            shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
-            rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
-            burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
-            popText(W / 2, y + 138, "+" + C.BOSS_SCORE + "分", 28, 0xffd020, 0.15, 1.5);
-            shake = 15;
-            flash = Math.max(flash, 0.65);
-            flashCol = 0xffffff;
-            sfx(Snd.BOOM);
+            if (crossed(prev, now, 1.75)) {
+                // 最后那一下大爆
+                shockwave(x, y, 1100, 12, 0xffffff, 1, 0.8, 0);
+                shockwave(x, y, 800, 7, 0xffc23a, 1, 0.8, 0.08);
+                shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
+                rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
+                burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
+                popText(W / 2, y + 138, "+" + C.BOSS_SCORE + "分", 28, 0xffd020, 0.15, 1.5);
+                shake = 15;
+                flash = Math.max(flash, 0.65);
+                flashCol = 0xffffff;
+                sfx(Snd.BOOM);
+            }
         }
         pinFrom(n0);
     }

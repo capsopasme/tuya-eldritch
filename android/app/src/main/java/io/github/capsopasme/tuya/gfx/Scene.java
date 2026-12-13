@@ -345,14 +345,26 @@ public final class Scene {
             hero.drawAt(d, x, y, v.s);
             return;
         }
-        // 骑着小恐龙：后半身、主角、脑袋三层叠起来；翻跟头时连人带龙一起转
+        // 骑着小恐龙：恐龙独自 duangduang 弹跃接住，主角大幅脱离恐龙在空中像踩蹦床般手舞足蹈+拙萌翻腾再落回鞍上
         boolean d3 = hero.use3d && dino3d != null && dino3d.ok();
         Canvas c = pen.c;
+        float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
+        float wobbleX = d.hop > 2 ? (float) Math.sin(d.swimPh * 0.72) * 5.2f * clamp((float) d.hop / 45f, 0f, 1f) : 0f;
+        float hx = x + wobbleX;
+        float hy = y - saddle(d);
         c.save();
-        if (d.dinoSpin != 0) c.rotate(deg((float) d.dinoSpin), x, y - 24);
+        c.rotate(tilt, x, y - 14);
         if (d3) dino3d.drawBack(c, d, x, y, v.s, pen.ga);
         else bossArt.dinoBack(x, y, d);
-        hero.drawAt(d, x, y - saddle(d), v.s);
+        c.restore();
+
+        c.save();
+        if (d.dinoSpin != 0) c.rotate(deg((float) d.dinoSpin), hx, hy - 18f * HeroArt.HS);
+        hero.drawAt(d, hx, hy, v.s);
+        c.restore();
+
+        c.save();
+        c.rotate(tilt, x, y - 14);
         if (d3) dino3d.drawFront(c, d, x, y, v.s, pen.ga);
         else bossArt.dinoFront(x, y, d);
         c.restore();

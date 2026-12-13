@@ -68,10 +68,52 @@ public final class EldritchArt {
     private final float[] impAccLines = new float[22 * 4];
     private final float[] zaTickLines = new float[36 * 4];
     private final float[] zaRayLines = new float[28 * 4];
-    private Object auraShader, beamShader, inkShader, zaShader;
+    private Object auraShader, beamShader, inkShader, zaShader, peekEyeShader;
     private boolean agslReady;
 
-    // AGSL 着色器：异界邪神威压暗流 + 仙海光束脉冲 + 宣纸水墨定格 + JOJO 时停波
+    // AGSL 着色器：异界邪神恐怖动态竖瞳特写 + JOJO 时停波 + 威压暗流 + 宣纸水墨定格
+    private static final String PEEK_EYE_AGSL =
+            "uniform float2 uCenter; uniform float2 uHalf; uniform float2 uLook; uniform float uTime; uniform float uOpen; uniform float uSlit; uniform float uAlpha;\n"
+            + "half4 main(float2 p) {\n"
+            + "  float2 q = (p - uCenter) / max(uHalf, float2(1.0));\n"
+            + "  if (abs(q.x) > 1.38 || abs(q.y) > 1.65) return half4(0.0);\n"
+            + "  float edgeWob = sin(q.x * 13.0 + uTime * 3.2) * 0.04 + cos(q.x * 27.0 - uTime * 2.1) * 0.02;\n"
+            + "  float span = max(0.02, uOpen) * max(0.0, 1.0 - q.x * q.x * 0.94);\n"
+            + "  float lidDist = abs(q.y) - (span + edgeWob * uOpen);\n"
+            + "  float voidA = exp(-max(0.0, lidDist) * 3.6) * smoothstep(1.36, 0.42, length(q));\n"
+            + "  float eyeMask = 1.0 - smoothstep(-0.045, 0.028, lidDist);\n"
+            + "  float rad = length(q * float2(0.95, 1.15));\n"
+            + "  float a = atan(q.y, q.x + 1e-4);\n"
+            + "  float vraw = abs(sin(a * 14.0 + sin(rad * 14.0 - uTime * 3.6) * 1.4)) * abs(cos(a * 23.0 - rad * 18.0 + uTime * 2.4));\n"
+            + "  float veins = (1.0 - smoothstep(0.0, 0.14, vraw)) * smoothstep(0.22, 0.85, rad) * (0.72 + 0.28 * sin(uTime * 8.0 + rad * 6.0));\n"
+            + "  float3 sclera = mix(float3(0.24, 0.08, 0.06), float3(0.03, 0.01, 0.02), clamp(rad * 0.92, 0.0, 1.0));\n"
+            + "  sclera += float3(0.98, 0.16, 0.08) * veins * 1.25;\n"
+            + "  float2 g = q - uLook * float2(0.34, 0.22);\n"
+            + "  float irR = length(g * float2(1.42, 0.82));\n"
+            + "  float ia = atan(g.y, g.x + 1e-4);\n"
+            + "  float fib = 0.5 + 0.5 * sin(ia * 30.0 + sin(irR * 22.0 - uTime * 4.5));\n"
+            + "  float rune = exp(-pow((irR - 0.34) * 30.0, 2.0)) * (0.55 + 0.45 * sin(ia * 8.0 - uTime * 3.2));\n"
+            + "  float3 irisCol = mix(float3(0.98, 0.18, 0.05), float3(1.0, 0.76, 0.16), fib * 0.72 + (1.0 - clamp(irR / 0.48, 0.0, 1.0)) * 0.35);\n"
+            + "  irisCol += float3(1.0, 0.94, 0.48) * rune;\n"
+            + "  float irisM = 1.0 - smoothstep(0.45, 0.50, irR);\n"
+            + "  float corona = exp(-pow((irR - 0.48) * 16.0, 2.0));\n"
+            + "  float3 eyeC = mix(sclera, irisCol, irisM) + float3(0.95, 0.25, 0.08) * corona * 0.65;\n"
+            + "  float slitW = mix(0.095, 0.022, uSlit);\n"
+            + "  float pupR = length(float2(g.x / slitW, g.y / 0.42));\n"
+            + "  float pupM = 1.0 - smoothstep(0.80, 1.02, pupR);\n"
+            + "  float pupRim = exp(-pow((pupR - 1.05) * 4.2, 2.0));\n"
+            + "  eyeC = mix(eyeC, float3(0.02, 0.005, 0.015), pupM) + float3(1.0, 0.72, 0.28) * pupRim * 0.72;\n"
+            + "  float gl1 = exp(-dot(q - float2(-0.18, -0.14 * max(0.3, uOpen)), q - float2(-0.18, -0.14 * max(0.3, uOpen))) * 95.0);\n"
+            + "  float gl2 = exp(-dot(q - float2(0.16, 0.10 * max(0.3, uOpen)), q - float2(0.16, 0.10 * max(0.3, uOpen))) * 220.0);\n"
+            + "  float lidSh = smoothstep(0.0, 0.28, -lidDist);\n"
+            + "  eyeC = eyeC * (0.48 + 0.52 * lidSh) + float3(1.0, 0.96, 0.90) * (gl1 * 0.95 + gl2 * 0.65);\n"
+            + "  float rimFire = exp(-pow(lidDist * 26.0, 2.0)) * smoothstep(1.05, 0.15, abs(q.x));\n"
+            + "  float3 shroud = float3(0.02, 0.004, 0.03) + float3(0.85, 0.10, 0.08) * rimFire * 0.9;\n"
+            + "  float3 outC = mix(shroud, eyeC, eyeMask);\n"
+            + "  float outA = clamp(max(voidA * 0.96, eyeMask) * uAlpha, 0.0, 1.0);\n"
+            + "  return half4(outC * outA, outA);\n"
+            + "}\n";
+
     private static final String ZA_AGSL =
             "uniform float2 uCenter; uniform float uRad; uniform float uEdgeW; uniform float uTime; uniform float uFade; uniform float uExpand;\n"
             + "half4 main(float2 p) {\n"
@@ -211,12 +253,14 @@ public final class EldritchArt {
                 inkShader = new RuntimeShader(INK_PAPER_AGSL);
                 beamShader = new RuntimeShader(BEAM_AGSL);
                 zaShader = new RuntimeShader(ZA_AGSL);
+                peekEyeShader = new RuntimeShader(PEEK_EYE_AGSL);
                 agslReady = true;
             } catch (Throwable ignored) {
                 auraShader = null;
                 inkShader = null;
                 beamShader = null;
                 zaShader = null;
+                peekEyeShader = null;
                 agslReady = false;
             }
         }
@@ -473,41 +517,57 @@ public final class EldritchArt {
             drawImpactFallback(p, v, cx, cy, accent, fade);
         }
 
-        // 集中线放射黑墨撕裂 + 朱红落款印章震波（批量提交，所有 API 均绘）
+        // 极简凌厉动漫一闪方向集中线（保留大幅留白与高反差剪影，不糊画面）
         float ga0 = p.ga;
         p.ga = ga0 * fade;
-        int nThin = 0, nThick = 0, nAcc = 0;
-        final int spikes = 22;
-        for (int i = 0; i < spikes; i++) {
-            float a = i * TAU / spikes + (bl ? 0.14f : 0.05f) * i;
-            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            float r0 = 36f + (i % 3) * 28f;
-            float r1 = v.H * 0.85f;
-            float x0 = cx + ca * r0, y0 = cy + sa * r0;
-            float x1 = cx + ca * r1, y1 = cy + sa * r1;
-            if (i % 5 == 0) {
-                impAccLines[nAcc++] = x0;
-                impAccLines[nAcc++] = y0;
-                impAccLines[nAcc++] = x1;
-                impAccLines[nAcc++] = y1;
-            } else if ((i & 3) < 2) {
-                impThinLines[nThin++] = x0;
-                impThinLines[nThin++] = y0;
-                impThinLines[nThin++] = x1;
-                impThinLines[nThin++] = y1;
-            } else {
-                impThickLines[nThick++] = x0;
-                impThickLines[nThick++] = y0;
-                impThickLines[nThick++] = x1;
-                impThickLines[nThick++] = y1;
+        int nThin = 0, nAcc = 0;
+        if (dr || bl) {
+            float baseAng = bl ? -0.45f : -1.52f;
+            for (int i = 0; i < 8; i++) {
+                float a = baseAng + (i - 3.5f) * 0.24f + ((i & 1) == 0 ? 0f : 3.14159f);
+                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                float r0 = 78f + (i % 3) * 32f;
+                float r1 = v.H * 0.78f;
+                float x0 = cx + ca * r0, y0 = cy + sa * r0;
+                float x1 = cx + ca * r1, y1 = cy + sa * r1;
+                if ((i & 3) == 0) {
+                    impAccLines[nAcc++] = x0; impAccLines[nAcc++] = y0;
+                    impAccLines[nAcc++] = x1; impAccLines[nAcc++] = y1;
+                } else {
+                    impThinLines[nThin++] = x0; impThinLines[nThin++] = y0;
+                    impThinLines[nThin++] = x1; impThinLines[nThin++] = y1;
+                }
             }
+            p.lines(impThinLines, nThin, 0xc808060a, 2.0f);
+            p.lines(impAccLines, nAcc, Pen.rgba(accent, 0.88f), 2.8f);
+            if (dr) {
+                p.line(cx + 16, cy - 160, cx - 16, cy + 160, 0xf5ffffff, 4.2f);
+            } else {
+                p.line(cx - 190, cy - 108, cx + 190, cy + 108, 0xf5ffffff, 4.0f);
+                p.line(cx + 190, cy - 108, cx - 190, cy + 108, Pen.rgba(accent, 0.92f), 3.4f);
+            }
+        } else {
+            final int spikes = 14;
+            for (int i = 0; i < spikes; i++) {
+                float a = i * TAU / spikes;
+                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                float r0 = 56f + (i % 3) * 28f;
+                float r1 = v.H * 0.80f;
+                float x0 = cx + ca * r0, y0 = cy + sa * r0;
+                float x1 = cx + ca * r1, y1 = cy + sa * r1;
+                if (i % 4 == 0) {
+                    impAccLines[nAcc++] = x0; impAccLines[nAcc++] = y0;
+                    impAccLines[nAcc++] = x1; impAccLines[nAcc++] = y1;
+                } else {
+                    impThinLines[nThin++] = x0; impThinLines[nThin++] = y0;
+                    impThinLines[nThin++] = x1; impThinLines[nThin++] = y1;
+                }
+            }
+            p.lines(impThinLines, nThin, 0xd008060a, 2.2f);
+            p.lines(impAccLines, nAcc, Pen.rgba(accent, 0.85f), 3.0f);
+            p.line(cx - 210, cy - 120, cx + 210, cy + 120, 0xeeffffff, 3.8f);
+            if (ult) p.line(cx + 210, cy - 120, cx - 210, cy + 120, Pen.rgba(accent, 0.9f), 3.4f);
         }
-        p.lines(impThinLines, nThin, 0xd808060a, 2.2f);
-        p.lines(impThickLines, nThick, 0xd808060a, 4.8f);
-        p.lines(impAccLines, nAcc, Pen.rgba(accent, 0.85f), 3.4f);
-        // 高反差斩击白昼裂光线
-        p.line(cx - 210, cy - 120, cx + 210, cy + 120, 0xeeffffff, 3.8f);
-        if (bl || ult) p.line(cx + 210, cy - 120, cx - 210, cy + 120, Pen.rgba(accent, 0.9f), 3.4f);
         p.ga = ga0;
     }
 
@@ -663,6 +723,61 @@ public final class EldritchArt {
         // 兼容层：深紫负片压暗 + 金青日蚀光晕
         p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, 0x55120826);
         p.glowCircle(cx, cy, Math.min(rad, v.H * 0.65f), Grad.glow(t < 0.72f ? 0x3b68ff : 0xffcc44), 0.42f);
+        p.ga = ga0;
+    }
+
+    /**
+     * 岩浆末世进入时的【旧日支配者】巨型动态眼睛特写（API 33+ AGSL 活体虹膜+血丝+竖瞳收缩，旧版走多层渐变回退）。
+     */
+    void drawPeekEye(Pen p, float cx, float cy, float hw, float hh, float lookX, float lookY,
+                     float openK, float slitK, float clock, float alpha) {
+        if (alpha <= 0.01f) return;
+        if (agslReady && Build.VERSION.SDK_INT >= 33 && peekEyeShader != null) {
+            try {
+                RuntimeShader sh = (RuntimeShader) peekEyeShader;
+                sh.setFloatUniform("uCenter", cx, cy);
+                sh.setFloatUniform("uHalf", hw, hh);
+                sh.setFloatUniform("uLook", clamp(lookX, -1f, 1f), clamp(lookY, -1f, 1f));
+                sh.setFloatUniform("uTime", clock);
+                sh.setFloatUniform("uOpen", clamp(openK, 0.02f, 1.05f));
+                sh.setFloatUniform("uSlit", clamp(slitK, 0f, 1f));
+                sh.setFloatUniform("uAlpha", clamp(alpha, 0f, 1f));
+                shaderPaint.setShader(sh);
+                p.c.drawRect(cx - hw * 1.38f, cy - hh * 1.65f, cx + hw * 1.38f, cy + hh * 1.65f, shaderPaint);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        drawPeekEyeFallback(p, cx, cy, hw, hh, lookX, lookY, openK, slitK, clock, alpha);
+    }
+
+    private void drawPeekEyeFallback(Pen p, float cx, float cy, float hw, float hh, float lookX, float lookY,
+                                     float openK, float slitK, float clock, float alpha) {
+        float ga0 = p.ga;
+        p.ga = ga0 * alpha;
+        float ry = Math.max(4f, hh * clamp(openK, 0.05f, 1f));
+        p.glowOval(cx, cy, hw * 1.25f, hh * 1.35f, Grad.glow(0x180410), 0.92f);
+        p.glowOval(cx, cy, hw * 1.05f, ry * 1.25f, Grad.glow(0xff1e10), 0.45f);
+        p.ovalFill(cx, cy, hw * 0.96f, ry, 0xff280a08);
+        // 放射动态恐怖血丝
+        for (int i = 0; i < 16; i++) {
+            float a = i * TAU / 16f + (float) Math.sin(clock * 3.5f + i) * 0.08f;
+            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            p.line(cx + ca * hw * 0.48f, cy + sa * ry * 0.48f,
+                    cx + ca * hw * 0.92f, cy + sa * ry * 0.92f,
+                    0xc0ff2214, 1.4f);
+        }
+        // 追踪主角的硕大炽红黄金虹膜 + 极细竖瞳
+        float gx = cx + clamp(lookX, -1f, 1f) * hw * 0.30f;
+        float gy = cy + clamp(lookY, -1f, 1f) * ry * 0.24f;
+        float ir = Math.min(hw * 0.36f, ry * 0.88f);
+        p.circleInk(gx, gy, ir, 0xffff3814, 2.2f);
+        p.circle(gx, gy, ir * 0.78f, 0xffffb830);
+        drawSeal(p.c, gx, gy, ir * 0.82f, clock * 42f, Pen.clamp255(0.55f * ga0 * alpha), cfSealGold, true);
+        float pw = lerp(ir * 0.34f, ir * 0.09f, clamp(slitK, 0f, 1f));
+        p.ovalFill(gx, gy, pw, ir * 0.88f, 0xff080208);
+        p.circle(gx - ir * 0.25f, gy - ir * 0.28f, Math.max(1.8f, ir * 0.14f), 0xe8ffffff);
+        p.ovalStroke(cx, cy, hw * 0.98f, ry, 0xffff2418, 2.6f);
         p.ga = ga0;
     }
 }

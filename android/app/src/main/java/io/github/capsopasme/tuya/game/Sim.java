@@ -837,6 +837,19 @@ public final class Sim {
         double plain = jumpHeight(false), dino = jumpHeight(true);
         System.out.printf(Locale.ROOT, "起跳高度：平时 %.0f px，骑恐龙 %.0f px%n", plain, dino);
         if (!(dino > plain * 1.5)) fails.add("骑恐龙应该跳得明显更高");
+        Game gd = bare(48);
+        gd.debugGive(I_DINO);
+        Platform dp = gd.addPlatform(P_NORMAL, 160, gd.dd.y + 40);
+        dp.vx = 0;
+        gd.dd.x = 160; gd.dd.vy = 220;
+        double maxHop = 0, maxBelly = 0;
+        for (int i = 0; i < 120; i++) {
+            gd.update(DT, 0);
+            gd.nEvents = 0;
+            maxHop = Math.max(maxHop, gd.dd.hop);
+            maxBelly = Math.max(maxBelly, Math.abs(gd.dd.dinoBelly));
+        }
+        if (!(maxHop > 50 && maxBelly > 0.35)) fails.add("恐龙起跳应明显脱离鞍子且肚子 duangduang：" + maxHop + "/" + maxBelly);
 
         // 凝视彩蛋：只在深空 / 深海出现，并且会过去
         for (int th : new int[]{C.TH_SPACE, C.TH_SEA, C.TH_NIGHT}) {

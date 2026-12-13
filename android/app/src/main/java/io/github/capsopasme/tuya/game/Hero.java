@@ -54,8 +54,8 @@ public final class Hero {
     public boolean blinkWhite;
     // 骑小恐龙（岩浆末世）。放在主角身上，残影拷贝时恐龙的姿势会一起带上
     public boolean dino;
-    /** 骑上后的秒数 / 落地压扁（弹簧，正 = 扁）/ 腿的相位 / 空翻角度 / 被颠离鞍子的高度 */
-    public double dinoT, dinoSq, dinoSqV, dinoPh, dinoSpin, hop, hopV;
+    /** 骑上后的秒数 / 落地压扁（弹簧，正 = 扁）/ 大肚子晃动（duangduang）/ 腿的相位 / 空翻角度 / 被颠离鞍子的高度 */
+    public double dinoT, dinoSq, dinoSqV, dinoBelly, dinoBellyV, dinoPh, dinoSpin, hop, hopV;
     /** Boss 战挨打后的无敌时间（画面上闪烁） */
     public double inv;
 
@@ -83,7 +83,7 @@ public final class Hero {
         blinkWhite = false;
         swim = swimPh = 0;
         dino = false;
-        dinoT = dinoSq = dinoSqV = dinoPh = dinoSpin = hop = hopV = inv = 0;
+        dinoT = dinoSq = dinoSqV = dinoBelly = dinoBellyV = dinoPh = dinoSpin = hop = hopV = inv = 0;
     }
 
     public void copyFrom(Hero o) {
@@ -96,8 +96,8 @@ public final class Hero {
         glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;
         trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite;
         swim = o.swim; swimPh = o.swimPh;
-        dino = o.dino; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoPh = o.dinoPh; dinoSpin = o.dinoSpin;
-        hop = o.hop; hopV = o.hopV; inv = o.inv;
+        dino = o.dino; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoBelly = o.dinoBelly; dinoBellyV = o.dinoBellyV;
+        dinoPh = o.dinoPh; dinoSpin = o.dinoSpin; hop = o.hop; hopV = o.hopV; inv = o.inv;
     }
 
     /** 菜单里用的假小海星：没有物理，用落地后的衰减余弦模拟肚子的 duang duang */
