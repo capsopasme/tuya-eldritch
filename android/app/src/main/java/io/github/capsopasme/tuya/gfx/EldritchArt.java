@@ -70,6 +70,11 @@ public final class EldritchArt {
     private final float[] zaRayLines = new float[28 * 4];
     private Object auraShader, beamShader, inkShader, zaShader, peekEyeShader;
     private boolean agslReady;
+    private final RadialGradient focusDarkGrad = new RadialGradient(
+            0f, 0f, 1f,
+            new int[]{0x00080a16, 0x00080a16, 0x6c060812, 0xc204050e},
+            new float[]{0f, 0.19f, 0.54f, 1f},
+            Shader.TileMode.CLAMP);
 
     // AGSL 着色器：异界邪神恐怖动态竖瞳特写 + JOJO 时停波 + 威压暗流 + 宣纸水墨定格
     private static final String PEEK_EYE_AGSL =
@@ -778,6 +783,31 @@ public final class EldritchArt {
         p.ovalFill(gx, gy, pw, ir * 0.88f, 0xff080208);
         p.circle(gx - ir * 0.25f, gy - ir * 0.28f, Math.max(1.8f, ir * 0.14f), 0xe8ffffff);
         p.ovalStroke(cx, cy, hw * 0.98f, ry, 0xffff2418, 2.6f);
+        p.ga = ga0;
+    }
+
+    /**
+     * 角色聚焦虚化遮罩与高光轮廓光环：外围冷幽暗景深压暗，主角脚下至头顶保持澄澈并带细腻描边辉光。
+     */
+    void drawHeroFocus(Pen p, View2 v, float hx, float hy, float k, int rimCol, float clock) {
+        if (k <= 0.01f) return;
+        float ga0 = p.ga;
+        float fk = clamp(k, 0f, 1f);
+        p.ga = ga0 * fk;
+        Canvas c = p.c;
+        float rad = Math.max(v.W, v.H) * 0.72f;
+        p.setShade(focusDarkGrad, Pen.clamp255(p.ga * 0.92f));
+        c.save();
+        c.translate(hx, hy);
+        c.scale(rad, rad);
+        c.drawRect(-3f, -3f, 3f, 3f, p.shade);
+        c.restore();
+
+        float pulse = 0.5f + 0.5f * (float) Math.sin(clock * 7.5f);
+        int rgb = rimCol & 0xffffff;
+        p.glowCircle(hx, hy, 56f + 6f * pulse, Grad.glow(rgb), 0.42f);
+        p.glowCircle(hx, hy, 30f, Grad.glow(0xffffff), 0.22f);
+        p.circleStroke(hx, hy, 33f + 2.5f * pulse, Pen.rgba(rgb, 0.44f), 1.4f);
         p.ga = ga0;
     }
 }

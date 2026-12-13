@@ -11,9 +11,14 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.Shader;
+import android.os.Build;
 
 import java.util.ArrayList;
 
+import io.github.capsopasme.tuya.game.Boss;
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Entities;
 import io.github.capsopasme.tuya.game.Entities.Bullet;
@@ -39,9 +44,48 @@ public final class Scene {
     private final BossArt bossArt = new BossArt(pen, eldritch);
     private final Dino3D dino3d = Dino3D.create();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
+    private Object blur31Obj;
 
     public void initResources(android.content.res.Resources res) {
         eldritch.initResources(res);
+    }
+
+    /** Android 12+（API 31）GPU 景深模糊节点：仅在进入岩浆末世与 Boss 斩杀演出期间激活，日常帧零额外开销 */
+    private static final class Blur31 {
+        private final RenderNode node = new RenderNode("scene_bg_blur");
+        private RenderEffect effect;
+        private float effectR = -1f;
+        private int nw, nh;
+
+        Canvas begin(Canvas c) {
+            int w = c.getWidth(), h = c.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            if (w != nw || h != nh) {
+                nw = w;
+                nh = h;
+                node.setPosition(0, 0, w, h);
+            }
+            return node.beginRecording(w, h);
+        }
+
+        void endAndDraw(Canvas c, float radius) {
+            node.endRecording();
+            float qr = Math.round(clamp(radius, 0.8f, 24f) * 2f) * 0.5f;
+            if (effect == null || qr != effectR) {
+                effectR = qr;
+                effect = RenderEffect.createBlurEffect(qr, qr, Shader.TileMode.CLAMP);
+            }
+            node.setRenderEffect(effect);
+            c.drawRenderNode(node);
+        }
+
+        void clearEffect() {
+            if (effect != null || effectR > 0f) {
+                effect = null;
+                effectR = -1f;
+                node.setRenderEffect(null);
+            }
+        }
     }
     /** 生命 / 幸运果实这帧有没有挤到第二行（Boss 血条要往下让） */
     private boolean hudRow2;
@@ -382,7 +426,7 @@ public final class Scene {
         return blinkY0;
     }
 
-    void doodler(Hero d, float a) {
+    void doodler(Hero d, float a, boolean noBlink) {
         // 披上血铠的“聚气”阶段小海星还在（心跳、被粉末裹住），墨爆之后才变成彗星
         boolean gather = d.state == Hero.BLOOD && d.stateT < C.BLOOD_BURST;
         if (d.state == Hero.GONE || (Hero.comet(d.state) && !gather)) return;
@@ -399,16 +443,33 @@ public final class Scene {
             }
             return;
         }
-        // 挨了 Boss 一下的无敌时间里一闪一闪
-        if (d.inv > 0 && d.state == Hero.NORMAL && ((int) (d.inv * 15) & 1) == 1) return;
+        // 挨了 Boss 一下的无敌时间里：普通主题闪烁，岩浆末世常显不闪以免看不清主角（改用清透受击保护环标识无敌态）
+        boolean invNormal = d.inv > 0 && d.state == Hero.NORMAL;
+        if (!noBlink && invNormal && ((int) (d.inv * 15) & 1) == 1) return;
         heroAt(d, x, y);
+        if (noBlink && invNormal) drawInvWard(d, x, y);
         if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED) {
             // 走到屏幕边缘时另一侧也画一份（飞翼张开或章鱼触手伸展时边距跟着放大）
             float edge = d.state == Hero.DRAGON ? DragonArt.EDGE
                     : (Hero.winged(d.state) ? 84 : d.state == Hero.OCTOPUS ? 72 : 52) * HeroArt.HS;
-            if (x < edge) heroAt(d, x + v.W, y);
-            else if (x > v.W - edge) heroAt(d, x - v.W, y);
+            if (x < edge) {
+                heroAt(d, x + v.W, y);
+                if (noBlink && invNormal) drawInvWard(d, x + v.W, y);
+            } else if (x > v.W - edge) {
+                heroAt(d, x - v.W, y);
+                if (noBlink && invNormal) drawInvWard(d, x - v.W, y);
+            }
         }
+    }
+
+    /** 岩浆末世无敌帧替代方案：不闪隐，改为绕身的青白透明保护光环 */
+    private void drawInvWard(Hero d, float x, float y) {
+        float cy = y - (d.dino ? saddle(d) : 0f) - 22f * HeroArt.HS;
+        float r = (d.dino ? 30f : 27f) * HeroArt.HS + (float) Math.sin(clock * 14) * 1.6f;
+        float k = 0.55f + 0.35f * (float) Math.sin(clock * 18);
+        pen.glowCircle(x, cy, r * 1.18f, Grad.glow(0x72ecff), 0.22f * k);
+        pen.circleStroke(x, cy, r, Pen.rgba(0x88f4ff, 0.72f * k), 1.9f);
+        pen.circleStroke(x, cy, r - 3.2f, Pen.rgba(0xffffff, 0.42f * k), 1.0f);
     }
 
     // ---------- 特效 ----------
@@ -1295,120 +1356,214 @@ public final class Scene {
         blinkY0 = g.blinkY0;
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
+
+        boolean lavaEnterFocus = g.theme == C.TH_LAVA && g.lavaEnterT < C.LAVA_PEEK_T;
+        Boss boss = g.boss;
+        boolean animeKill = boss.phase == Boss.DYING && (boss.killKind == Boss.KILL_DRAGON || boss.killKind == Boss.KILL_BLOOD);
+        boolean killFocus = animeKill && boss.t < 1.24;
+        float focusBlur = 0f, focusSpot = 0f;
+        int focusRimCol = 0xff62ecff;
         float sh = frozen ? 0 : (float) g.shake;
+        if (lavaEnterFocus) {
+            float lt = (float) g.lavaEnterT;
+            float inK = clamp(lt / 0.16f, 0f, 1f);
+            float outK = clamp(((float) C.LAVA_PEEK_T - lt) / 0.80f, 0f, 1f);
+            focusBlur = lt < 0.16f ? inK * inK * (3f - 2f * inK) : lt < 1.80f ? 1f : outK * outK * (3f - 2f * outK);
+            focusSpot = focusBlur;
+            focusRimCol = lt < 0.72f ? 0xff5ceeff : lt < 1.75f ? 0xffffd858 : 0xffff7842;
+            if (!frozen) {
+                float lavaSh;
+                if (lt < 0.24f) lavaSh = lerp(13.5f, 3.2f, lt / 0.24f);
+                else if (lt < 1.72f) lavaSh = 1.6f + 0.9f * (0.5f + 0.5f * (float) Math.sin(clock * 21)) + (lt > 1.10f && lt < 1.28f ? 3.2f : 0f);
+                else if (lt < 2.18f) {
+                    float u = 1f - (lt - 1.72f) / 0.46f;
+                    lavaSh = 10.0f * u * u;
+                } else lavaSh = 1.4f * clamp(((float) C.LAVA_PEEK_T - lt) / 0.42f, 0f, 1f);
+                if (lavaSh > sh) sh = lavaSh;
+            }
+        } else if (killFocus) {
+            float bt = (float) boss.t;
+            float inK = clamp(bt / 0.10f, 0.35f, 1f);
+            float outK = clamp((1.24f - bt) / 0.38f, 0f, 1f);
+            focusBlur = bt < 0.10f ? inK : bt < 0.86f ? 1f : outK * outK * (3f - 2f * outK);
+            focusSpot = focusBlur;
+            focusRimCol = boss.killKind == Boss.KILL_DRAGON ? 0xffffd058 : 0xffff3c5c;
+            if (!frozen) {
+                float killSh;
+                if (bt < 0.16f) killSh = lerp(14.5f, 4.5f, bt / 0.16f);
+                else if (bt < 0.82f) killSh = 2.1f + 1.1f * (float) Math.sin(clock * 29);
+                else if (bt < 1.14f) {
+                    float u = 1f - (bt - 0.82f) / 0.32f;
+                    killSh = 12.5f * u * u;
+                } else killSh = 2.0f * clamp((1.24f - bt) / 0.10f, 0f, 1f);
+                if (killSh > sh) sh = killSh;
+            }
+        }
         float shx = 0, shy = 0;
         if (sh > 0) {
-            shx = (float) Math.sin(clock * 91) * sh;
-            shy = (float) Math.cos(clock * 73) * sh * 0.8f;
+            if (focusBlur > 0.05f) {
+                shx = ((float) Math.sin(clock * 91) * 0.72f + (float) Math.cos(clock * 157) * 0.28f) * sh;
+                shy = ((float) Math.cos(clock * 73) * 0.72f + (float) Math.sin(clock * 139) * 0.28f) * sh * 0.82f;
+            } else {
+                shx = (float) Math.sin(clock * 91) * sh;
+                shy = (float) Math.cos(clock * 73) * sh * 0.8f;
+            }
         }
+        Hero d = g.dd;
+        float top = cam - 90, bot = cam + v.H + 90;
         boolean sweeping = g.themeT < C.THEME_T;
-        backdrop(c, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
-        float waveR = 0;
-        if (sweeping) {
-            // 换场：光波圈里面已经是新场景
-            waveR = (float) g.themeRadius();
-            ripple.rewind();
-            ripple.addCircle(v.ox + (float) g.themeX * v.s, v.oy + (float) g.themeY * v.s, Math.max(1, waveR * v.s), Path.Direction.CW);
-            c.save();
-            c.clipPath(ripple);
-            backdrop(c, g.theme, cam, shx, shy);
-            c.restore();
+        float waveR = sweeping ? (float) g.themeRadius() : 0;
+
+        float blurPx = focusBlur > 0.02f ? clamp(focusBlur * 4.4f * v.s, 0f, 22f) : 0f;
+        Canvas bc = c;
+        boolean blurBg = false;
+        if (blurPx >= 0.8f && Build.VERSION.SDK_INT >= 31 && c.isHardwareAccelerated()) {
+            if (blur31Obj == null) blur31Obj = new Blur31();
+            Canvas rc = ((Blur31) blur31Obj).begin(c);
+            if (rc != null) {
+                bc = rc;
+                blurBg = true;
+            }
+        } else if (blur31Obj != null && Build.VERSION.SDK_INT >= 31) {
+            ((Blur31) blur31Obj).clearEffect();
         }
+
+        try {
+            p.c = bc;
+            backdrop(bc, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
+            if (sweeping) {
+                // 换场：光波圈里面已经是新场景
+                ripple.rewind();
+                ripple.addCircle(v.ox + (float) g.themeX * v.s, v.oy + (float) g.themeY * v.s, Math.max(1, waveR * v.s), Path.Direction.CW);
+                bc.save();
+                bc.clipPath(ripple);
+                backdrop(bc, g.theme, cam, shx, shy);
+                bc.restore();
+            }
+            bc.save();
+            enterLogical(bc);
+            meteorSky(bc, g, cam);
+            if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24);
+            bc.save();
+            bc.translate(shx, shy);
+            bc.clipRect(0, 0, v.W, v.H);
+            bc.translate(0, -cam);
+
+            // 最高分记录线（静态虚线路径，零 CPU DashPathEffect）
+            if (g.best > 0) {
+                float ry = (float) (g.startY - g.best * 2.0);
+                if (ry > top && ry < bot) {
+                    bc.save();
+                    bc.translate(0, ry);
+                    p.setStrokeCap(Paint.Cap.BUTT);
+                    p.stroke(bestDashPath, 0xbfd64848, 2);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    bc.restore();
+                    if (bestShown != g.best) {
+                        bestShown = g.best;
+                        bestS = "最高分 " + g.best;
+                    }
+                    p.text(bestS, v.W - 6, ry - 3 - 7, 13, 0xe6d64848, Paint.Align.RIGHT, Pen.BOLD);
+                }
+            }
+
+            doomOn = false;
+            if (g.doom) {
+                float left = (float) g.doomLeftT;
+                if (left > 3) doomOn = true;
+                else {
+                    float L = Math.max(0, left);
+                    float ph = 6 * (3 - L) - (2f / 3) * (9 - L * L);
+                    doomOn = Math.cos(ph * TAU) > -0.2;
+                }
+            }
+            for (int i = 0, n = g.platforms.size(); i < n; i++) {
+                Platform pl = g.platforms.get(i);
+                if (pl.y > top && pl.y < bot) {
+                    float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
+                    int th = g.theme;
+                    if (sweeping) {
+                        float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
+                        if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
+                    }
+                    platform(bc, pl, x, th, clock);
+                }
+            }
+            for (int i = 0, n = g.holes.size(); i < n; i++) {
+                Hole h = g.holes.get(i);
+                if (h.y > top - 60 && h.y < bot + 60) {
+                    if (ThemeArt.dark(g.theme)) p.glowCircle((float) h.x, (float) h.y, (float) h.r * 2.3f, Grad.glow(ThemeArt.ACCENT[g.theme]), 0.62f);
+                    Art.hole(p, (float) h.x, (float) h.y, (float) h.r, (float) h.t);
+                }
+            }
+            effects(bc, g.fx, false, top, bot);
+            float heroLookX = (float) d.x, heroLookY = (float) (d.y - 24 * C.HERO);
+            for (int i = 0, n = g.monsters.size(); i < n; i++) {
+                Monster m = g.monsters.get(i);
+                if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
+                    float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
+                    if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
+                    Art.monster(p, m, mx, my, heroLookX, heroLookY);
+                }
+            }
+            for (int i = 0, n = g.debris.size(); i < n; i++) {
+                Debris q = g.debris.get(i);
+                if (q.y > top - 40 && q.y < bot + 40) Art.debris(p, (float) q.x, (float) q.y, (float) q.w, (float) q.h, (float) q.rot, q.type, (float) q.hot);
+            }
+            if (!animeKill) {
+                // Boss 停在屏幕上方（那一带的平台用不上），压在平台前面更有压迫感
+                bc.save();
+                bc.translate(0, cam);
+                bossArt.body(g, (float) clock);
+                bc.restore();
+            }
+            p.setBmpAlpha(255);
+            for (int i = 0, n = g.bullets.size(); i < n; i++) {
+                Bullet b = g.bullets.get(i);
+                float by = ix(b.py, b.y, a);
+                if (by > top - 60 && by < bot + 60) {
+                    float bx = ix(b.px, b.x, a);
+                    if (b.fire) fireball(bx, by, (float) b.vx, (float) b.vy);
+                    else sprites.bullet(bc, bx, by, p);
+                }
+            }
+            for (int i = 0, n = g.sparks.size(); i < n; i++) {
+                Spark s = g.sparks.get(i);
+                if (s.y > top - 20 && s.y < bot + 20) {
+                    sprites.sparkStar(bc, (float) s.x, (float) s.y, clamp((float) (s.life / s.max), 0, 1), p);
+                }
+            }
+            p.setBmpAlpha(255);
+            p.ga = 1;
+            bc.restore();
+            themes.front(g.theme, v, cam, clock);
+            bc.restore();
+        } finally {
+            if (blurBg) {
+                ((Blur31) blur31Obj).endAndDraw(c, blurPx);
+                p.c = c;
+            }
+        }
+
         c.save();
         enterLogical(c);
-        meteorSky(c, g, cam);
-        if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(g.dd.px, g.dd.x, a), ix(g.dd.py, g.dd.y, a) - cam - 24);
+        if (focusSpot > 0.01f) {
+            float hx = clamp(ix(d.px, d.x, a), 24f, v.W - 24f);
+            float hy = clamp(ix(d.py, d.y, a) - cam - (d.dino && d.state == Hero.NORMAL ? saddle(d) : 0f) - (float) C.CENTER, 48f, v.H - 48f);
+            eldritch.drawHeroFocus(p, v, hx, hy, focusSpot, focusRimCol, (float) clock);
+        }
         c.save();
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
         c.translate(0, -cam);
-        float top = cam - 90, bot = cam + v.H + 90;
-
-        // 最高分记录线（静态虚线路径，零 CPU DashPathEffect）
-        if (g.best > 0) {
-            float ry = (float) (g.startY - g.best * 2.0);
-            if (ry > top && ry < bot) {
-                c.save();
-                c.translate(0, ry);
-                p.setStrokeCap(Paint.Cap.BUTT);
-                p.stroke(bestDashPath, 0xbfd64848, 2);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                c.restore();
-                if (bestShown != g.best) {
-                    bestShown = g.best;
-                    bestS = "最高分 " + g.best;
-                }
-                p.text(bestS, v.W - 6, ry - 3 - 7, 13, 0xe6d64848, Paint.Align.RIGHT, Pen.BOLD);
-            }
+        if (animeKill) {
+            c.save();
+            c.translate(0, cam);
+            bossArt.body(g, (float) clock);
+            c.restore();
+            p.setBmpAlpha(255);
+            p.ga = 1;
         }
-
-        doomOn = false;
-        if (g.doom) {
-            float left = (float) g.doomLeftT;
-            if (left > 3) doomOn = true;
-            else {
-                float L = Math.max(0, left);
-                float ph = 6 * (3 - L) - (2f / 3) * (9 - L * L);
-                doomOn = Math.cos(ph * TAU) > -0.2;
-            }
-        }
-        for (int i = 0, n = g.platforms.size(); i < n; i++) {
-            Platform pl = g.platforms.get(i);
-            if (pl.y > top && pl.y < bot) {
-                float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
-                int th = g.theme;
-                if (sweeping) {
-                    float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
-                    if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
-                }
-                platform(c, pl, x, th, clock);
-            }
-        }
-        for (int i = 0, n = g.holes.size(); i < n; i++) {
-            Hole h = g.holes.get(i);
-            if (h.y > top - 60 && h.y < bot + 60) {
-                if (ThemeArt.dark(g.theme)) p.glowCircle((float) h.x, (float) h.y, (float) h.r * 2.3f, Grad.glow(ThemeArt.ACCENT[g.theme]), 0.62f);
-                Art.hole(p, (float) h.x, (float) h.y, (float) h.r, (float) h.t);
-            }
-        }
-        effects(c, g.fx, false, top, bot);
-        Hero d = g.dd;
-        float heroLookX = (float) d.x, heroLookY = (float) (d.y - 24 * C.HERO);
-        for (int i = 0, n = g.monsters.size(); i < n; i++) {
-            Monster m = g.monsters.get(i);
-            if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
-                float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
-                if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
-                Art.monster(p, m, mx, my, heroLookX, heroLookY);
-            }
-        }
-        for (int i = 0, n = g.debris.size(); i < n; i++) {
-            Debris q = g.debris.get(i);
-            if (q.y > top - 40 && q.y < bot + 40) Art.debris(p, (float) q.x, (float) q.y, (float) q.w, (float) q.h, (float) q.rot, q.type, (float) q.hot);
-        }
-        // Boss 停在屏幕上方（那一带的平台用不上），压在平台前面更有压迫感
-        c.save();
-        c.translate(0, cam);
-        bossArt.body(g, (float) clock);
-        c.restore();
-        p.setBmpAlpha(255);
-        for (int i = 0, n = g.bullets.size(); i < n; i++) {
-            Bullet b = g.bullets.get(i);
-            float by = ix(b.py, b.y, a);
-            if (by > top - 60 && by < bot + 60) {
-                float bx = ix(b.px, b.x, a);
-                if (b.fire) fireball(bx, by, (float) b.vx, (float) b.vy);
-                else sprites.bullet(c, bx, by, p);
-            }
-        }
-        for (int i = 0, n = g.sparks.size(); i < n; i++) {
-            Spark s = g.sparks.get(i);
-            if (s.y > top - 20 && s.y < bot + 20) {
-                sprites.sparkStar(c, (float) s.x, (float) s.y, clamp((float) (s.life / s.max), 0, 1), p);
-            }
-        }
-        p.setBmpAlpha(255);
-        p.ga = 1;
         speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
@@ -1416,7 +1571,7 @@ public final class Scene {
             boolean act = Hero.comet(d.state);
             comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot);
         }
-        doodler(d, a);
+        doodler(d, a, g.theme == C.TH_LAVA);
         effects(c, g.fx, true, top, bot);
         c.save();
         c.translate(0, cam);
@@ -1425,7 +1580,6 @@ public final class Scene {
         bossArt.attacks(g, v.H, (float) clock);
         c.restore();
         c.restore();
-        themes.front(g.theme, v, cam, clock);
         if (g.themeT < C.THEME_TITLE_T) {
             if (sweeping) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / C.THEME_T), clock);
             themes.title(g.theme, (float) g.themeT, v.W / 2, v.H * 0.29f);

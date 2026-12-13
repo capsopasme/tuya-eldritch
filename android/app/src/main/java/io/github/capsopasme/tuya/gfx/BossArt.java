@@ -446,7 +446,7 @@ final class BossArt {
         // 1) 邪神领域威压暗流 + 逆向双轮盘魔法阵（斩杀定格阶段让位给极致留白）
         if (animeKill) {
             float bgA = clamp(1f - (t - 0.86f) / 0.28f, 0f, 1f);
-            p.rectFill(0, 0, 320, 900, Pen.rgba(0x05030b, 0.54f * bgA));
+            p.rectFill(0, 0, 320, 900, Pen.rgba(0x05030b, 0.20f * bgA));
         } else {
             float auraA = (rage ? 0.62f : 0.46f) * enterK * p.ga;
             ea.drawAura(p, x, y - 6, (rage ? 136 : 116) + 8 * beat, clock,

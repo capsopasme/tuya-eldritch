@@ -48,10 +48,10 @@ final class ThemeArt {
     }
 
     /** 顶栏底色 / 下沿线（分数是深色字，所以顶栏都保持浅色） */
-    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd8ffc29a};
-    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9d0561e};
+    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee};
+    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88};
     /** 场景的强调色：光波、标题、水晶球光晕 */
-    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff7a2a};
+    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248};
     private static final String[] SUB = {"回到涂鸦本子", "月亮睡着了", "下雪啦", "冲出大气层", "潜入海底", "花开满天", "节拍点亮", "大地裂开了"};
 
     // ---------- 通用小工具 ----------
@@ -388,8 +388,8 @@ final class ThemeArt {
         auroraG2 = Grad.linear(0, -1, 0, 1, new int[]{0x00b88cff, 0x60b88cff, 0x0060d8ff}, null);
         rayG = Grad.linear(0, 0, 0, 1, 0x4ce8fffa, 0x00e8fffa);
         sunG = Grad.linear(0, -66, 0, 66, new int[]{0xfffff07a, 0xffffa04c, 0xffff3f9a}, new float[]{0, 0.5f, 1});
-        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff160406, 0xff4a0f12, 0xff9a2a12, 0xffe8661c}, new float[]{0, 0.45f, 0.78f, 1});
-        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffffd24a, 0xffff6a14, 0xff8a1406}, new float[]{0, 0.35f, 1});
+        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff080a14, 0xff111628, 0xff1c1d32, 0xff361826}, new float[]{0, 0.48f, 0.80f, 1});
+        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffff9848, 0xffc8301e, 0xff460810}, new float[]{0, 0.42f, 1});
         irisG = Grad.radial(0, 0, 1, new int[]{0xffffd0ff, 0xffff3fc8, 0xff7a14a8, 0xff22003a}, new float[]{0, 0.3f, 0.7f, 1});
     }
 
@@ -727,44 +727,44 @@ final class ThemeArt {
     // ---------- 岩浆末世 ----------
     private void lava() {
         Canvas c = p.c;
-        p.glowCircle(64, H * 0.12f, 170, Grad.glow(0xff3a1a), 0.22f);
-        // 翻滚的黑烟
+        p.glowCircle(64, H * 0.12f, 170, Grad.glow(0x283458), 0.18f);
+        // 沉静幽暗烟云
         for (int i = 0; i < 6; i++) {
             float w = x1 - x0 + 220;
             float x = x0 - 110 + wrap(rnd(i + 2500) * w + time * (4 + i * 1.7), w);
             float y = y0 + wrap(rnd(i + 2510) * (H * 0.75f) - cam * 0.05, H * 0.75f) - 16;
-            p.ovalFill(x, y, 62, 14, 0x4a0c0404);
-            p.ovalFill(x - 30, y - 6, 30, 17, 0x4a0c0404);
-            p.ovalFill(x + 18, y - 11, 38, 21, 0x3a0c0404);
+            p.ovalFill(x, y, 62, 14, 0x320a0d1a);
+            p.ovalFill(x - 30, y - 6, 30, 17, 0x320a0d1a);
+            p.ovalFill(x + 18, y - 11, 38, 21, 0x260c1020);
         }
-        field(2520, 40, 2.1f, 0x80b8a8a0, 20, 7, 0.08f, 7); // 飘落的灰烬
-        atBottom(volcanoFar, 0xff4a1614);
+        field(2520, 22, 1.8f, 0x46b8c4e0, 18, 6, 0.07f, 6); // 稀疏冷灰烬
+        atBottom(volcanoFar, 0xff1b2032);
         float pulse = 0.5f + 0.5f * (float) Math.sin(time * 2.2);
-        p.glowCircle(-16, H - 186, 34 + 6 * pulse, Grad.glow(0xff7a1a), 0.75f);
-        p.glowCircle(244, H - 150, 28 + 5 * (1 - pulse), Grad.glow(0xff7a1a), 0.7f);
-        atBottom(volcano, 0xff220a0a);
+        p.glowCircle(-16, H - 186, 32 + 5 * pulse, Grad.glow(0xa83226), 0.38f);
+        p.glowCircle(244, H - 150, 26 + 4 * (1 - pulse), Grad.glow(0xa83226), 0.34f);
+        atBottom(volcano, 0xff0e111d);
         c.save();
         c.translate(0, H + 2);
-        p.stroke(streaks, Pen.rgba(0xff4a0a, 0.45f + 0.2f * pulse), 7);
-        p.stroke(streaks, 0xffffa81e, 2.6f);
+        p.stroke(streaks, Pen.rgba(0x7a1e18, 0.36f + 0.15f * pulse), 5.5f);
+        p.stroke(streaks, 0xc8eb6e34, 1.8f);
         c.restore();
-        erupt(52, H - 134, 2600, 16, 1);
-        erupt(276, H - 84, 2660, 9, 0.66f);
-        // 上升的火星
-        field(2700, 34, 2.2f, 0xccff9a2a, -30, 6, 0.2f, 10);
-        field(2820, 12, 3.2f, 0xffffe08a, -46, -8, 0.3f, 14);
-        // 岩浆海
+        erupt(52, H - 134, 2600, 10, 0.85f);
+        erupt(276, H - 84, 2660, 6, 0.58f);
+        // 克制的远景火星（不遮挡主角、平台与 Boss 弹幕）
+        field(2700, 14, 1.8f, 0x55e87a44, -26, 5, 0.18f, 8);
+        field(2820, 6, 2.4f, 0x48ffc878, -38, -6, 0.25f, 11);
+        // 底部幽暗岩浆海（锚定末世边界）
         float top = H - 24;
         Path q = work;
         q.rewind();
         q.moveTo(x0, H + 20);
         for (float x = x0; x <= x1 + 20; x += 20) {
-            float yy = top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.2f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.8f;
+            float yy = top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.0f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.6f;
             q.lineTo(x, yy);
         }
         q.lineTo(x1 + 20, H + 20);
         q.close();
-        p.glowOval(160, H - 16, 260, 70, Grad.glow(0xff6a14), 0.45f);
+        p.glowOval(160, H - 16, 260, 64, Grad.glow(0xa62418), 0.26f);
         c.save();
         c.clipPath(q);
         c.translate(0, top - 5);
@@ -772,15 +772,15 @@ final class ThemeArt {
         p.setShade(lavaG, Pen.clamp255(p.ga));
         c.drawRect(x0, 0, x1, 1, p.shade);
         c.restore();
-        p.stroke(q, 0xffffd86a, 1.8f);
-        for (int i = 0; i < 7; i++) { // 冒起来又破掉的泡
+        p.stroke(q, 0xcceea858, 1.4f);
+        for (int i = 0; i < 6; i++) {
             double cyc = time * (0.55 + rnd(i + 2900) * 0.4) + rnd(i + 2910) * 7;
             float u = (float) (cyc - Math.floor(cyc));
             int k = (int) Math.floor(cyc);
             float x = x0 + rnd((i * 37 + k * 13 + 2920) & 2047) * (x1 - x0);
             float y = H - 12 + rnd(i + 2930) * 8;
-            if (u < 0.8f) p.circleInk(x, y - u * 5, 1.5f + u * 6, 0xffffb02e, 0.9f);
-            else p.circleStroke(x, y - 4, 6 + (u - 0.8f) * 40, Pen.rgba(0xffd86a, (1 - u) / 0.2f), 1.6f);
+            if (u < 0.8f) p.circleInk(x, y - u * 5, 1.4f + u * 5.2f, 0xb8ff883c, 0.8f);
+            else p.circleStroke(x, y - 4, 5 + (u - 0.8f) * 34, Pen.rgba(0xffb858, (1 - u) / 0.2f * 0.7f), 1.3f);
         }
     }
 
@@ -1168,9 +1168,9 @@ final class ThemeArt {
             case C.TH_SAKURA:
                 petals(1500, 7, 6, 58, 24, 0.55f, 0.85f);
                 break;
-            case C.TH_LAVA: // 扑面而来的火星
-                field(3000, 8, 3, 0xccffb03a, -84, 16, 0.5f, 12);
-                field(3040, 8, 2.2f, 0x99ff5a1a, -60, -10, 0.4f, 8);
+            case C.TH_LAVA: // 极细稀疏的灰烬微尘（保持前景清晰）
+                field(3000, 4, 2.0f, 0x4de8844c, -72, 14, 0.4f, 8);
+                field(3040, 4, 1.7f, 0x3da8b8d8, -52, -8, 0.35f, 6);
                 break;
             case C.TH_NEON: // 上升的像素光点
                 field(1600, 12, 3, 0x99ffe45c, -46, 0, 0.5f, 0);
@@ -1278,9 +1278,9 @@ final class ThemeArt {
             { // 霓虹
                     {0xff1c5a4a, 0xff0c2e2a, 0xff5cff9a}, {0xff1c3c70, 0xff0c1c40, 0xff4fd4ff},
                     {0xff5a3018, 0xff2e1608, 0xffff9a3c}, {0xffffffff, 0xffe8d8ff, 0xffff6ee0}},
-            { // 岩浆末世
-                    {0xffb4e06a, 0xff47702a, 0xff20140c}, {0xff9ad8f8, 0xff2c609e, 0xff141a30},
-                    {0xffc08450, 0xff63301c, 0xff24100a}, {0xfffaf0ec, 0xffc0aea8, 0xff4a3a38}},
+            { // 岩浆末世（黑曜石冷调板材 + 亮边轮廓，一眼分清地形与前景动作）
+                    {0xff4b5e7a, 0xff222b3e, 0xff9cb6db}, {0xff489bb0, 0xff1c4d63, 0xff82f0ff},
+                    {0xff9a6e54, 0xff4d3228, 0xffd2a082}, {0xffebf2fc, 0xffa0b2cd, 0xff6b80a2}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
@@ -1307,8 +1307,10 @@ final class ThemeArt {
         }
         p.roundRect(path, 0, 0, w, h, th == C.TH_SPACE ? 7 : 5.5f);
         p.fillShader(path, Grad.linear(0, 0, 0, h, top, bot), 1);
-        p.stroke(path, line, th == C.TH_NEON ? 2.2f : 1.8f);
-        p.line(7, 3.4f, w - 7, 3.4f, th == C.TH_NEON && type != Entities.P_WHITE ? Pen.rgba(line, 0.9f) : 0x80ffffff, 1.6f);
+        p.stroke(path, line, th == C.TH_NEON ? 2.2f : th == C.TH_LAVA ? 2.0f : 1.8f);
+        p.line(7, 3.2f, w - 7, 3.2f, th == C.TH_NEON && type != Entities.P_WHITE ? Pen.rgba(line, 0.9f)
+                : th == C.TH_LAVA ? (type == Entities.P_WHITE ? 0xd8ffffff : 0xbce2f0ff) : 0x80ffffff,
+                th == C.TH_LAVA ? 2.0f : 1.6f);
         if (type == Entities.P_BROWN) {
             path = p.begin();
             path.moveTo(18, 1);
@@ -1390,23 +1392,21 @@ final class ThemeArt {
                 }
                 break;
             }
-            case C.TH_LAVA: { // 烧红的裂缝和往下滴的熔岩
+            case C.TH_LAVA: { // 雕琢黑曜石砖倒角与克制内敛的微光石纹（干净不糊前景）
+                p.line(6, h - 2.6f, w - 6, h - 2.6f, 0x52090c16, 1.8f);
+                p.line(w * 0.28f, h - 4.4f, w * 0.28f, h - 1.3f, Pen.rgba(line, 0.36f), 1.1f);
+                p.line(w * 0.72f, h - 4.4f, w * 0.72f, h - 1.3f, Pen.rgba(line, 0.36f), 1.1f);
                 Path crack = p.begin();
-                crack.moveTo(5, h * 0.72f);
-                crack.lineTo(13, h * 0.55f);
-                crack.lineTo(20, h * 0.8f);
-                crack.lineTo(27, h * 0.66f);
-                crack.moveTo(w - 27, h * 0.78f);
-                crack.lineTo(w - 19, h * 0.56f);
-                crack.lineTo(w - 12, h * 0.74f);
-                crack.lineTo(w - 5, h * 0.62f);
-                p.stroke(crack, 0x99ff5a10, 3.4f);
-                p.stroke(crack, 0xffffd04a, 1.3f);
-                float[] drop = {11, 4.4f, w * 0.55f, 3, w - 10, 5.6f};
-                for (int i = 0; i < drop.length; i += 2) {
-                    p.line(drop[i], h + 0.5f, drop[i], h + drop[i + 1], 0xffff7a1a, 2.2f);
-                    p.circle(drop[i], h + drop[i + 1] + 0.6f, 1.9f, 0xffffb02e);
-                }
+                crack.moveTo(8, h * 0.66f);
+                crack.lineTo(15, h * 0.52f);
+                crack.lineTo(22, h * 0.70f);
+                crack.moveTo(w - 22, h * 0.70f);
+                crack.lineTo(w - 15, h * 0.52f);
+                crack.lineTo(w - 8, h * 0.66f);
+                int veinGlow = type == Entities.P_MOVING ? 0x554eeeff : type == Entities.P_WHITE ? 0x48b8d0ee : 0x5eff8840;
+                int veinCore = type == Entities.P_MOVING ? 0x99bffaff : type == Entities.P_WHITE ? 0x78ffffff : 0x98ffd28c;
+                p.stroke(crack, veinGlow, 2.2f);
+                p.stroke(crack, veinCore, 0.95f);
                 break;
             }
             case C.TH_NEON: // 中间一道发光的刻度
