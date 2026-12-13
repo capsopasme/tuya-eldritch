@@ -24,6 +24,8 @@ public final class Fx {
     public int col; // 0xRRGGBB
     public int col2; // 墨粉用：原物体下半部分的颜色（ARGB，0 = 没有）
     public boolean dark;
+    /** 钉在屏幕上：跟着镜头一起走（Boss 停在屏幕上方，打在它身上的特效不能被镜头甩开） */
+    public boolean pin;
     public String txt;
     public final Hero d = new Hero(); // 残影用的姿态快照
 
@@ -33,6 +35,7 @@ public final class Fx {
         flat = 0.3;
         n = shape = col = col2 = 0;
         dark = false;
+        pin = false;
         txt = null;
     }
 

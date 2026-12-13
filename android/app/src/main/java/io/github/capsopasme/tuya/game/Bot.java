@@ -40,6 +40,40 @@ public final class Bot {
         return C.clamp(dx / 18, -1, 1);
     }
 
+    private static final double[] TRY = {-1, -0.6, -0.3, 0, 0.3, 0.6, 1};
+
+    /** Boss 战躲招：在几个候选方向里挑危险最小、又最接近原本打算（去够下一块台阶）的那个 */
+    public static double dodge(Game g, double want) {
+        Hero d = g.dd;
+        double hy = d.y - C.CENTER - g.camY;
+        double best = want, bestCost = Double.MAX_VALUE;
+        for (int i = -1; i < TRY.length; i++) {
+            double ax = i < 0 ? want : TRY[i];
+            double x = d.x + (d.vx * 0.3 + ax * C.MAX_VX * 0.7) * 0.3;
+            x = ((x % C.W) + C.W) % C.W;
+            double cost = Math.abs(ax - want);
+            for (Boss.Atk a : g.boss.atks) {
+                if (!a.on) continue;
+                double dx = Math.abs(C.wrapDx(x, a.x));
+                if (a.type == Boss.A_METEOR) {
+                    if (dx < 30 && a.y < hy + 20) cost += 10;
+                } else if (a.type == Boss.A_BEAM) {
+                    if (a.t > a.warn * 0.6 && dx < 36) cost += 10;
+                } else if (a.type == Boss.A_ORB) {
+                    if (dx < 40 && Math.abs(hy - a.y) < 70) cost += 6;
+                } else if (Math.abs(hy - a.y) < 90) {
+                    boolean in = a.side == 0 ? x < Boss.SWIPE_REACH + 14 : x > C.W - Boss.SWIPE_REACH - 14;
+                    if (in) cost += 8;
+                }
+            }
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = ax;
+            }
+        }
+        return best;
+    }
+
     /** 朝屏幕上半部分、在头顶上方的第一只怪物开枪 */
     public static void shoot(Game g) {
         Hero d = g.dd;

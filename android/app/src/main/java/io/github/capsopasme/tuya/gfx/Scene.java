@@ -34,6 +34,11 @@ public final class Scene {
     final Sprites sprites = new Sprites();
     public final HeroArt hero = new HeroArt(pen, sprites);
     final CometArt comet = new CometArt(pen);
+    final ThemeArt themes = new ThemeArt(pen);
+    private final BossArt bossArt = new BossArt(pen);
+    /** 生命 / 幸运果实这帧有没有挤到第二行（Boss 血条要往下让） */
+    private boolean hudRow2;
+    private final Path ripple = new Path();
     final Hero tmpHero = new Hero();
     private final Monster tmpMon = new Monster();
     private final Fx tmpFx = new Fx();
@@ -116,8 +121,12 @@ public final class Scene {
         tmpFx.col = 1;
         InkArt.vortex(p, tmpFx, false);
         tmpFx.col = 0;
-        BlinkArt.charge(p, x, y, 0.5f, t, y - 100);
-        BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true);
+        BlinkArt.charge(p, x, y, 0.5f, t, y - 100, false);
+        BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, false);
+        BlinkArt.charge(p, x, y, 0.5f, t, y - 100, true);
+        BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, true);
+        themes.warm(v, t);
+        bossArt.warm(t);
         comet.warm(x, y, t);
         tmpMon.kind = Entities.M_OCTO;
         tmpMon.t = t;
@@ -133,7 +142,8 @@ public final class Scene {
         sprites.sparkStar(c, x, y, 1.2f / 255, p);
         p.setBmpAlpha(1);
         sprites.hudLuck(c, x, y, 0.8f, p);
-        sprites.platform(c, Entities.P_NORMAL, x, y, p, true);
+        sprites.platform(c, C.TH_PAPER, Entities.P_NORMAL, x, y, p, true);
+        sprites.platform(c, C.TH_NIGHT, Entities.P_NORMAL, x, y, p, true);
         Hero h = tmpHero;
         boolean u3 = hero.use3d;
         hero.use3d = false; // 3D 着色器自己的画笔不吃全局透明度，菜单里本来就一直在画，不用预热
@@ -226,15 +236,24 @@ public final class Scene {
     // 倒霉蘑菇生效时，平台整体染成病恹恹的紫色（最后 3 秒一闪一闪地恢复）
     private boolean doomOn;
 
-    void platform(Canvas c, Platform pl, float x, double clockT) {
+    void platform(Canvas c, Platform pl, float x, int theme, double clockT) {
         Pen p = pen;
         float y = (float) (pl.y + pl.dip);
         float a = pl.dead ? Math.max(0, 1 - (float) pl.fade / 0.22f) : 1;
         if (a <= 0) return;
         p.setBmpAlpha(Pen.clamp255(a * p.ga));
-        sprites.platform(c, pl.type, x - (float) pl.w / 2, y, p, doomOn);
+        sprites.platform(c, theme, pl.type, x - (float) pl.w / 2, y, p, doomOn);
         Item it = pl.item;
-        if (it != null && !it.used) item(c, it, x + (float) it.ox, y, x, clockT);
+        if (it != null && !it.used) {
+            if (ThemeArt.dark(theme)) {
+                // 深色场景里在道具身后垫一团柔光，墨线才看得清
+                float ga0 = p.ga;
+                p.ga = a;
+                p.glowCircle(x + (float) it.ox, y - (float) it.h * 0.5f, 24, Grad.glow(0xfff4d8), 0.42f);
+                p.ga = ga0;
+            }
+            item(c, it, x + (float) it.ox, y, x, clockT);
+        }
     }
 
     void item(Canvas c, Item it, float x, float y, float platX, double clockT) {
@@ -271,6 +290,18 @@ public final class Scene {
             Art.doomItem(pen, x, y, t);
             return;
         }
+        if (it.type == Entities.I_DINO) {
+            bossArt.dinoItem(x, y, t);
+            return;
+        }
+        if (it.type == Entities.I_METEOR) {
+            themes.meteorItem(x, y, t);
+            return;
+        }
+        if (it.type == Entities.I_ORB) {
+            themes.orbItem(x, y, it.arg, t);
+            return;
+        }
         if (!it.fired) {
             float bob = it.type == Entities.I_PROP ? (float) Math.sin(platX * 0.05f + t * 3) * 1.2f : 0;
             pen.setBmpAlpha(Pen.clamp255(pen.ga));
@@ -282,7 +313,7 @@ public final class Scene {
     /** 菜单里的装饰平台：(x, y) 是平台中心顶边 */
     public void platformAt(Canvas c, int type, float x, float y) {
         pen.setBmpAlpha(Pen.clamp255(pen.ga));
-        sprites.platform(c, type, x - (float) C.PLAT_W / 2, y, pen, false);
+        sprites.platform(c, C.TH_PAPER, type, x - (float) C.PLAT_W / 2, y, pen, false);
     }
 
     /** 标题单字图集贴图 */
@@ -293,7 +324,23 @@ public final class Scene {
 
     // ---------- 主角 ----------
     public void heroAt(Hero d, float x, float y) {
-        hero.drawAt(d, x, y, v.s);
+        if (!d.dino || d.state != Hero.NORMAL) {
+            hero.drawAt(d, x, y, v.s);
+            return;
+        }
+        // 骑着小恐龙：后半身、主角、脑袋三层叠起来；翻跟头时连人带龙一起转
+        Canvas c = pen.c;
+        c.save();
+        if (d.dinoSpin != 0) c.rotate(deg((float) d.dinoSpin), x, y - 24);
+        bossArt.dinoBack(x, y, d);
+        hero.drawAt(d, x, y - saddle(d), v.s);
+        bossArt.dinoFront(x, y, d);
+        c.restore();
+    }
+
+    /** 主角在恐龙背上的高度：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
+    private static float saddle(Hero d) {
+        return BossArt.SADDLE * (1 - 0.32f * (float) d.dinoSq) + (float) d.hop;
     }
 
     private float blinkCam;
@@ -314,12 +361,14 @@ public final class Scene {
             float top = cam - 120, bot = cam + v.H + 120;
             if (d.stateT < C.BLINK_CHARGE) {
                 heroAt(d, x, y);
-                BlinkArt.charge(pen, x, y - 24, clamp((float) (d.stateT / C.BLINK_CHARGE), 0, 1), (float) clock, top);
+                BlinkArt.charge(pen, x, y - 24, clamp((float) (d.stateT / C.BLINK_CHARGE), 0, 1), (float) clock, top, d.blinkWhite);
             } else {
-                BlinkArt.lane(pen, (float) d.x, (float) (blinkStartY(d) - 24), x, y - 24, 26, 1, 7.3f, (float) clock, top, bot, true);
+                BlinkArt.lane(pen, (float) d.x, (float) (blinkStartY(d) - 24), x, y - 24, 26, 1, 7.3f, (float) clock, top, bot, true, d.blinkWhite);
             }
             return;
         }
+        // 挨了 Boss 一下的无敌时间里一闪一闪
+        if (d.inv > 0 && d.state == Hero.NORMAL && ((int) (d.inv * 15) & 1) == 1) return;
         heroAt(d, x, y);
         if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED) {
             // 走到屏幕边缘时另一侧也画一份（飞翼张开或章鱼触手伸展时边距跟着放大）
@@ -364,6 +413,7 @@ public final class Scene {
             int k = f.k;
             // 灰烬 / 水墨雷电“挂在屏幕上”（跟着镜头走），渲染镜头是插值出来的，要把差的那一小截补上才不抖
             if (k == Fx.ASH || k == Fx.INKBOLT) fy += (float) f.g * camLerp;
+            else if (f.pin) fy += camLerp;
             // 视口外安全裁剪：高速飞行时掉出底部的尾迹粒子跳过显示列表录制
             if (k == Fx.PART || k == Fx.FIRE || k == Fx.PUFF || k == Fx.FEATHER || k == Fx.STREAK || k == Fx.TEXT || k == Fx.ASH) {
                 if (fy < top - 60 || fy > bot + 60) continue;
@@ -431,14 +481,22 @@ public final class Scene {
                 }
                 case Fx.GHOST:
                     p.ga = 1;
-                    if (f.d.state == Hero.NORMAL || Hero.flying(f.d.state) || f.d.state == Hero.BLINK) hero.ghost(f.d, fx, fy, f.n == 2 ? 0.62f * al : al * (f.d.state == Hero.BLINK ? 0.55f : 0.42f) * (f.r > 0 ? (float) f.r : 1), f.n == 2 ? paler(f.col, 1 - al) : f.col, f.n);
+                    if (f.d.state == Hero.NORMAL || Hero.flying(f.d.state) || f.d.state == Hero.BLINK) {
+                        float gal = f.n == 2 ? 0.62f * al : al * (f.d.state == Hero.BLINK ? 0.55f : 0.42f) * (f.r > 0 ? (float) f.r : 1);
+                        int gcol = f.n == 2 ? paler(f.col, 1 - al) : f.col;
+                        if (f.d.dino) {
+                            gal *= 0.45f;
+                            bossArt.dinoGhost(fx, fy, f.d, gal, gcol);
+                            hero.ghost(f.d, fx, fy - saddle(f.d), gal, gcol, f.n);
+                        } else hero.ghost(f.d, fx, fy, gal, gcol, f.n);
+                    }
                     break;
                 case Fx.FEATHER:
                     sprites.feather(c, f.dark, fx, fy, (float) f.r, deg((float) f.rot), Math.min(1, al * 2), p);
                     break;
                 case Fx.LANE:
                     p.ga = 1;
-                    BlinkArt.lane(p, fx, fy, (float) f.a0, (float) f.a1, (float) f.w * (0.3f + 0.7f * al), al * al, (float) f.ph, (float) clock, top, bot, false);
+                    BlinkArt.lane(p, fx, fy, (float) f.a0, (float) f.a1, (float) f.w * (0.3f + 0.7f * al), al * al, (float) f.ph, (float) clock, top, bot, false, f.col == 2);
                     break;
                 case Fx.VORT:
                 case Fx.VORTF:
@@ -506,7 +564,7 @@ public final class Scene {
                     p.ga = 1;
                     float fl = 0.65f + 0.35f * Bolt.hash((float) f.ph, (float) Math.floor(clock * 30));
                     if (f.col != 0) Bolt.draw(p, fx, fy, (float) f.a0, (float) f.a1, (float) f.w * (0.55f + 0.45f * al), Math.min(1, al * 1.6f) * fl,
-                            (float) f.ph, (float) clock, BlinkArt.DEEP, BlinkArt.CYAN, BlinkArt.WHITE);
+                            (float) f.ph, (float) clock, f.col == 2 ? BlinkArt.SLATE : BlinkArt.DEEP, f.col == 2 ? BlinkArt.WHITE : BlinkArt.CYAN, BlinkArt.WHITE);
                     else Bolt.blood(p, fx, fy, (float) f.a0, (float) f.a1, (float) f.w * (0.55f + 0.45f * al), Math.min(1, al * 1.6f) * fl,
                             (float) f.ph, (float) clock);
                     break;
@@ -747,7 +805,7 @@ public final class Scene {
 
     private static final int[] OCTO_LINE = {0x2ab88c, 0x8a5cd8, 0x2ab8c4};
 
-    void speedLines(Hero d, float x, float y) {
+    void speedLines(Hero d, float x, float y, boolean night) {
         float k = clamp(((float) -d.vy - 650) / 450, 0, 1);
         if (k <= 0 || d.state == Hero.DEAD) return;
         boolean blood = d.state == Hero.BLOOD;
@@ -759,7 +817,7 @@ public final class Scene {
         double t = clock * (dragon ? 2600 : dark ? 2100 : wings ? 1600 : octo ? 1400 : 1100);
         int n = dragon ? 19 : dark ? 13 : wings ? 11 : octo ? 9 : 7;
         float span = dragon ? 15 : wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
-        int col = blood ? 0x6a0c18 : dragon ? 0xff5a1e : cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : 0x466e6e;
+        int col = blood ? 0x6a0c18 : dragon ? 0xff5a1e : cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : night ? 0xe8f0ff : 0x466e6e;
         if (dragon) y += 20;
         for (int i = 0; i < n; i++) {
             float lx = x + (i - (n - 1) / 2f) * span + (float) Math.sin(i * 12.9) * 4;
@@ -866,8 +924,11 @@ public final class Scene {
     public void hud(Canvas c, int score, Game g) {
         Pen p = pen;
         float bh = BAR_H, cy = bh / 2;
-        p.rectFill(v.x0, v.y0, v.x1 - v.x0, bh - v.y0, 0xa8bee1e8);
-        p.rectFill(v.x0, bh - 1.2f, v.x1 - v.x0, 1.2f, 0xd95f96a5);
+        // 顶栏跟着场景换颜色（换场时渐变过去）
+        float tu = clamp((float) (g.themeT / C.THEME_T), 0, 1);
+        int bar = mixHud(ThemeArt.HUD_BAR[g.themeFrom], ThemeArt.HUD_BAR[g.theme], tu);
+        p.rectFill(v.x0, v.y0, v.x1 - v.x0, bh - v.y0, bar);
+        p.rectFill(v.x0, bh - 1.2f, v.x1 - v.x0, 1.2f, mixHud(ThemeArt.HUD_EDGE[g.themeFrom], ThemeArt.HUD_EDGE[g.theme], tu));
 
         // 右边：暂停键，左边挨着“畅快”标签
         float px = fitLeft(v.W - padR, 18) + 9;
@@ -904,9 +965,10 @@ public final class Scene {
         }
         float kx = kw > 0 ? fitRight(x, kw) : 0;
         boolean luck2 = kw > 0 && (row2 || kx + kw > limit);
+        hudRow2 = row2 || luck2;
         if (row2 || luck2) {
             float w2 = (row2 ? lw : 0) + (luck2 ? kw : 0) + (row2 && luck2 ? 10 : 0);
-            p.rr(padL - 2, bh + 3, w2 + 12, 26, 13, 0x8cbee1e8);
+            p.rr(padL - 2, bh + 3, w2 + 12, 26, 13, (bar & 0x00ffffff) | (ThemeArt.dark(g.theme) ? 0xd0000000 : 0x8c000000));
             float cy2 = bh + 16;
             if (row2) {
                 drawLives(c, g, x2, cy2);
@@ -915,6 +977,12 @@ public final class Scene {
             if (luck2) drawStatus(c, g, x2, cy2);
         }
         if (kw > 0 && !luck2) drawStatus(c, g, kx, cy);
+    }
+
+    private static int mixHud(int a, int b, float t) {
+        int r = 0;
+        for (int sh = 0; sh < 32; sh += 8) r |= ((int) (((a >>> sh) & 255) * (1 - t) + ((b >>> sh) & 255) * t)) << sh;
+        return r;
     }
 
     private float livesW(Game g) {
@@ -1062,7 +1130,7 @@ public final class Scene {
         float pop = 1 + 0.45f * (float) Math.exp(-ct * 13);
         int col = n < 30 ? 0xff8a1020 : n < 80 ? 0xffb01c30 : 0xffe0405a;
         float size = 21 + Math.min(11, n / 10f);
-        float x = v.W / 2 + (float) Math.sin(clock * 83) * sh * 0.6f, y = BAR_H + 44 + (float) Math.cos(clock * 71) * sh * 0.5f;
+        float x = v.W / 2 + (float) Math.sin(clock * 83) * sh * 0.6f, y = BAR_H + (g.boss.active() ? 58 : 44) + (float) Math.cos(clock * 71) * sh * 0.5f;
         float ga0 = p.ga;
         p.ga = fade;
         if (n >= 40) {
@@ -1181,9 +1249,23 @@ public final class Scene {
             shx = (float) Math.sin(clock * 91) * sh;
             shy = (float) Math.cos(clock * 73) * sh * 0.8f;
         }
-        background(c, cam, shx, shy);
+        boolean sweeping = g.themeT < C.THEME_T;
+        backdrop(c, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
+        float waveR = 0;
+        if (sweeping) {
+            // 换场：光波圈里面已经是新场景
+            waveR = (float) g.themeRadius();
+            ripple.rewind();
+            ripple.addCircle(v.ox + (float) g.themeX * v.s, v.oy + (float) g.themeY * v.s, Math.max(1, waveR * v.s), Path.Direction.CW);
+            c.save();
+            c.clipPath(ripple);
+            backdrop(c, g.theme, cam, shx, shy);
+            c.restore();
+        }
         c.save();
         enterLogical(c);
+        meteorSky(c, g, cam);
+        if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(g.dd.px, g.dd.x, a), ix(g.dd.py, g.dd.y, a) - cam - 24);
         c.save();
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
@@ -1222,24 +1304,41 @@ public final class Scene {
             Platform pl = g.platforms.get(i);
             if (pl.y > top && pl.y < bot) {
                 float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
-                platform(c, pl, x, clock);
+                int th = g.theme;
+                if (sweeping) {
+                    float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
+                    if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
+                }
+                platform(c, pl, x, th, clock);
             }
         }
         for (int i = 0, n = g.holes.size(); i < n; i++) {
             Hole h = g.holes.get(i);
-            if (h.y > top - 60 && h.y < bot + 60) Art.hole(p, (float) h.x, (float) h.y, (float) h.r, (float) h.t);
+            if (h.y > top - 60 && h.y < bot + 60) {
+                if (ThemeArt.dark(g.theme)) p.glowCircle((float) h.x, (float) h.y, (float) h.r * 2.3f, Grad.glow(ThemeArt.ACCENT[g.theme]), 0.62f);
+                Art.hole(p, (float) h.x, (float) h.y, (float) h.r, (float) h.t);
+            }
         }
         effects(c, g.fx, false, top, bot);
         Hero d = g.dd;
         float heroLookX = (float) d.x, heroLookY = (float) (d.y - 24 * C.HERO);
         for (int i = 0, n = g.monsters.size(); i < n; i++) {
             Monster m = g.monsters.get(i);
-            if (!m.gone && m.y > top - 40 && m.y < bot + 40) Art.monster(p, m, ix(m.px, m.x, a), ix(m.py, m.y, a), heroLookX, heroLookY);
+            if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
+                float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
+                if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
+                Art.monster(p, m, mx, my, heroLookX, heroLookY);
+            }
         }
         for (int i = 0, n = g.debris.size(); i < n; i++) {
             Debris q = g.debris.get(i);
             if (q.y > top - 40 && q.y < bot + 40) Art.debris(p, (float) q.x, (float) q.y, (float) q.w, (float) q.h, (float) q.rot, q.type, (float) q.hot);
         }
+        // Boss 停在屏幕上方（那一带的平台用不上），压在平台前面更有压迫感
+        c.save();
+        c.translate(0, cam);
+        bossArt.body(g, (float) clock);
+        c.restore();
         p.setBmpAlpha(255);
         for (int i = 0, n = g.bullets.size(); i < n; i++) {
             Bullet b = g.bullets.get(i);
@@ -1258,7 +1357,7 @@ public final class Scene {
         }
         p.setBmpAlpha(255);
         p.ga = 1;
-        speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a));
+        speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
         if (CometArt.visible(g, d, now)) {
@@ -1267,7 +1366,19 @@ public final class Scene {
         }
         doodler(d, a);
         effects(c, g.fx, true, top, bot);
+        c.save();
+        c.translate(0, cam);
+        bossArt.runaway(g);
+        bossArt.attacks(g, v.H, (float) clock);
         c.restore();
+        c.restore();
+        themes.front(g.theme, v, cam, clock);
+        if (g.themeT < C.THEME_TITLE_T) {
+            if (sweeping) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / C.THEME_T), clock);
+            themes.title(g.theme, (float) g.themeT, v.W / 2, v.H * 0.29f);
+        }
+        bossArt.banner(g, v.H, (float) clock);
+        if (g.gazeT >= 0 && !sweeping) themes.gazeWhisper(g.theme, v, clock, (float) g.gazeT);
         if (g.combo > 0 && (d.state == Hero.BLOOD || g.comboT < 1.6)) combo(c, g, d.state == Hero.BLOOD, frozen ? 0 : sh);
         if (d.state == Hero.DRAGON) heat(c, (float) d.stateT, (float) (C.DRAGON_T - d.stateT), false);
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);
@@ -1276,8 +1387,33 @@ public final class Scene {
         if (!frozen && g.flash > 0.004) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashCol, clamp((float) g.flash, 0, 1)));
         letterbox(c);
         hud(c, shownScore, g);
+        bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         if (!frozen && perfText != null) perf(c, perfText);
         c.restore();
+    }
+
+    /** 背景：纸页走原来的方格纸（像素坐标），其它场景在逻辑坐标里画。调用时画布在像素坐标下 */
+    private void backdrop(Canvas c, int theme, float cam, float shx, float shy) {
+        if (theme == C.TH_PAPER) {
+            background(c, cam, shx, shy);
+            return;
+        }
+        c.save();
+        enterLogical(c);
+        themes.back(theme, v, cam, clock);
+        c.restore();
+    }
+
+    /** 陨石闪现：天色一下子暗下来、划过一阵流星雨，白光才亮得起来；落地后慢慢放晴 */
+    private void meteorSky(Canvas c, Game g, float cam) {
+        Hero d = g.dd;
+        float k;
+        if (d.state == Hero.BLINK && d.blinkWhite) k = clamp((float) (d.stateT / 0.12), 0, 1);
+        else k = clamp(1 - (float) (g.meteorT / 0.55), 0, 1);
+        if (k <= 0) return;
+        pen.ga = 1;
+        pen.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(0x1c2244, 0.58f * k));
+        themes.meteorShower(v, cam, clock, k);
     }
 
     private final String[] perfLines = new String[4];

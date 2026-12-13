@@ -8,7 +8,9 @@ public final class Entities {
     public static final int P_NORMAL = 0, P_MOVING = 1, P_BROWN = 2, P_WHITE = 3;
     // 道具类型
     public static final int I_SPRING = 0, I_TRAMP = 1, I_PROP = 2, I_JET = 3, I_WINGS = 4, I_DARK = 5,
-            I_LIFE = 6, I_LUCK = 7, I_DRAGON = 8, I_CLOAK = 9, I_BLOOD = 10, I_CHEST = 11, I_DOOM = 12;
+            I_LIFE = 6, I_LUCK = 7, I_DRAGON = 8, I_CLOAK = 9, I_BLOOD = 10, I_CHEST = 11, I_DOOM = 12,
+            I_METEOR = 13, I_ORB = 14, // 陨石碎片（白光闪现）、幻境水晶球（换场景）
+            I_DINO = 15; // 小恐龙（岩浆末世专属：骑上去跳得更高）
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
@@ -26,6 +28,9 @@ public final class Entities {
             {36, 36}, // 暗红血铠
             {32, 28}, // 随机宝箱
             {26, 28}, // 倒霉蘑菇
+            {28, 28}, // 陨石碎片
+            {30, 34}, // 幻境水晶球
+            {34, 34}, // 小恐龙
     };
 
     /** 悬浮在平台上方、碰到就拿走的道具 */
@@ -33,15 +38,17 @@ public final class Entities {
         return type >= I_PROP;
     }
 
-    /** 果实：不改变飞行状态，飞行中也能顺路收走 */
+    /** 果实类：不改变飞行状态，飞行中也能顺路收走（水晶球只换场景，也算） */
     public static boolean fruit(int type) {
-        return type == I_LIFE || type == I_LUCK;
+        return type == I_LIFE || type == I_LUCK || type == I_ORB;
     }
 
     public static final class Item {
         public int type;
         public double ox, w, h, t;
         public boolean used, fired;
+        /** 水晶球里装着的是哪个场景（C.TH_*） */
+        public int arg;
 
         public Item(int type, double ox) {
             set(type, ox);
@@ -55,6 +62,7 @@ public final class Entities {
             this.t = 0;
             this.used = false;
             this.fired = false;
+            this.arg = 0;
         }
     }
 
@@ -107,6 +115,7 @@ public final class Entities {
     public static final class Bullet {
         public double x, y, vx, vy, life, px, py;
         public boolean fire; // 飞龙的龙息火球：一下就烧死怪物
+        public int dmg = 1; // 打在 Boss 身上的伤害（小恐龙喷的火球是 2）
     }
 
     public static final class Debris {

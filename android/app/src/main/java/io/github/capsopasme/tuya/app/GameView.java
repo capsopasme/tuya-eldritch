@@ -18,6 +18,7 @@ import java.util.List;
 
 import java.util.Locale;
 
+import io.github.capsopasme.tuya.game.Boss;
 import io.github.capsopasme.tuya.game.Bot;
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Entities;
@@ -79,6 +80,8 @@ final class GameView extends View implements Choreographer.FrameCallback {
     private boolean newBest;
     private long dirtyUntil;
     private int pausePointer = -1;
+    /** 按着开火的那根手指（Boss 战里按住 = 连发） */
+    private int firePointer = -1;
 
     // CI / 调试场景
     private String pendingScene;
@@ -261,6 +264,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         hap.cancel();
         if (ui.screen != Ui.PLAY || game.phase != Game.PLAY || ciBot) return;
         game.clearShots();
+        firePointer = -1;
         goScreen(Ui.PAUSE, false);
     }
 
@@ -517,19 +521,30 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (ui.screen == Ui.PLAY) {
                     if (Math.abs(x - scene.pauseCx) < 28 && y < 40) pausePointer = pid;
-                    else game.shootAt(x, y); // 点击只负责射击，移动完全靠倾斜
+                    else {
+                        game.shootAt(x, y); // 点击只负责射击，移动完全靠倾斜
+                        firePointer = pid;
+                        game.holdFire(true, x, y);
+                    }
                 } else if (act == MotionEvent.ACTION_DOWN) {
                     ui.pressed = ui.hit(x, y);
                 }
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (ui.screen != Ui.PLAY && ui.pressed != 0) {
+                if (ui.screen == Ui.PLAY && firePointer >= 0) {
+                    int k = e.findPointerIndex(firePointer);
+                    if (k >= 0) game.holdFire(true, scene.v.toX(e.getX(k)), scene.v.toY(e.getY(k)));
+                } else if (ui.screen != Ui.PLAY && ui.pressed != 0) {
                     float mx = scene.v.toX(e.getX(0)), my = scene.v.toY(e.getY(0));
                     if (ui.hit(mx, my) != ui.pressed) ui.pressed = 0;
                 }
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
+                if (pid == firePointer) {
+                    firePointer = -1;
+                    game.holdFire(false, 0, 0);
+                }
                 if (ui.screen == Ui.PLAY) {
                     if (pausePointer == pid) {
                         pausePointer = -1;
@@ -543,6 +558,8 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 pausePointer = -1;
+                firePointer = -1;
+                game.holdFire(false, 0, 0);
                 ui.pressed = 0;
                 return true;
             default:
@@ -571,6 +588,13 @@ final class GameView extends View implements Choreographer.FrameCallback {
         for (int i = 0; i < n && game.phase != Game.OVER; i++) game.update(STEP, 0, false);
         game.snapshot();
         game.nEvents = 0;
+    }
+
+    /** CI：进岩浆末世并快进到 Boss 开打之后 extra 秒（负数 = 还在降临） */
+    private void lavaFight(double extra) {
+        fastForward(6);
+        game.debugLava();
+        fastForward(C.BOSS_DELAY + C.BOSS_ENTER_T + extra);
     }
 
     private void ciScene(String s) {
@@ -772,10 +796,10 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 // 三种新道具摆在眼前的平台上
                 fastForward(3);
                 double cy = game.camY;
-                int[] types = {Entities.I_LIFE, Entities.I_LUCK, Entities.I_DRAGON, Entities.I_CLOAK, Entities.I_BLOOD, Entities.I_CHEST, Entities.I_DOOM};
-                double[] xs = {45, 120, 195, 270, 60, 160, 260};
+                int[] types = {Entities.I_LIFE, Entities.I_LUCK, Entities.I_DRAGON, Entities.I_CLOAK, Entities.I_BLOOD, Entities.I_CHEST, Entities.I_DOOM, Entities.I_METEOR, Entities.I_ORB};
+                double[] xs = {45, 120, 195, 270, 60, 160, 260, 100, 220};
                 for (int i = 0; i < types.length; i++) {
-                    Entities.Platform p = game.addPlatform(Entities.P_NORMAL, xs[i], cy + (i < 4 ? 150 + (i % 2 == 1 ? 60 : 0) : 290));
+                    Entities.Platform p = game.addPlatform(Entities.P_NORMAL, xs[i], cy + (i < 4 ? 150 + (i % 2 == 1 ? 60 : 0) : i < 7 ? 290 : 370));
                     p.vx = 0;
                     p.item = new Entities.Item(types[i], 0);
                 }
@@ -842,6 +866,66 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 steps(s.equals("blink") ? 0.06 : s.equals("blink2") ? C.BLINK_CHARGE + 0.1 : C.BLINK_CHARGE + C.BLINK_FLY + 0.12);
                 break;
             }
+            case "meteor":
+            case "meteor-end":
+                // 陨石碎片：meteor = 白光飞行途中，meteor-end = 落点
+                fastForward(4);
+                game.debugGive(Entities.I_METEOR);
+                steps(s.equals("meteor") ? C.BLINK_CHARGE + 0.1 : C.BLINK_CHARGE + C.BLINK_FLY + 0.12);
+                break;
+            case "theme":
+                // 换场进行中（光波扫到一半）
+                fastForward(4);
+                game.debugGive(Entities.I_ORB);
+                steps(0.5);
+                break;
+            case "night":
+            case "snow":
+            case "space":
+            case "sea":
+            case "sakura":
+            case "neon":
+                fastForward(6);
+                game.theme = game.themeFrom = s.equals("night") ? C.TH_NIGHT : s.equals("snow") ? C.TH_SNOW : s.equals("space") ? C.TH_SPACE
+                        : s.equals("sea") ? C.TH_SEA : s.equals("sakura") ? C.TH_SAKURA : C.TH_NEON;
+                break;
+            case "lava":
+                // 岩浆末世刚进关：恐龙蛋在眼前，Boss 还没来
+                fastForward(6);
+                game.debugLava();
+                fastForward(3.2);
+                break;
+            case "boss-enter":
+                lavaFight(-1.3);
+                break;
+            case "boss":
+                lavaFight(3.4);
+                break;
+            case "boss-rage":
+                lavaFight(1);
+                game.boss.hp = game.boss.maxHp / 2 + 2;
+                fastForward(2.6);
+                break;
+            case "dino":
+                lavaFight(0.5);
+                game.debugGive(Entities.I_DINO);
+                steps(0.3);
+                break;
+            case "kill-dragon":
+            case "kill-blood": {
+                boolean bl = s.equals("kill-blood");
+                lavaFight(1.5);
+                game.debugGive(bl ? Entities.I_BLOOD : Entities.I_DRAGON);
+                for (int i = 0; i < 720 && game.boss.phase == Boss.FIGHT; i++) game.update(STEP, 0, false);
+                steps(bl ? 0.75 : 0.6);
+                break;
+            }
+            case "gaze-void":
+            case "gaze-sea":
+                fastForward(6);
+                game.theme = game.themeFrom = s.equals("gaze-void") ? C.TH_SPACE : C.TH_SEA;
+                game.gazeT = 2.5;
+                break;
             case "dead": {
                 fastForward(4);
                 Entities.Monster m = game.makeMonster(Entities.M_BLOB, game.dd.x, game.dd.y - 20);

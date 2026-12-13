@@ -300,9 +300,9 @@ public final class HeroArt {
     // ---------- 静态路径与渐变缓存 ----------
     private RadialGradient wingGlowGold, wingGlowDark;
     private final RadialGradient[] octoGlowT = new RadialGradient[3], octoCrownGradT = new RadialGradient[3], octoJetT = new RadialGradient[3];
-    private final RadialGradient[] shieldGrad = new RadialGradient[8];
-    private static final int[] SHIELD_EDGE = {0x73ffe278, 0x73a050ff, 0x80ff6e96, 0x80ff6a2a, 0x80a8d0ff, 0x8046e6d8, 0x8c9a0c20, 0x8c7df9ff};
-    private static final int[] SHIELD_DASH = {0xe6f0be32, 0xf2be82ff, 0xf2ff7aa0, 0xf2ffb04a, 0xf2e8f4ff, 0xf27ef7ee, 0xf2d02a44, 0xf2d8ffff};
+    private final RadialGradient[] shieldGrad = new RadialGradient[9];
+    private static final int[] SHIELD_EDGE = {0x73ffe278, 0x73a050ff, 0x80ff6e96, 0x80ff6a2a, 0x80a8d0ff, 0x8046e6d8, 0x8c9a0c20, 0x8c7df9ff, 0xa6b4bee6};
+    private static final int[] SHIELD_DASH = {0xe6f0be32, 0xf2be82ff, 0xf2ff7aa0, 0xf2ffb04a, 0xf2e8f4ff, 0xf27ef7ee, 0xf2d02a44, 0xf2d8ffff, 0xffffffff};
     private static Path darkWingRing, darkWingTicks, shieldDashPath, octoCapPath, propCapPath, deadStarPath, octoJetPath;
     private final Matrix bodyGradMat = new Matrix();
 
@@ -399,9 +399,9 @@ public final class HeroArt {
         c.restore();
     }
 
-    /** 划水相位（弧度）：快结束时慢下来 */
+    /** 划水相位（弧度）：和物理里的喷水节奏（C.octoSurge）同一个时钟，触手一收、人就往上一蹿 */
     static float octoPhase(Hero d) {
-        return (float) (d.t * 13);
+        return (float) (d.stateT * C.OCTO_STROKE_W);
     }
 
     /** “快收慢张”：0 = 完全张开，1 = 猛地收拢喷水 */

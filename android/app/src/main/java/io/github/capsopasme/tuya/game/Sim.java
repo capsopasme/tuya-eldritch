@@ -22,7 +22,8 @@ public final class Sim {
     static final String[] SND = {"jump", "spring", "tramp", "break", "shoot", "hit", "mdie", "stomp", "pickup", "prop", "jet", "wings",
             "darkwings", "darkflap", "flap", "smash", "fall", "hole", "abduct", "over", "click",
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
-            "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out"};
+            "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
+            "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -90,6 +91,8 @@ public final class Sim {
             if (noHazards) {
                 g.monsters.clear();
                 g.holes.clear();
+                // 史诗宝箱可能开出诅咒，也算障碍（这组只验证平台能不能一路爬上去）
+                for (Platform p : g.platforms) if (p.item != null && p.item.type == I_CHEST) p.item.used = true;
             }
             double ax = Bot.axis(g);
             Bot.shoot(g);
@@ -564,7 +567,333 @@ public final class Sim {
         // 章鱼怪：防御力比 UFO 弱（HP=2 < 3）；射死不触发飞行；侧面撞会死；踩头顶则继承章鱼之力，飞行约 2500 分
         octopusTests(fails);
         blinkTests(fails);
+        meteorTests(fails);
+        themeTests(fails);
+        lavaTests(fails);
+        bossBalance(fails);
         trickTests(fails);
+    }
+
+    /** 只有主角悬在半空、Boss 照常行动的场地 */
+    private static Game arena(int seed, boolean chill) {
+        Game g = new Game(new Rng(seed));
+        g.H = 620;
+        g.chill = chill;
+        g.reset();
+        g.debugLava();
+        g.nEvents = 0;
+        return g;
+    }
+
+    /** 走到某个 Boss 阶段；期间主角钉在原地，免得掉下去 */
+    private static boolean until(Game g, int phase, double seconds) {
+        for (int i = 0; i < seconds / DT; i++) {
+            if (g.boss.phase == phase) return true;
+            hover(g);
+            g.nEvents = 0;
+        }
+        return g.boss.phase == phase;
+    }
+
+    /** 岩浆末世：进关清场、恐龙、Boss 的生命周期、四种招式、处决、结算 */
+    static void lavaTests(List<String> fails) {
+        // 水晶球按节奏装着末世：第 LAVA_FIRST 个
+        for (int seed = 1; seed <= 10; seed++) {
+            Game g = new Game(new Rng(seed * 911));
+            g.H = 560;
+            g.reset();
+            List<Integer> args = new ArrayList<>();
+            List<Platform> seenP = new ArrayList<>();
+            for (Platform p : g.platforms)
+                if (p.item != null && p.item.type == I_ORB) {
+                    seenP.add(p);
+                    args.add(p.item.arg);
+                }
+            while (args.size() < C.LAVA_FIRST + 1 && g.scoreAtY(g.topY) < 30000) {
+                g.genRow();
+                Platform p = g.platforms.get(g.platforms.size() - 1);
+                for (int i = g.platforms.size() - 1; i >= Math.max(0, g.platforms.size() - 3); i--) {
+                    p = g.platforms.get(i);
+                    if (p.item != null && p.item.type == I_ORB && !seenP.contains(p)) {
+                        seenP.add(p);
+                        args.add(p.item.arg);
+                    }
+                }
+            }
+            for (int i = 0; i < args.size(); i++) {
+                boolean want = i >= C.LAVA_FIRST - 1;
+                if ((args.get(i) == C.TH_LAVA) != want) fails.add("水晶球里末世的节奏不对：" + args);
+            }
+        }
+
+        // 进关：高级道具、怪物、黑洞清掉；之后生成的行里只有允许的道具
+        Game g = new Game(new Rng(7));
+        g.H = 620;
+        g.reset();
+        g.platforms.get(0).item = null;
+        Platform a = g.addPlatform(P_NORMAL, 80, g.dd.y - 150);
+        a.item = new Item(I_WINGS, 0);
+        Platform b = g.addPlatform(P_NORMAL, 240, g.dd.y - 230);
+        b.item = new Item(I_SPRING, 0);
+        g.monsters.add(g.makeMonster(M_UFO, 160, g.dd.y - 300));
+        g.holes.add(new Hole(60, g.dd.y - 350, 28));
+        g.debugLava();
+        boolean left = false;
+        for (Platform p : g.platforms)
+            if (p.item != null && !p.item.used && p.item.type != I_SPRING && p.item.type != I_TRAMP && p.item.type != I_LIFE && p.item.type != I_DINO) left = true;
+        if (left || !g.holes.isEmpty()) fails.add("进末世应清掉高级道具和黑洞");
+        for (Monster m : g.monsters) if (!m.dead) fails.add("进末世应清掉怪物");
+        if (!g.hasItem(I_DINO)) fails.add("进末世应该马上能看到一只小恐龙");
+        if (g.boss.phase != Boss.WAIT) fails.add("进末世后 Boss 应处于等待降临");
+        int before = g.platforms.size();
+        int[] cnt = new int[16];
+        for (Platform p : g.platforms) if (p.item != null) p.item.used = true;
+        g.boss.phase = Boss.FIGHT;
+        for (int i = 0; i < 4000; i++) {
+            g.genRow();
+            Platform p = g.platforms.get(g.platforms.size() - 1);
+            for (int k = g.platforms.size() - 1; k >= Math.max(0, g.platforms.size() - 2); k--) {
+                p = g.platforms.get(k);
+                if (p.item != null && !p.item.used) {
+                    cnt[p.item.type]++;
+                    p.item.used = true;
+                }
+            }
+        }
+        for (int t : new int[]{I_PROP, I_JET, I_WINGS, I_DARK, I_CLOAK, I_CHEST, I_DOOM, I_LUCK, I_METEOR, I_ORB})
+            if (cnt[t] != 0) fails.add("末世里不该刷出道具类型 " + t);
+        if (cnt[I_DRAGON] == 0 || cnt[I_BLOOD] == 0 || cnt[I_DINO] == 0 || cnt[I_SPRING] == 0) fails.add("末世里飞龙 / 血遁 / 恐龙 / 弹簧应该刷得出来：" + Arrays.toString(cnt));
+        if (cnt[I_DRAGON] + cnt[I_BLOOD] > 40) fails.add("末世里飞龙 / 血遁太多：" + (cnt[I_DRAGON] + cnt[I_BLOOD]));
+        boolean anyMon = false;
+        for (Monster m : g.monsters) if (!m.dead) anyMon = true;
+        if (anyMon || !g.holes.isEmpty()) fails.add("末世里不应刷怪物 / 黑洞");
+
+        // 降临 -> 开打
+        g = arena(11, false);
+        if (!until(g, Boss.ENTER, C.BOSS_DELAY + 3)) fails.add("Boss 没有降临：" + g.boss.phase);
+        if (!until(g, Boss.FIGHT, C.BOSS_ENTER_T + 1)) fails.add("Boss 降临演出后应开打：" + g.boss.phase);
+        if (g.boss.hp != C.BOSS_HP || g.boss.hearts != C.BOSS_HEARTS) fails.add("Boss / 主角血量不对");
+
+        // 普攻磨血：按住屏幕持续开火
+        g.boss.clearAttacks();
+        int hp0 = g.boss.hp;
+        g.holdFire(true, 160, 100);
+        for (int i = 0; i < 2 * 120; i++) {
+            g.boss.clearAttacks();
+            hover(g);
+            g.nEvents = 0;
+        }
+        int dealt = hp0 - g.boss.hp;
+        if (dealt < 8 || dealt > 14) fails.add("按住开火 2 秒应打掉约 12 点血，实际 " + dealt);
+        g.debugGive(I_DINO);
+        if (!g.dd.dino) fails.add("应该骑上小恐龙");
+        hp0 = g.boss.hp;
+        for (int i = 0; i < 2 * 120; i++) {
+            g.boss.clearAttacks();
+            hover(g);
+            g.nEvents = 0;
+        }
+        if (hp0 - g.boss.hp < dealt * 1.6) fails.add("骑恐龙喷火球应该是双倍伤害：" + (hp0 - g.boss.hp) + " vs " + dealt);
+        // 磨到死
+        boolean raged = false, won = false;
+        for (int i = 0; i < 60 * 120; i++) {
+            g.boss.clearAttacks();
+            hover(g);
+            g.nEvents = 0;
+            raged |= g.boss.rage;
+            if (g.boss.phase == Boss.DYING) {
+                won = true;
+                break;
+            }
+        }
+        if (!won || !raged) fails.add("持续开火应该经过狂暴并打死 Boss：" + won + "," + raged);
+        int lives = g.lives, bonus = g.bonus;
+        for (int i = 0; i < (C.BOSS_DIE_T + 2) / DT; i++) {
+            hover(g);
+            g.nEvents = 0;
+        }
+        if (bonus != C.BOSS_SCORE || g.score < C.BOSS_SCORE) fails.add("击杀应奖励分数：" + bonus + " / " + g.score);
+        if (g.theme == C.TH_LAVA || g.boss.phase != Boss.NONE || g.dd.dino) fails.add("伏诛后应离开末世、下恐龙：" + g.theme + "," + g.boss.phase);
+        if (g.lives != lives + 1) fails.add("击杀应奖励一条生命");
+
+        // 飞龙 / 血遁直接处决（降临途中也算）
+        for (int k = 0; k < 4; k++) {
+            boolean bl = (k & 1) == 1, entering = k >= 2;
+            g = arena(20 + k, false);
+            until(g, entering ? Boss.ENTER : Boss.FIGHT, C.BOSS_DELAY + 8);
+            g.debugGive(bl ? I_BLOOD : I_DRAGON);
+            double t = 0;
+            while (g.boss.phase != Boss.DYING && t < 4) {
+                g.update(DT, 0);
+                g.nEvents = 0;
+                t += DT;
+            }
+            if (g.boss.phase != Boss.DYING || g.boss.killKind != (bl ? Boss.KILL_BLOOD : Boss.KILL_DRAGON))
+                fails.add((bl ? "血遁" : "飞龙") + (entering ? "（降临途中）" : "") + "应该直接处决 Boss：" + g.boss.phase + "," + g.boss.killKind);
+            for (int i = 0; i < 12 / DT && g.theme == C.TH_LAVA && g.phase != Game.OVER; i++) {
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            if (g.theme == C.TH_LAVA) fails.add("处决演出后应离开末世");
+        }
+
+        // 四种招式都打得到站着不动的主角
+        String[] atk = {"陨石", "射线", "虚空球", "触手横扫"};
+        for (int type = 0; type < 4; type++) {
+            boolean hit = false;
+            for (int seed = 0; seed < 6 && !hit; seed++) {
+                g = arena(30 + seed, false);
+                until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+                g.boss.clearAttacks();
+                g.boss.attack(g, type);
+                int h0 = g.boss.hearts;
+                for (int i = 0; i < 4 * 120 && !hit; i++) {
+                    double y = g.dd.y;
+                    hover(g);
+                    g.nEvents = 0;
+                    if (g.boss.hearts < h0) hit = true;
+                }
+            }
+            if (!hit) fails.add(atk[type] + "打不到站着不动的主角");
+        }
+        // 护盾挡得住；无敌时间里不会连着掉血；恐龙先替主角挨一下
+        g = arena(41, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.dd.shield = 1;
+        g.bossHit(1);
+        if (g.boss.hearts != C.BOSS_HEARTS) fails.add("护盾应挡住 Boss 的招式");
+        g.dd.shield = 0;
+        g.debugGive(I_DINO);
+        g.bossHit(1);
+        if (g.dd.dino || g.boss.hearts != C.BOSS_HEARTS) fails.add("恐龙应该替主角挨一下");
+        g.dd.inv = 0;
+        g.bossHit(1);
+        g.bossHit(1);
+        if (g.boss.hearts != C.BOSS_HEARTS - 1) fails.add("无敌时间里不应该连续掉血：" + g.boss.hearts);
+        for (int i = 0; i < C.BOSS_HEARTS - 1; i++) {
+            g.dd.inv = 0;
+            g.dd.shield = 0;
+            g.bossHit(1);
+        }
+        if (g.dd.state != Hero.DEAD) fails.add("心掉光且没有生命果实时应该倒下");
+        g = arena(42, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.lives = 1;
+        for (int i = 0; i < C.BOSS_HEARTS; i++) {
+            g.dd.inv = 0;
+            g.dd.shield = 0;
+            g.bossHit(1);
+        }
+        if (g.dd.state != Hero.NORMAL || g.lives != 0 || g.boss.hearts != C.BOSS_HEARTS) fails.add("有生命果实时应复活并回满心");
+
+        // 残血：天上掉绝杀道具
+        g = arena(43, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.addPlatform(P_NORMAL, 160, g.dd.y - 150);
+        g.boss.hp = (int) (g.boss.maxHp * C.BOSS_FINISH_HP) - 1;
+        hover(g);
+        if (!g.hasItem(I_DRAGON) && !g.hasItem(I_BLOOD)) fails.add("Boss 残血时应该掉一件绝杀道具");
+
+        // 恐龙跳得更高
+        double plain = jumpHeight(false), dino = jumpHeight(true);
+        System.out.printf(Locale.ROOT, "起跳高度：平时 %.0f px，骑恐龙 %.0f px%n", plain, dino);
+        if (!(dino > plain * 1.5)) fails.add("骑恐龙应该跳得明显更高");
+
+        // 凝视彩蛋：只在深空 / 深海出现，并且会过去
+        for (int th : new int[]{C.TH_SPACE, C.TH_SEA, C.TH_NIGHT}) {
+            g = bare(44);
+            g.theme = g.themeFrom = th;
+            boolean saw = false, sound = false;
+            for (int i = 0; i < 20 * 120; i++) {
+                hover(g);
+                saw |= g.gazeT >= 0;
+                for (int k = 0; k < g.nEvents; k++) sound |= g.events[k] == Snd.GAZE;
+                g.nEvents = 0;
+            }
+            if ((th != C.TH_NIGHT) != saw || saw != sound) fails.add("凝视彩蛋出现得不对：场景 " + th + " " + saw);
+            if (g.gazeT >= 0) fails.add("凝视应该会结束");
+        }
+
+        // 普通游戏里按住屏幕不会连发
+        g = bare(45);
+        g.dd.x = 160;
+        g.dd.y = 400;
+        g.holdFire(true, 160, 100);
+        for (int i = 0; i < 120; i++) hover(g);
+        if (!g.bullets.isEmpty()) fails.add("Boss 战以外按住屏幕不应该连发");
+    }
+
+    private static double jumpHeight(boolean dino) {
+        Game g = bare(46);
+        g.addPlatform(P_NORMAL, 160, 500);
+        g.dd.x = 160;
+        g.dd.y = g.dd.prevY = 499;
+        if (dino) {
+            g.debugGive(I_DINO);
+            g.dd.y = g.dd.prevY = 499;
+        }
+        g.dd.vy = 100;
+        double top = 500;
+        for (int i = 0; i < 180; i++) {
+            g.update(DT, 0);
+            top = Math.min(top, g.dd.y);
+        }
+        return 500 - top;
+    }
+
+    /**
+     * 机器人真打 Boss：照常爬台阶、隔一会儿开一枪（模拟手动连点），dodge = 看到预警就躲。
+     * 打出胜率和用时，检查难度在合理区间。
+     */
+    static void bossBalance(List<String> fails) {
+        for (int mode = 0; mode < 4; mode++) {
+            boolean chill = mode >= 2, dodge = (mode & 1) == 1;
+            int win = 0, die = 0, fall = 0, n = 40, hitsTaken = 0;
+            double sum = 0;
+            for (int s = 0; s < n; s++) {
+                Game g = new Game(new Rng(1000 + s));
+                g.H = 620;
+                g.chill = chill;
+                g.reset();
+                for (int i = 0; i < 4 * 120; i++) {
+                    g.update(DT, Bot.axis(g));
+                    g.nEvents = 0;
+                }
+                if (g.phase != Game.PLAY) continue;
+                g.debugLava();
+                double fight = 0;
+                int shot = 0, lastHearts = -1;
+                for (int i = 0; i < 150 * 120; i++) {
+                    double ax = Bot.axis(g);
+                    if (dodge) ax = Bot.dodge(g, ax);
+                    if (g.boss.phase == Boss.FIGHT) {
+                        fight += DT;
+                        if (++shot >= 30) { // 每秒点 4 下
+                            shot = 0;
+                            g.shootUp();
+                        }
+                        if (lastHearts >= 0 && g.boss.hearts < lastHearts) hitsTaken++;
+                        lastHearts = g.boss.hearts;
+                    }
+                    g.update(DT, ax);
+                    g.nEvents = 0;
+                    if (g.boss.phase == Boss.DYING) {
+                        win++;
+                        sum += fight;
+                        break;
+                    }
+                    if (g.phase != Game.PLAY || g.dd.state == Hero.DEAD) {
+                        if (g.dd.state == Hero.DEAD) die++;
+                        else fall++;
+                        break;
+                    }
+                }
+            }
+            System.out.printf(Locale.ROOT, "Boss 战（%s，%s机器人，%d 场）：胜 %d，被打倒 %d，摔下去 %d；胜场平均 %.0f 秒，平均挨打 %.1f 下%n",
+                    chill ? "畅快" : "普通", dodge ? "会躲的" : "不躲的", n, win, die, fall, win > 0 ? sum / win : 0, hitsTaken / (double) n);
+            if (dodge && win < n * 0.6) fails.add("会躲招的机器人也打不过 Boss：胜 " + win + "/" + n);
+            if (!dodge && !chill && win > n * 0.9) fails.add("站着挨打都能赢，Boss 太弱：" + win + "/" + n);
+        }
     }
 
     /** 踩翻 UFO：闪现一段 100~1000 分的随机距离，沿途怪物被劈碎，落点有护盾和高跳 */
@@ -622,6 +951,116 @@ public final class Sim {
         if (!seenBlink) return;
         System.out.printf(Locale.ROOT, "闪现距离（30 次）：最近 %.0f 分，最远 %.0f 分%n", lo, hi);
         if (hi - lo < 300) fails.add("闪现距离应该是随机的（范围太窄）：" + lo + "~" + hi);
+    }
+
+    /** 陨石碎片：踩上去捡到就和踩 UFO 一样闪现，只是白光、白护盾 */
+    static void meteorTests(List<String> fails) {
+        Game g = bare(91);
+        Platform pl = g.addPlatform(P_NORMAL, 160, 400);
+        pl.item = new Item(I_METEOR, 0);
+        g.dd.x = 160;
+        g.dd.y = g.dd.prevY = 330;
+        g.dd.vy = 200;
+        boolean blinked = false, ended = false, white = false, sound = false;
+        double from = 0;
+        for (int i = 0; i < 120 * 4; i++) {
+            g.update(DT, 0);
+            for (int k = 0; k < g.nEvents; k++) if (g.events[k] == Snd.METEOR) sound = true;
+            g.nEvents = 0;
+            if (!blinked && g.dd.state == Hero.BLINK) {
+                blinked = true;
+                white = g.dd.blinkWhite;
+                from = g.blinkY0;
+            }
+            if (blinked && g.dd.state != Hero.BLINK) {
+                ended = true;
+                break;
+            }
+        }
+        if (!blinked || !ended) {
+            fails.add("捡到陨石碎片应该闪现一次：" + blinked + "," + ended);
+            return;
+        }
+        double pts = (from - g.dd.y) / 2;
+        if (!white || !sound) fails.add("陨石碎片的闪现应该是白光并有自己的音效");
+        if (!(pts >= C.BLINK_MIN - 5 && pts <= C.BLINK_MAX + 5)) fails.add("陨石碎片的闪现距离应与踩 UFO 相同，实际 " + pts);
+        if (!(g.dd.shield > 0 && g.dd.shieldKind == Hero.SHIELD_METEOR)) fails.add("陨石闪现落点应有白色护盾");
+        if (!(g.dd.vy < 0)) fails.add("陨石闪现落点应接一次高跳");
+        // 之后踩 UFO 又要变回青色
+        g.startBlink(160, g.dd.y, false);
+        if (g.dd.blinkWhite) fails.add("踩 UFO 的闪现不应该是白光");
+        int[] n = rangeCounts(false, 1600, 12000), c = rangeCounts(true, 600, 12000);
+        System.out.println("陨石碎片生成（30 个种子合计）：普通 " + n[I_METEOR] + " 块，畅快 " + c[I_METEOR] + " 块");
+        if (n[I_METEOR] < 20 || c[I_METEOR] < 40) fails.add("陨石碎片太少见：" + n[I_METEOR] + " / " + c[I_METEOR]);
+    }
+
+    /** 幻境水晶球：换场景但不改变主角状态；洗牌袋不重复；定期出现 */
+    static void themeTests(List<String> fails) {
+        Game g = bare(92);
+        if (g.theme != C.TH_PAPER) fails.add("开局应该是纸页场景");
+        Platform pl = g.addPlatform(P_NORMAL, 160, 400);
+        pl.item = new Item(I_ORB, 0);
+        pl.item.arg = C.TH_SNOW;
+        g.dd.x = 160;
+        g.dd.y = g.dd.prevY = 330;
+        g.dd.vy = 200;
+        boolean sound = false;
+        double slowest = 1, r0 = -1;
+        for (int i = 0; i < 120 * 5; i++) {
+            g.update(DT, 0);
+            for (int k = 0; k < g.nEvents; k++) if (g.events[k] == Snd.THEME) sound = true;
+            g.nEvents = 0;
+            if (g.theme != C.TH_PAPER) {
+                if (r0 < 0) r0 = g.themeRadius();
+                slowest = Math.min(slowest, g.timeScale);
+                if (g.dd.state != Hero.NORMAL && g.dd.state != Hero.DEAD && g.dd.state != Hero.GONE) fails.add("水晶球不应改变主角状态：" + g.dd.state);
+            }
+        }
+        if (g.theme != C.TH_SNOW || !sound) fails.add("踩到水晶球应换成球里的场景：" + g.theme);
+        if (!(r0 < 60 && g.themeRadius() > Math.hypot(C.W, g.H))) fails.add("光波应从一点扩到全屏");
+        if (!(slowest < 0.6 && g.timeScale > 0.99)) fails.add("换场应短暂慢动作后恢复：" + slowest + " -> " + g.timeScale);
+
+        // 连开两轮：每一轮六个别的场景都见得到，且从不“换成自己”
+        g = bare(93);
+        boolean[] seen = new boolean[C.THEMES];
+        int last = g.theme;
+        for (int i = 0; i < 40; i++) {
+            g.themeT = 99; // 跳过“上一次还没演完”的间隔
+            g.debugGive(I_ORB);
+            g.nEvents = 0;
+            if (g.theme == last) fails.add("水晶球换成了当前场景");
+            last = g.theme;
+            seen[last] = true;
+            if (i == 5) {
+                int n = 0;
+                for (boolean b : seen) if (b) n++;
+                if (n != 6) fails.add("前 6 次应该正好把 6 个新场景都看一遍，实际 " + n);
+            }
+        }
+        for (int t = 0; t < C.THEMES; t++) if (t != C.TH_LAVA && !seen[t]) fails.add("有场景换不出来：" + t);
+        if (seen[C.TH_LAVA]) fails.add("岩浆末世不应该被随机抽到（它按固定节奏出现）");
+        g.themeT = 99;
+        g.debugGive(I_ORB);
+        int kept = g.theme;
+        g.debugGive(I_ORB);
+        if (g.theme != kept) fails.add("换场还没演完时不应该连着切");
+        g.reset();
+        if (g.theme != C.TH_PAPER) fails.add("新开一局应回到纸页");
+
+        // 按分数间隔出现：15000 分里应该有 7~14 个
+        int mn = 999, mx = 0;
+        for (int seed = 1; seed <= 20; seed++) {
+            Game gg = new Game(new Rng(seed * 3571));
+            gg.H = 560;
+            gg.reset();
+            while (gg.scoreAtY(gg.topY) < 15000) gg.genRow();
+            int orbs = 0;
+            for (Platform p : gg.platforms) if (p.item != null && p.item.type == I_ORB) orbs++;
+            mn = Math.min(mn, orbs);
+            mx = Math.max(mx, orbs);
+        }
+        System.out.println("幻境水晶球：20 局（0~15000 分）每局 " + mn + "~" + mx + " 个");
+        if (mn < 6 || mx > 15) fails.add("水晶球出现频率不对：" + mn + "~" + mx);
     }
 
     /** 化龙转场：进场聚气慢放 -> 破身而出 -> 时间恢复；退场减速收势 -> 小海星聚形，慢动作再持续一小会儿 */
@@ -1113,8 +1552,8 @@ public final class Sim {
         for (int i = 0; i < 6; i++) g.update(DT, 0);
         if (g.dd.state != Hero.DEAD) fails.add("侧面撞到章鱼怪应该会死，实际状态 " + g.dd.state);
 
-        // 踩到章鱼怪头顶：继承章鱼之力，一路撞碎怪物。三档：青绿 约 800 分、紫 约 1400 分、珊瑚红 约 2500 分（5000px，和原来一样）
-        double[] lo = {1400, 2400, 4600}, hi = {2000, 3200, 5400};
+        // 踩到章鱼怪头顶：继承章鱼之力，一路撞碎怪物。三档：青绿 约 450 分、紫 约 1050 分、珊瑚红 约 2500 分（5000px，和原来一样）
+        double[] lo = {750, 1800, 4600}, hi = {1150, 2400, 5400};
         double[] heights = new double[3];
         for (int tier = 0; tier < 3; tier++) {
             g = bare(52);
@@ -1126,7 +1565,7 @@ public final class Sim {
             stomp.t = 0;
             g.setOctoTier(stomp, tier);
             g.monsters.add(stomp);
-            Monster obstacle = g.makeMonster(M_BLOB, 160, 120);
+            Monster obstacle = g.makeMonster(M_BLOB, 160, tier == 0 ? 180 : 120);
             obstacle.amp = 0;
             g.monsters.add(obstacle);
             double y0 = 400;
@@ -1159,7 +1598,33 @@ public final class Sim {
         }
         System.out.printf(Locale.ROOT, "章鱼之力飞行高度：青绿 %.0f px（约 %.0f 分），紫 %.0f px（约 %.0f 分），珊瑚红 %.0f px（约 %.0f 分）%n",
                 heights[0], heights[0] / 2, heights[1], heights[1] / 2, heights[2], heights[2] / 2);
-        if (!(heights[0] < heights[1] && heights[1] < heights[2])) fails.add("章鱼之力三档应该越来越强");
+        if (!(heights[1] > heights[0] * 1.8 && heights[2] > heights[1] * 2)) fails.add("章鱼之力三档的距离差距应该很明显");
+        {
+            // 划水节奏：速度大起大落，但一个周期平均下来是 1 倍（距离仍由 V、T 决定）
+            double period = C.TAU / C.OCTO_STROKE_W, sum = 0, mn = 9, mx = 0;
+            for (int i = 0; i < 2000; i++) {
+                double s = C.octoSurge(period * (i + 0.5) / 2000);
+                sum += s;
+                mn = Math.min(mn, s);
+                mx = Math.max(mx, s);
+            }
+            if (Math.abs(sum / 2000 - 1) > 0.01) fails.add("章鱼划水的平均速度倍数应为 1，实际 " + sum / 2000);
+            if (!(mn < 0.45 && mx > 1.6)) fails.add("章鱼划水的速度起伏应该很明显：" + mn + "~" + mx);
+            Game o = bare(53);
+            o.dd.x = 160;
+            o.dd.y = o.dd.prevY = 360;
+            o.debugGiveOctopus(2);
+            double slow = 1e9, fast = 0;
+            for (int i = 0; i < 120 * 4; i++) {
+                o.update(DT, 0);
+                o.nEvents = 0;
+                if (o.dd.state != Hero.OCTOPUS || o.dd.stateT < 0.6 || o.dd.stateT > 3.4) continue;
+                slow = Math.min(slow, -o.dd.vy);
+                fast = Math.max(fast, -o.dd.vy);
+            }
+            System.out.printf(Locale.ROOT, "章鱼之力（珊瑚红）飞行速度起伏：%.0f ~ %.0f px/s%n", slow, fast);
+            if (!(fast > slow * 3.5)) fails.add("章鱼之力飞行中速度起伏不够：" + slow + "~" + fast);
+        }
         if (C.OCTO_TIER_V[0] >= C.OCTO_TIER_V[1] || C.OCTO_TIER_V[1] >= C.OCTO_TIER_V[2] || C.OCTO_TIER_V[2] != 1150) fails.add("章鱼之力三档速度应递增，最强一档保持 1150");
         if (C.OCTO_TIER_T[2] != 4.55) fails.add("最强一档章鱼之力时长应保持 4.55 秒");
 

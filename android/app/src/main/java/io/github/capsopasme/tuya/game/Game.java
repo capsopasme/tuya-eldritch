@@ -43,12 +43,42 @@ public final class Game {
     private final ArrayList<Fx> fxPool = new ArrayList<>(400);
     public double shake, flash;
     public int flashCol = 0xffffff;
-    double ghostT, ghostCd, trailT, whirT, octoU;
+    double ghostT, ghostCd, trailT, whirT;
     /** 残影的间隔（蝴蝶扭转的后半段会缩短，让残影越来越密） */
     double ghostGap = 0.034, ghostX, ghostY;
     public double startY, topY;
     double lastHazardY, lastX;
     public final Hero dd = new Hero();
+
+    // 场景（主题）：theme = 当前，themeFrom = 换之前；themeT = 换场后的真实秒数；(themeX, themeY) = 光波中心（屏幕坐标）
+    public int theme = C.TH_PAPER, themeFrom = C.TH_PAPER;
+    public double themeT = 99, themeX, themeY;
+    /** 这次换场要不要放慢动作：只有正常蹦跳时吃到才慢放，飞行途中顺路收的不打断速度感 */
+    private boolean themeSlow;
+    double nextOrbAt, themeR;
+    private final int[] themeBag = new int[C.THEMES];
+    private int themeBagN;
+    /** 陨石闪现落地之后的秒数（画面压暗要慢慢退） */
+    public double meteorT = 99;
+    /** 深空 / 深海彩蛋：虚空之主 / 克苏鲁睁眼的进行时间（< 0 = 没在看） */
+    public double gazeT = -1;
+    private double gazeCd;
+
+    // 岩浆末世
+    public final Boss boss = new Boss();
+    /** 击杀 Boss 等直接加的分（总分 = 爬升高度 / 2 + bonus） */
+    public int bonus;
+    private int orbSinceLava;
+    private boolean lavaSeen;
+    private double nextDinoSc, flipT = -1;
+    private int dinoJumps, flipDir = 1;
+    /** 跳下来跑开的小恐龙（画面用，屏幕坐标）：dinoRunT = 跑了多久；scared = 是挨打吓跑的，否则是挥手告别 */
+    public double dinoRunT = 99, dinoRunX, dinoRunY;
+    public int dinoRunDir = 1;
+    public boolean dinoScared;
+    /** 按住屏幕连续开火（只在 Boss 战里生效） */
+    private boolean holding;
+    private double holdX, holdY;
 
     // 生命果实：剩余的复活机会；reviveT / lifeT 是 HUD 上的动画计时
     public int lives;
@@ -112,6 +142,14 @@ public final class Game {
 
     public void clearShots() {
         nShots = 0;
+        holding = false;
+    }
+
+    /** 手指按着 / 抬起（逻辑坐标，y 为屏幕坐标）：Boss 战里按住就连续开火 */
+    public void holdFire(boolean down, double x, double y) {
+        holding = down;
+        holdX = x;
+        holdY = y;
     }
 
     double rand(double a, double b) {
@@ -169,6 +207,23 @@ public final class Game {
         boltT = ashT = 0;
         combo = 0;
         comboT = 99;
+        theme = themeFrom = C.TH_PAPER;
+        themeT = 99;
+        themeR = 0;
+        themeBagN = 0;
+        meteorT = 99;
+        gazeT = -1;
+        gazeCd = 0;
+        boss.reset();
+        bonus = 0;
+        orbSinceLava = 0;
+        lavaSeen = false;
+        nextDinoSc = 0;
+        dinoJumps = 0;
+        flipT = -1;
+        dinoRunT = 99;
+        holding = false;
+        nextOrbAt = rand(C.ORB_FIRST_MIN, C.ORB_FIRST_MAX);
         double baseY = H - 56;
         startY = baseY;
         topY = baseY;
@@ -237,6 +292,7 @@ public final class Game {
         if (b == null) b = new Bullet();
         b.x = b.y = b.vx = b.vy = b.life = b.px = b.py = 0;
         b.fire = false;
+        b.dmg = 1;
         return b;
     }
 
@@ -341,7 +397,8 @@ public final class Game {
         double hzP = chill ? C.CHILL_HAZARD_P : 0.072;
         boolean avoid = false;
         double avoidX = 0;
-        if (sc > hzFrom && lastHazardY - y > hzGap && rng.next() < hzP) {
+        boolean lavaRow = theme == C.TH_LAVA; // 岩浆末世：没有怪物和黑洞，道具另算
+        if (!lavaRow && sc > hzFrom && lastHazardY - y > hzGap && rng.next() < hzP) {
             int nk = 0;
             kinds[nk++] = M_BLOB;
             if (sc > 1400) {
@@ -358,12 +415,16 @@ public final class Game {
             }
             int kind = kinds[(int) Math.floor(rng.next() * nk)];
             double hx = rand(50, W - 50);
-            avoid = true;
-            avoidX = hx;
             lastHazardY = y;
-            if (kind == K_HOLE) holes.add(newHole(hx, y - 28, 28));
+            // 章鱼少刷一些：抽到它时有一部分直接空着（间距照算，其它怪物的频率不变）
+            boolean skip = kind == M_OCTO && rng.next() >= C.OCTO_KEEP;
+            avoid = !skip;
+            avoidX = hx;
+            if (skip) {
+                // 这一行不放东西
+            } else if (kind == K_HOLE) holes.add(newHole(hx, y - 28, 28));
             else monsters.add(makeMonster(kind, hx, y - (kind == M_UFO ? 70 : 34)));
-        } else if (chill && sc > 1400 && lastHazardY - y > 950 && rng.next() < 0.04) {
+        } else if (!lavaRow && chill && sc > 1400 && lastHazardY - y > 950 && rng.next() < C.OCTO_CHILL_EXTRA_P) {
             // 畅快模式里危险稀疏，但章鱼怪踩到是奖励，额外多刷一些
             double hx = rand(50, W - 50);
             avoid = true;
@@ -387,9 +448,17 @@ public final class Game {
         Platform p = addPlatform(type, x, y);
 
         // 道具
-        if (type == P_NORMAL || type == P_MOVING) {
+        if (lavaRow) {
+            if (type == P_NORMAL || type == P_MOVING) lavaItem(p, sc);
+        } else if ((type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
+            // 幻境水晶球：按分数间隔放在主路线上
+            nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
+            p.item = newItem(I_ORB, 0);
+            orbSinceLava++;
+            p.item.arg = orbSinceLava >= (lavaSeen ? C.LAVA_EVERY : C.LAVA_FIRST) ? C.TH_LAVA : peekTheme();
+        } else if (type == P_NORMAL || type == P_MOVING) {
             double r2 = rng.next();
-            double pdr, pbl, pc, pd, pw, pch, pl, pk, pdm, pj, pp, pt, ps;
+            double pdr, pbl, pc, pd, pw, pch, pl, pk, pdm, pj, pp, pt, ps, pme;
             boolean lucky = luckAt(y);
             // 幸运果实：时长只有 12.5 秒，所以生效期间把传说道具门槛大幅拉低（四分之一）、爆率大幅抬高并缓和后期衰减，基础道具压到极低
             double th = lucky ? 0.25 : 1;
@@ -401,6 +470,7 @@ public final class Game {
                 pl = itemP(sc, C.CHILL_LIFE[0] * th, C.CHILL_LIFE[1], C.LATE_HALF_LIFE, lucky);
                 pk = itemP(sc, C.CHILL_LUCK[0], C.CHILL_LUCK[1], C.LATE_HALF_LUCK, false);
                 pdm = sc > C.CHILL_DOOM[0] ? C.CHILL_DOOM[1] : 0;
+                pme = sc > C.CHILL_METEOR[0] ? C.CHILL_METEOR[1] : 0;
                 pd = itemP(sc, C.CHILL_DARK[0] * th, C.CHILL_DARK[1], C.LATE_HALF, lucky);
                 pw = itemP(sc, C.CHILL_WINGS[0] * th, C.CHILL_WINGS[1], C.LATE_HALF, lucky);
                 pj = itemP(sc, C.CHILL_JET[0] * th, C.CHILL_JET[1], C.LATE_HALF_JET, lucky);
@@ -415,6 +485,7 @@ public final class Game {
                 pl = itemP(sc, 2500 * th, 0.0005, C.LATE_HALF_LIFE, lucky); // 生命果实：很稀有
                 pk = itemP(sc, 600, 0.0028, C.LATE_HALF_LUCK, false); // 幸运果实
                 pdm = sc > 1500 ? 0.0035 : 0; // 倒霉蘑菇：1500 分以后
+                pme = sc > 1500 ? 0.0045 : 0; // 陨石碎片：1500 分以后
                 pd = itemP(sc, 5000 * th, 0.0025, C.LATE_HALF, lucky); // 紫黑飞翼：5000 分以后才会出现
                 pw = itemP(sc, 3500 * th, 0.0035, C.LATE_HALF, lucky); // 飞翼：3500 分以后才会出现
                 pj = itemP(sc, 2500 * th, 0.006, C.LATE_HALF_JET, lucky);
@@ -433,6 +504,7 @@ public final class Game {
                 pk = 0;
                 pdm *= 0.15; // 走运的时候很少碰到倒霉蘑菇
                 pj *= 2.5;
+                pme *= 2.5;
                 pp *= 0.15;
                 pt *= 0.15;
                 ps *= 0.15;
@@ -448,6 +520,7 @@ public final class Game {
             else if (r2 < (acc += pl)) it = I_LIFE;
             else if (r2 < (acc += pk)) it = I_LUCK;
             else if (r2 < (acc += pdm)) it = I_DOOM;
+            else if (r2 < (acc += pme)) it = I_METEOR;
             else if (r2 < (acc += pj)) it = I_JET;
             else if (r2 < (acc += pp)) it = I_PROP;
             else if (r2 < (acc += pt)) it = I_TRAMP;
@@ -554,6 +627,7 @@ public final class Game {
         if (phase == OVER) return;
         snapshotPhysics();
         if (renderSnap) snapshotRender();
+        themeStep(dt);
         if (hitStop > 0) {
             hitStop -= dt;
             comboT += dt;
@@ -563,8 +637,13 @@ public final class Game {
         dt *= flowRate(dt);
         lastDt = dt;
         t += dt;
+        if (dinoRunT < 3) dinoRunT += dt;
+        double cam0 = camY;
         if (phase == PLAY) stepPlay(dt, axis);
         else stepFalling(dt);
+        boss.step(this, dt);
+        // Boss 停在屏幕上方跟着镜头走：战斗中子弹也按屏幕坐标飞，镜头上移时不会打空
+        if (boss.active() && camY != cam0) for (int i = 0; i < bullets.size(); i++) bullets.get(i).y += camY - cam0;
         stepWorld(dt);
     }
 
@@ -596,6 +675,9 @@ public final class Game {
                 double u = slowAfter / slowAfterT;
                 s = Math.min(s, lerp(1, C.BLOOD_OUT_SLOW, u * u));
             }
+            if (themeSlow && themeT < C.THEME_SLOW_T) s = Math.min(s, lerp(C.THEME_SLOW, 1, smooth(themeT / C.THEME_SLOW_T)));
+            // 旧日支配者伏诛的一瞬间：慢动作
+            if (boss.phase == Boss.DYING && boss.t < 1) s = Math.min(s, lerp(0.35, 1, smooth((boss.t - 0.4) / 0.6)));
         } else slowAfter = 0;
         timeScale = s;
         return s;
@@ -628,6 +710,7 @@ public final class Game {
         d.bounceT += dt;
         d.shootT += dt;
         d.shootCd -= dt;
+        if (d.inv > 0) d.inv = Math.max(0, d.inv - dt);
         d.prevY = d.y;
         // 肚子：阻尼弹簧，被 bounce() 的速度突变踢一脚后自己晃几下；肚皮再挂一层更软的弹簧
         d.bellyV += (-C.BELLY_K * d.belly - C.BELLY_C * d.bellyV) * dt;
@@ -648,6 +731,7 @@ public final class Game {
         comboT += dt;
         luckT += dt;
         doomT += dt;
+        meteorT += dt;
         if (doom) {
             doomLeftT -= dt;
             if (doomLeftT <= 0) {
@@ -674,6 +758,7 @@ public final class Game {
         }
         d.axis = axis;
         trickStep(dt, st);
+        if (d.dino) dinoStep(dt, st);
         posture(dt, st, fly);
 
         // 水平方向
@@ -686,6 +771,7 @@ public final class Game {
             if (Math.abs(d.vx) > 20) d.facing = d.vx > 0 ? 1 : -1;
             d.x += d.vx * dt;
             for (int i = 0; i < nShots; i++) fire(shotT[i], shotX[i], shotY[i]);
+            if (holding && boss.phase == Boss.FIGHT) fire(true, holdX, holdY);
         } else if (st == DEAD) {
             d.x += d.vx * dt;
         }
@@ -719,14 +805,21 @@ public final class Game {
             double ramp = blood ? C.BLOOD_RAMP : wings || dragon || cloak ? 1 : octo ? 0.8 : 0.7; // 最后这段时间慢慢减速
             double left = T - d.stateT;
             double tv = -(left > ramp ? V : lerp(250, V, Math.max(0, left) / ramp));
+            if (octo) {
+                // 章鱼是一下一下喷水往前蹿的：速度跟着划水节奏大起大落；快结束时收回到平稳
+                tv *= 1 + (C.octoSurge(d.stateT) - 1) * clamp(left / 0.5, 0, 1);
+                double ph = d.stateT * C.OCTO_STROKE_W / TAU, before = (d.stateT - dt) * C.OCTO_STROKE_W / TAU;
+                if (left > 0.25 && Math.floor(ph - 0.08) != Math.floor(before - 0.08)) octoKick(d);
+            }
             if (dragon && d.stateT < C.DRAGON_BURST) tv = -14; // 聚气：定住（只留一丝悬浮）
             else if (dragon && d.stateT < C.DRAGON_HOVER) tv = -160;
             if (blood && d.stateT < C.BLOOD_BURST) tv = -14; // 定住（只留一丝悬浮）
             else if (blood && d.stateT < C.BLOOD_HOVER) tv = -160;
-            double acc = dragon ? 5600 : blood ? 6000 : cloak ? 5200 : dark ? 4600 : wings ? 3600 : octo ? 3400 : 2600;
+            double acc = dragon ? 5600 : blood ? 6000 : cloak ? 5200 : dark ? 4600 : wings ? 3600 : octo ? 22000 : 2600;
             d.vy += clamp(tv - d.vy, -acc * dt, acc * dt);
             d.y += d.vy * dt;
             whirT -= dt;
+            if (octo) whirT = 1; // 章鱼的水声跟着划水节奏走（octoKick）
             if (dragon && d.stateT < C.DRAGON_BURST) whirT = 0.3; // 聚气阶段没有扇翅声
             if (whirT <= 0) {
                 whirT = dragon ? 0.26 : blood ? 0.3 : cloak ? 0.34 : dark ? 0.17 : wings ? 0.2 : octo ? 0.22 : 0.16;
@@ -742,6 +835,7 @@ public final class Game {
                     dragonPopped = true;
                     dragonBurstFx(d.x, d.y - CENTER);
                     sfx(Snd.DRAGON);
+                    boss.kill(this, Boss.KILL_DRAGON);
                 }
                 if (dragonPopped) dragonBreath(dt, left);
                 if (!dragonOut && left <= C.DRAGON_OUT_T) {
@@ -754,6 +848,7 @@ public final class Game {
                 if (dragonOut && left > 0) dragonOutStep(dt, left);
             }
             if (blood) {
+                if (d.stateT >= C.BLOOD_BURST) boss.kill(this, Boss.KILL_BLOOD); // 只有在场时才生效
                 if (!bloodOut && left <= C.BLOOD_OUT_T) {
                     bloodOut = true;
                     outT = 0;
@@ -854,12 +949,12 @@ public final class Game {
         boolean alive = d.state == NORMAL || flying(d.state) || d.state == BLINK;
         if (alive) {
             boolean dr = d.state == DRAGON || d.state == BLOOD;
-            double target = d.y - H * (dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC);
+            double target = d.y - H * (boss.active() ? C.BOSS_CAM_FRAC : dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC);
             if (target < camY) camY += (target - camY) * (dt == STEP ? (dr ? EASE_DCAM : EASE_CAM) : (1 - Math.exp(-(dr ? C.DRAGON_CAM_K : C.CAM_K) * dt)));
             double topLimit = d.y - H * C.CAM_TOP;
             if (topLimit < camY) camY = topLimit;
             maxH = Math.max(maxH, startY - d.y);
-            score = (int) Math.floor(maxH / 2);
+            score = (int) Math.floor(maxH / 2) + bonus;
         }
         genUntil(camY - 220);
 
@@ -1121,12 +1216,18 @@ public final class Game {
         f.x = dd.x;
         f.y = dd.y;
         f.col = dd.state == DARKWINGS ? 0xa46bff : dd.state == WINGS ? 0xffe07a : dd.state == OCTOPUS ? OCTO_GLOW[dd.octoTier]
-                : dd.state == BLINK ? 0x7df9ff : dd.trick == TRICK_TRAMP ? 0xff9ab8 : dd.trick == TRICK_SPRING ? 0xffd93b : 0xb6f783;
+                : dd.state == BLINK ? blinkMain() : dd.trick == TRICK_TRAMP ? 0xff9ab8 : dd.trick == TRICK_SPRING ? 0xffd93b : 0xb6f783;
         f.life = dd.state == DARKWINGS ? 0.26 : 0.3;
         if (dd.trick == TRICK_TRAMP && dd.swim > 0.3) {
             // 划水：动画片式的多重残像——拖得长（越到末段越久）、一层层逐渐变浅，每一层带着当时四肢的姿势
             f.col = 0xff8fb8;
             f.life = 0.55 + 0.25 * swimLate;
+            f.n = 2;
+        }
+        if (dd.dino && dd.swim > 0.3) {
+            // 恐龙弹跳：和蹦床一样的层层淡出残影
+            f.col = 0x86d957;
+            f.life = 0.3;
             f.n = 2;
         }
         addFx(f);
@@ -1397,6 +1498,7 @@ public final class Game {
             {0xbfe4ff, 0xffffff, 0x8fa8ff}, // moon
             {0x5ef2e6, 0xffffff, 0xff7b8a}, // octo
             {0xff3a50, 0xffffff, 0xff9aa8}, // blood
+            {0xffffff, 0xe6ebff, 0xbcc6e6}, // meteor
     };
     private static final int[] FXC1 = {0xff5c8a, 0xff9ab8, 0xffffff, 0x8fe35a};
     private static final int[] FXC2 = {0x6fdc4a, 0xb6f783, 0xffe27a, 0xffffff, 0x7be0ff, 0xff8fd0};
@@ -1616,17 +1718,8 @@ public final class Game {
             return;
         }
         if (d.state == OCTOPUS) {
-            // 每划一下水（触手猛地收拢的瞬间，和画面里的节奏同步）：脚下扩开一圈扁扁的水环，往下喷一把水泡
-            double u = (d.t * 13 / TAU) % 1;
-            if (octoU < 0.28 && u >= 0.28 && d.stateT > 0.2) {
-                double by0 = d.y + 10;
-                shockwave(d.x, by0, 300, 3.2, OCTO_GLOW[d.octoTier], 0.32, 0.36, 0);
-                shockwave(d.x, by0 + 6, 220, 1.6, 0xffffff, 0.32, 0.3, 0.03);
-                burst(d.x, by0, 6, 0, PI * 0.25, PI * 0.75, 160, 340, 0, 2.2, 2, 3.6, 0.3, 0.5, 18, SH_DS, octoCols());
-            }
-            octoU = u;
             // 章鱼之力喷流：水泡、海蓝光点与淡淡海墨从触手下喷出
-            trailT = 0.026;
+            trailT = C.octoSurge(d.stateT) > 1.2 ? 0.014 : 0.05; // 喷水时水泡又密又急，滑行时稀稀拉拉
             double by = d.y + 4;
             if (rnd() < 0.4)
                 ink(d.x + (rnd() - 0.5) * 18, by + rnd() * 14, (rnd() - 0.5) * 65 - d.vx * 0.2, 120 + rnd() * 140,
@@ -2257,7 +2350,7 @@ public final class Game {
         Item it = p.item;
         if (it != null && !it.used) {
             it.used = true;
-            if (fruit(it.type)) giveFruit(it.type, p.x + it.ox, p.y - 18);
+            if (fruit(it.type)) takeFruit(it, p);
         }
         addCombo(1);
         double hx = dd.x, hy = dd.y - CENTER;
@@ -2819,13 +2912,15 @@ public final class Game {
             puff(d.x, bestY, 6, 120);
             ring(d.x, bestY);
             itemFx(bestIt.type, d.x, bestY);
+            double k = d.dino ? C.DINO_SPRING : 1;
             if (bestIt.type == I_SPRING) {
-                bounce(C.SPRING_V, 1.5);
+                bounce(C.SPRING_V * k, 1.5);
                 sfx(Snd.SPRING);
             } else {
-                bounce(C.TRAMP_V, 2);
+                bounce(C.TRAMP_V * k, 2);
                 sfx(Snd.TRAMP);
             }
+            if (d.dino) dinoBounce(d.x, bestY, 1.5);
             startTrick(bestIt.type == I_SPRING ? TRICK_SPRING : TRICK_TRAMP);
             // 弹簧 / 蹦床也算道具：冲到顶以后慢慢飘下来
             d.glide = C.GLIDE_T * 0.8;
@@ -2836,10 +2931,14 @@ public final class Game {
         d.y = bestY;
         p.dipV += 150;
         puff(d.x, bestY, 4, 70);
+        if (theme != C.TH_PAPER) landFlourish(d.x, bestY);
         d.glide = 0;
         // 蓄力：倾斜手机越狠，落地时身体压得越扁
-        bounce(C.JUMP_V, 1 + 0.45 * Math.abs(d.axis));
-        sfx(Snd.JUMP);
+        bounce(d.dino ? C.DINO_V : C.JUMP_V, 1 + 0.45 * Math.abs(d.axis));
+        if (d.dino) {
+            dinoBounce(d.x, bestY, 1);
+            sfx(Snd.DINOJUMP);
+        } else sfx(Snd.JUMP);
         if (p.type == P_WHITE) {
             p.dead = true;
             p.fade = 0;
@@ -2880,6 +2979,8 @@ public final class Game {
                 it.used = true;
                 if (it.type == I_CHEST) openChest(p.x + it.ox, p.y - it.h * 0.5);
                 else if (it.type == I_DOOM) eatDoom(p.x + it.ox, p.y - it.h * 0.5);
+                else if (it.type == I_METEOR) startMeteor(p.x + it.ox, p.y - it.h * 0.5);
+                else if (it.type == I_DINO) mount();
                 else startFlight(it.type);
                 return;
             }
@@ -2889,6 +2990,7 @@ public final class Game {
     /** 拿到螺旋桨帽 / 喷气背包 / 飞翼 / 紫黑飞翼 / 变身药剂 */
     void startFlight(int type) {
         Hero d = dd;
+        if (d.dino) dinoLeave(false); // 要飞了：小恐龙挥挥手
         d.state = type == I_PROP ? PROPELLER : type == I_JET ? JETPACK : type == I_DARK ? DARKWINGS : type == I_DRAGON ? DRAGON
                 : type == I_CLOAK ? CLOAK : type == I_BLOOD ? BLOOD : WINGS;
         d.stateT = 0;
@@ -2936,9 +3038,14 @@ public final class Game {
             double dx = wrapDx(d.x, p.x + it.ox);
             if (Math.abs(dx) < it.w / 2 + reach && bot > p.y - it.h - 18 && top < p.y) {
                 it.used = true;
-                giveFruit(it.type, p.x + it.ox, p.y - 18);
+                takeFruit(it, p);
             }
         }
+    }
+
+    private void takeFruit(Item it, Platform p) {
+        if (it.type == I_ORB) openOrb(p.x + it.ox, p.y - it.h * 0.5, it.arg);
+        else giveFruit(it.type, p.x + it.ox, p.y - 18);
     }
 
     void giveFruit(int type, double x, double y) {
@@ -2963,7 +3070,7 @@ public final class Game {
 
     void startTrick(int kind) {
         Hero d = dd;
-        if (d.state != NORMAL) return;
+        if (d.state != NORMAL || d.dino) return;
         d.trick = kind;
         d.trickT = 0;
         trickRoll = 0;
@@ -3014,6 +3121,11 @@ public final class Game {
 
     void trickStep(double dt, int st) {
         Hero d = dd;
+        if (d.dino) { // 骑着恐龙不做体操：四肢和残影由 dinoStep 管
+            d.trick = TRICK_NONE;
+            d.tuck = d.flare = 0;
+            return;
+        }
         if (d.trick == TRICK_NONE || st != NORMAL) {
             d.trick = TRICK_NONE;
             if (d.swim != 0) { // 被打断：四肢很快收回来
@@ -3099,8 +3211,9 @@ public final class Game {
     /** 闪现的本次飞行（调试 / 测试用）：从起点到终点的像素距离 */
     public double blinkDist;
 
-    void startBlink(Monster ufo) {
+    void startBlink(double ux, double uy, boolean white) {
         Hero d = dd;
+        d.blinkWhite = white;
         d.state = BLINK;
         d.stateT = 0;
         d.blinkPts = rand(C.BLINK_MIN, C.BLINK_MAX);
@@ -3111,8 +3224,14 @@ public final class Game {
         d.shield = 0;
         d.trick = TRICK_NONE;
         trailT = 0;
-        blinkStartFx(ufo.x, ufo.y);
+        blinkStartFx(ux, uy);
         sfx(Snd.BLINK);
+    }
+
+    /** 陨石碎片：和踩翻 UFO 一样闪现一段随机距离，只是光是白的 */
+    void startMeteor(double x, double y) {
+        sfx(Snd.METEOR);
+        startBlink(x, y, true);
     }
 
     void blinkStep(double dt) {
@@ -3167,11 +3286,12 @@ public final class Game {
         d.state = NORMAL;
         d.stateT = 0;
         d.shield = C.BLINK_SHIELD_T;
-        d.shieldKind = SHIELD_BLINK;
+        d.shieldKind = d.blinkWhite ? SHIELD_METEOR : SHIELD_BLINK;
+        if (d.blinkWhite) meteorT = 0;
         d.vy = 0;
         bounce(C.JUMP_V * 1.1, 1.6);
         d.glide = C.GLIDE_T * 0.7;
-        d.glideCol = GL_SKY;
+        d.glideCol = d.blinkWhite ? GL_METEOR : GL_SKY;
         d.appear = 0.35;
         blinkLandFx(d.x, d.y);
         sfx(Snd.BLINK_LAND);
@@ -3179,15 +3299,34 @@ public final class Game {
 
     private static final int BLINK_CYAN = 0x7df9ff, BLINK_WHITE = 0xffffff, BLINK_DEEP = 0x1e8fff;
     private static final int[] BLINK_COLS = {0x7df9ff, 0xffffff, 0xb8f4ff, 0x4fd8ff};
+    // 陨石碎片的白光版：纯白为主，掺一点银蓝，免得在纸面上看不见
+    private static final int METEOR_MAIN = 0xffffff, METEOR_DEEP = 0x8f9ac4, METEOR_SOFT = 0xe4eaff;
+    private static final int[] METEOR_COLS = {0xffffff, 0xffffff, 0xe4eaff, 0xbcc8ee};
+
+    private int blinkMain() {
+        return dd.blinkWhite ? METEOR_MAIN : BLINK_CYAN;
+    }
+
+    private int blinkSoft() {
+        return dd.blinkWhite ? METEOR_SOFT : BLINK_WHITE;
+    }
+
+    private int blinkDeep() {
+        return dd.blinkWhite ? METEOR_DEEP : BLINK_DEEP;
+    }
+
+    private int[] blinkCols() {
+        return dd.blinkWhite ? METEOR_COLS : BLINK_COLS;
+    }
 
     /** 踩翻 UFO 的一刹那：飞碟炸成碎片，主角脚下亮起一圈青白色的光 */
     void blinkStartFx(double ux, double uy) {
         Hero d = dd;
         double cy = d.y - C.CENTER;
-        shockwave(ux, uy, 520, 6, BLINK_CYAN, 0.55, 0.4, 0);
-        shockwave(d.x, cy, 300, 3, BLINK_WHITE, 1, 0.3, 0.02);
-        glow(d.x, cy, 90, BLINK_CYAN, 0.5, 0);
-        burst(ux, uy, 12, 0, -PI, 0, 120, 360, 500, 1.4, 2.4, 4.4, 0.4, 0.8, 18, SH_SSD, BLINK_COLS);
+        shockwave(ux, uy, 520, 6, blinkMain(), 0.55, 0.4, 0);
+        shockwave(d.x, cy, 300, 3, blinkSoft(), 1, 0.3, 0.02);
+        glow(d.x, cy, 90, blinkMain(), 0.5, 0);
+        burst(ux, uy, 12, 0, -PI, 0, 120, 360, 500, 1.4, 2.4, 4.4, 0.4, 0.8, 18, SH_SSD, blinkCols());
         shake = Math.max(shake, 5);
     }
 
@@ -3202,9 +3341,9 @@ public final class Game {
             double a = rnd() * TAU, R = 70 + rnd() * 60, life = 0.11;
             part(rnd() < 0.5 ? Fx.S_STAR : Fx.S_DOT, cx + Math.cos(a) * R, cy + Math.sin(a) * R * 0.8,
                     -Math.cos(a) * R / life, -Math.sin(a) * R * 0.8 / life, 0, 0, 2 + rnd() * 2.2, (rnd() - 0.5) * 10,
-                    BLINK_COLS[(int) (rnd() * 4)], life);
+                    blinkCols()[(int) (rnd() * 4)], life);
         }
-        if (rnd() < 0.3) glow(cx, cy, 36 + 40 * u, BLINK_CYAN, 0.12, 0);
+        if (rnd() < 0.3) glow(cx, cy, 36 + 40 * u, blinkMain(), 0.12, 0);
     }
 
     /** 冲刺途中：沿路留下一串渐隐的残影和火花（本体由 Scene 画成一道光，这里不画） */
@@ -3217,7 +3356,7 @@ public final class Game {
             f.d.y = blinkGhostY;
             f.x = d.x;
             f.y = blinkGhostY;
-            f.col = BLINK_CYAN;
+            f.col = blinkMain();
             f.life = 0.34;
             addFx(f);
         }
@@ -3225,7 +3364,7 @@ public final class Game {
         for (int i = 0; i < 3; i++) {
             double y = lerp(y0, y1, rnd()) - C.CENTER, side = rnd() < 0.5 ? -1 : 1;
             part(rnd() < 0.5 ? Fx.S_STAR : Fx.S_DOT, d.x + side * (10 + rnd() * 26), y, side * (40 + rnd() * 120), 80 + rnd() * 160,
-                    0, 1.8, 1.8 + rnd() * 2.2, (rnd() - 0.5) * 14, BLINK_COLS[(int) (rnd() * 4)], 0.3 + rnd() * 0.3);
+                    0, 1.8, 1.8 + rnd() * 2.2, (rnd() - 0.5) * 14, blinkCols()[(int) (rnd() * 4)], 0.3 + rnd() * 0.3);
         }
     }
 
@@ -3233,19 +3372,19 @@ public final class Game {
     void blinkLandFx(double x, double y) {
         Hero d = dd;
         double cy = y - C.CENTER;
-        shockwave(x, cy, 760, 8, BLINK_CYAN, 1, 0.5, 0);
-        shockwave(x, cy, 520, 4, BLINK_WHITE, 0.6, 0.42, 0.04);
-        shockwave(x, cy, 340, 3, BLINK_DEEP, 1, 0.5, 0.1);
-        glow(x, cy, 120, BLINK_CYAN, 0.5, 0);
-        glow(x, cy, 60, BLINK_WHITE, 0.3, 0);
-        rays(x, cy, 16, 0, TAU, 150, 3.2, BLINK_CYAN, 0.4, 0);
-        burst(x, cy, 18, 0, 0, TAU, 160, 520, 200, 1.6, 2.4, 4.8, 0.45, 0.9, 10, SH_SSD, BLINK_COLS);
+        shockwave(x, cy, 760, 8, blinkMain(), 1, 0.5, 0);
+        shockwave(x, cy, 520, 4, blinkSoft(), 0.6, 0.42, 0.04);
+        shockwave(x, cy, 340, 3, blinkDeep(), 1, 0.5, 0.1);
+        glow(x, cy, 120, blinkMain(), 0.5, 0);
+        glow(x, cy, 60, blinkSoft(), 0.3, 0);
+        rays(x, cy, 16, 0, TAU, 150, 3.2, blinkMain(), 0.4, 0);
+        burst(x, cy, 18, 0, 0, TAU, 160, 520, 200, 1.6, 2.4, 4.8, 0.45, 0.9, 10, SH_SSD, blinkCols());
         bolt(x, cy - 260, x, cy + 20, 2.2, 0.28, 0);
         bolt(x - 90, cy - 40, x + 90, cy + 30, 1.6, 0.22, 0.03);
         for (int i = fx.size() - 1, n = 0; i >= 0 && n < 2; i--) {
             Fx b = fx.get(i);
             if (b.k == Fx.BOLT) {
-                b.col = BLINK_CYAN; // 非 0 = 青白色的电弧（默认是血铠的红）
+                b.col = d.blinkWhite ? 2 : 1; // 1 = 青白电弧，2 = 纯白电弧（0 是血铠的红）
                 n++;
             }
         }
@@ -3256,13 +3395,24 @@ public final class Game {
         f.a1 = cy;
         f.w = 30;
         f.ph = rnd() * 997;
+        f.col = d.blinkWhite ? 2 : 1;
         f.life = 0.55;
         addFx(f);
         int pts = (int) Math.round(d.blinkPts);
-        popText(x, cy - 80, "闪现 +" + pts + "分", 26, 0x16b8d8, 0.05, 1.1);
+        popText(x, cy - 80, (d.blinkWhite ? "陨石 +" : "闪现 +") + pts + "分", 26, d.blinkWhite ? 0xffffff : 0x16b8d8, 0.05, 1.1);
         shake = Math.max(shake, 9);
         flash = Math.max(flash, 0.4);
-        flashCol = 0xd8fbff;
+        flashCol = d.blinkWhite ? 0xffffff : 0xd8fbff;
+    }
+
+    /** 章鱼猛喷一下水：脚下扩开水环、喷出一把水泡，带一声水响 */
+    private void octoKick(Hero d) {
+        double by0 = d.y + 10;
+        shockwave(d.x, by0, 420, 4, OCTO_GLOW[d.octoTier], 0.32, 0.4, 0);
+        shockwave(d.x, by0 + 6, 300, 2, 0xffffff, 0.32, 0.34, 0.03);
+        burst(d.x, by0, 9, 0, PI * 0.25, PI * 0.75, 200, 460, 0, 2.2, 2, 4, 0.3, 0.55, 18, SH_DS, octoCols());
+        ghostT = Math.max(ghostT, 0.2);
+        sfx(Snd.OCTOJET);
     }
 
     /** 踩到章鱼怪后继承章鱼之力：向上高速喷流飞行约 2500 分 */
@@ -3283,6 +3433,10 @@ public final class Game {
     /** 调试 / CI 截图用：直接让主角用上某个道具（和真的捡到、踩到时走同一套效果） */
     public void debugGive(int type) {
         Hero d = dd;
+        if (type == I_ORB) {
+            openOrb(d.x, d.y - CENTER, peekTheme());
+            return;
+        }
         if (fruit(type)) {
             giveFruit(type, d.x, d.y - CENTER);
             return;
@@ -3299,7 +3453,543 @@ public final class Game {
             boost(type);
             return;
         }
+        if (type == I_METEOR) {
+            startMeteor(d.x, d.y - CENTER);
+            return;
+        }
+        if (type == I_DINO) {
+            mount();
+            return;
+        }
         startFlight(type);
+    }
+
+    /** 调试 / CI / 测试用：直接进岩浆末世 */
+    public void debugLava() {
+        changeTheme(dd.x, dd.y - CENTER, C.TH_LAVA);
+    }
+
+    // ---------- 幻境水晶球：换场景 ----------
+    private static final String[] THEME_NAME = {"纸页", "星夜", "雪原", "深空", "深海", "樱花", "霓虹", "岩浆末世"};
+
+    public static String themeName(int th) {
+        return THEME_NAME[th];
+    }
+
+    /**
+     * 下一个要换到的场景：洗牌袋，一轮里每个场景出现一次（错过水晶球不消耗），不会连着抽到现在这个。
+     */
+    int peekTheme() {
+        if (themeBagN > 0 && themeBag[themeBagN - 1] == theme) themeBagN--;
+        if (themeBagN == 0) {
+            for (int i = 0; i < C.THEMES; i++) if (i != theme && i != C.TH_LAVA) themeBag[themeBagN++] = i;
+            for (int i = themeBagN - 1; i > 0; i--) {
+                int j = (int) (rnd() * (i + 1));
+                int k = themeBag[i];
+                themeBag[i] = themeBag[j];
+                themeBag[j] = k;
+            }
+        }
+        return themeBag[themeBagN - 1];
+    }
+
+    /** 打开水晶球：从它的位置扩开一圈光波，扫过的地方换成新场景。want = 球里装着的场景 */
+    void openOrb(double x, double y, int want) {
+        if (themeT < C.THEME_TITLE_T || theme == C.TH_LAVA) {
+            // 末世里打完 Boss 才能出去；上一次换场还没演完（高速飞行时会接连撞上几个）：只冒一下星光，不连着切
+            burst(x, y, 10, 0, 0, TAU, 120, 320, 120, 2.2, 2.6, 5, 0.4, 0.8, 8, SH_SSD, THEME_COLS[theme]);
+            sfx(Snd.PICKUP);
+            return;
+        }
+        changeTheme(x, y, want == theme ? peekTheme() : want);
+    }
+
+    /** 从 (x, y) 扩开光波换到 next 场景；进出岩浆末世时顺带开关那一关的规则 */
+    void changeTheme(double x, double y, int next) {
+        themeSlow = dd.state == NORMAL;
+        gazeT = -1;
+        gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
+        for (int i = 0; i < themeBagN; i++) {
+            if (themeBag[i] != next) continue;
+            themeBag[i] = themeBag[--themeBagN];
+            break;
+        }
+        themeFrom = theme;
+        theme = next;
+        themeT = 0;
+        themeR = 0;
+        themeX = clamp(x, 0, W);
+        themeY = clamp(y - camY, 0, H);
+        shockwave(x, y, 420, 5, 0xffffff, 1, 0.4, 0);
+        glow(x, y, 90, 0xffffff, 0.35, 0);
+        burst(x, y, 20, 0, 0, TAU, 150, 460, 120, 2.2, 3, 6, 0.6, 1.1, 8, SH_SSD, THEME_COLS[next]);
+        flash = Math.max(flash, 0.22);
+        flashCol = 0xffffff;
+        sfx(Snd.THEME);
+        if (next == C.TH_LAVA) lavaStart();
+        else if (themeFrom == C.TH_LAVA) lavaEnd();
+    }
+
+    /** 换了场景以后，每次落地带一小撮应景的东西（只是好看，不影响弹跳） */
+    private void landFlourish(double x, double y) {
+        int[] cols = THEME_COLS[theme];
+        switch (theme) {
+            case C.TH_SNOW: // 扬起一捧雪
+                burst(x, y - 2, 6, 0, -PI * 0.92, -PI * 0.08, 60, 190, 520, 2, 1.8, 3.4, 0.3, 0.55, 30, SH_DOTS, cols);
+                break;
+            case C.TH_SEA: // 冒几个泡泡
+                burst(x, y - 4, 5, 0, -PI * 0.7, -PI * 0.3, 40, 130, -240, 2.4, 1.8, 3.6, 0.45, 0.8, 30, SH_DOTS, cols);
+                break;
+            case C.TH_SAKURA: // 带起几片花瓣
+                burst(x, y - 4, 5, 0, -PI * 0.95, -PI * 0.05, 60, 170, 200, 2.6, 2.4, 3.8, 0.5, 0.85, 30, SH_PETAL, cols);
+                break;
+            case C.TH_NIGHT:
+                burst(x, y - 4, 4, 0, -PI * 0.85, -PI * 0.15, 50, 150, 80, 2.2, 2, 3.8, 0.35, 0.65, 28, SH_STARS, cols);
+                break;
+            case C.TH_SPACE: // 低重力感：星尘慢慢散开
+                burst(x, y - 2, 6, 0, -PI, 0, 60, 160, 0, 3, 1.8, 3.6, 0.4, 0.7, 28, SH_SD, cols);
+                shockwave(x, y, 150, 2, cols[(int) (rnd() * cols.length)], 0.28, 0.3, 0);
+                break;
+            case C.TH_LAVA: // 踩出一蓬火星
+                burst(x, y - 2, 5, 0, -PI * 0.85, -PI * 0.15, 70, 210, 260, 2, 1.8, 3.4, 0.3, 0.6, 26, SH_DOTS, cols);
+                break;
+            default: // 霓虹：一圈跟着换色的光环
+                shockwave(x, y, 220, 2.6, cols[(int) (rnd() * cols.length)], 0.26, 0.3, 0);
+                burst(x, y - 2, 4, 0, -PI * 0.8, -PI * 0.2, 90, 240, 300, 2, 1.8, 3, 0.25, 0.45, 26, SH_DOTS, cols);
+                break;
+        }
+    }
+
+    private static final int[] SH_DOTS = {Fx.S_DOT}, SH_STARS = {Fx.S_STAR}, SH_PETAL = {Fx.S_LEAF};
+
+    private static final int[][] THEME_COLS = {
+            {0xffe27a, 0xff9ab8, 0x8fe35a, 0x7be0ff}, // 纸页
+            {0xfff2b0, 0xbfc8ff, 0xffffff, 0x8f9aff}, // 星夜
+            {0xffffff, 0xdff2ff, 0xa8d8ff, 0xffffff}, // 雪原
+            {0xc9a0ff, 0x7df0ff, 0xffffff, 0xff9ae8}, // 深空
+            {0x7ff0e0, 0xc8fff6, 0xffffff, 0x4fc8ff}, // 深海
+            {0xff9ec4, 0xffc8dc, 0xffffff, 0xff6fa8}, // 樱花
+            {0xff4fd8, 0x4ff4ff, 0xffe45c, 0xb06cff}, // 霓虹
+            {0xff6a2a, 0xffc23a, 0xffffff, 0xff3a1a}, // 岩浆末世
+    };
+
+    /** 光波现在的半径（单位）；换场结束后返回一个盖住全屏的值 */
+    public double themeRadius() {
+        double max = Math.sqrt(W * W + H * H) + 40;
+        if (themeT >= C.THEME_T) return max;
+        double u = themeT / C.THEME_T;
+        return max * u * u * (3 - 2 * u);
+    }
+
+    /** 换场计时走真实时间；光波扫到的平台轻轻弹一下 */
+    private void themeStep(double dt) {
+        gazeStep(dt);
+        if (themeT >= C.THEME_TITLE_T) return;
+        boolean sweeping = themeT < C.THEME_T;
+        themeT += dt;
+        if (!sweeping) return;
+        double r = themeRadius(), prev = themeR;
+        themeR = r;
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            double dist = Math.hypot(p.x - themeX, p.y - camY - themeY);
+            if (dist > prev && dist <= r) p.dipV += 110;
+        }
+    }
+
+    /** 深空 / 深海里偶尔有什么睁开眼看着你（纯演出） */
+    private void gazeStep(double dt) {
+        if ((theme != C.TH_SPACE && theme != C.TH_SEA) || phase != PLAY) {
+            gazeT = -1;
+            return;
+        }
+        if (themeT < C.THEME_TITLE_T) return;
+        if (gazeT < 0) {
+            gazeCd -= dt;
+            if (gazeCd <= 0) {
+                gazeT = 0;
+                sfx(Snd.GAZE);
+            }
+        } else {
+            gazeT += dt;
+            if (gazeT >= C.GAZE_T) {
+                gazeT = -1;
+                gazeCd = C.GAZE_GAP_MIN + rnd() * (C.GAZE_GAP_MAX - C.GAZE_GAP_MIN);
+            }
+        }
+    }
+
+    // ---------- 岩浆末世：进关 / 出关 ----------
+    private void lavaStart() {
+        lavaSeen = true;
+        orbSinceLava = 0;
+        // 场上的高级道具、怪物、黑洞全被末世的光波烧掉；只留弹簧、蹦床和生命果实
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            Item it = p.item;
+            if (it == null || it.used || it.type == I_SPRING || it.type == I_TRAMP || it.type == I_LIFE) continue;
+            itemPool.add(it);
+            p.item = null;
+        }
+        for (int i = 0; i < monsters.size(); i++) {
+            Monster m = monsters.get(i);
+            if (m.dead) continue;
+            killMonster(m);
+            smashFx(m.x, m.y);
+        }
+        for (int i = holes.size() - 1; i >= 0; i--) {
+            Hole h = holes.get(i);
+            smashFx(h.x, h.y);
+            holePool.add(holes.remove(i));
+        }
+        doom = false;
+        doomLeftT = 0;
+        boss.start(chill);
+        dinoJumps = 0;
+        nextDinoSc = 0;
+        if (!dd.dino && placeAhead(I_DINO)) nextDinoSc = scoreAtY(topY) + 120;
+    }
+
+    private void lavaEnd() {
+        boss.reset();
+        if (dd.dino) dinoLeave(false);
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            if (p.item != null && !p.item.used && p.item.type == I_DINO) {
+                itemPool.add(p.item);
+                p.item = null;
+            }
+        }
+        nextOrbAt = Math.max(nextOrbAt, scoreAtY(topY) + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX));
+    }
+
+    /** 末世里新生成的平台放什么：小恐龙（没骑着的时候）、弹簧、蹦床、生命果实；打起来以后偶尔有飞龙 / 血遁 */
+    private void lavaItem(Platform p, double sc) {
+        double r = rng.next(), fin = boss.phase == Boss.FIGHT ? 0.002 : 0;
+        int it = -1;
+        if (!dd.dino && sc >= nextDinoSc && !hasItem(I_DINO)) {
+            it = I_DINO;
+            nextDinoSc = sc + 260;
+        } else if (r < fin) it = I_DRAGON;
+        else if (r < fin * 2) it = I_BLOOD;
+        else if (r < fin * 2 + 0.002) it = I_LIFE;
+        else if (r < fin * 2 + 0.052) it = I_SPRING;
+        else if (r < fin * 2 + 0.082) it = I_TRAMP;
+        if (it >= 0) {
+            double lim = C.PLAT_W / 2 - ITEM_SIZE[it][0] / 2 - 2;
+            p.item = newItem(it, rand(-lim, lim));
+        }
+    }
+
+    boolean hasItem(int type) {
+        for (int i = 0; i < platforms.size(); i++) {
+            Item it = platforms.get(i).item;
+            if (it != null && !it.used && it.type == type) return true;
+        }
+        return false;
+    }
+
+    /** 把道具放到主角头顶最近的一块平台上（眼前就能看到）；没有合适的平台返回 false */
+    private boolean placeAhead(int type) {
+        Platform best = null;
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            if (p.dead || (p.type != P_NORMAL && p.type != P_MOVING) || p.y > dd.y - 60) continue;
+            if (p.item != null && !p.item.used) continue;
+            if (best == null || p.y > best.y) best = p;
+        }
+        if (best == null) return false;
+        if (best.item != null) itemPool.add(best.item);
+        best.item = newItem(type, 0);
+        burst(best.x, best.y - 20, 14, 0, 0, TAU, 80, 260, 100, 2.4, 2.4, 4.6, 0.4, 0.8, 8, SH_STARS, THEME_COLS[C.TH_LAVA]);
+        glow(best.x, best.y - 20, 60, 0xffe27a, 0.5, 0);
+        return true;
+    }
+
+    // ---------- 小恐龙 ----------
+    private static final int[] DINO_COLS = {0x8fe35a, 0xb6f783, 0xffe27a, 0xff9a3c};
+    private static final String[] DINO_YELL = {"啵嘤~", "哟呵!", "起飞咯", "弹弹弹!", "啾——"};
+
+    private void mount() {
+        Hero d = dd;
+        d.dino = true;
+        d.dinoT = 0;
+        d.dinoSq = 0.45;
+        d.dinoSqV = 0;
+        d.dinoPh = d.dinoSpin = d.hop = d.hopV = 0;
+        d.trick = TRICK_NONE;
+        d.tuck = d.flare = 0;
+        flipT = -1;
+        d.glide = d.glideK = d.fallK = 0;
+        bounce(C.DINO_V, 1.6);
+        shockwave(d.x, d.y - 14, 380, 4, 0x8fe35a, 1, 0.45, 0);
+        burst(d.x, d.y - 14, 20, 0, 0, TAU, 120, 380, 260, 1.8, 2.8, 5.6, 0.5, 1, 10, SH_STARS, DINO_COLS);
+        popText(d.x, d.y - 66, "骑上小恐龙!", 25, 0x9cf45e, 0, 1.1);
+        sfx(Snd.DINO);
+    }
+
+    /** 小恐龙离开：scared = 替主角挨了一下，吓得跑掉；否则挥手告别 */
+    void dinoLeave(boolean scared) {
+        Hero d = dd;
+        if (!d.dino) return;
+        d.dino = false;
+        d.hop = d.hopV = d.dinoSpin = 0;
+        d.swim = 0;
+        flipT = -1;
+        dinoRunT = 0;
+        dinoRunX = d.x;
+        dinoRunY = d.y - camY;
+        dinoRunDir = d.x < W / 2 ? -1 : 1;
+        dinoScared = scared;
+        popText(d.x, d.y - 62, scared ? "嗷呜!!" : "拜拜~", 24, 0x9cf45e, 0, 0.9);
+        nextDinoSc = scoreAtY(topY) + (scared ? 80 : 0);
+    }
+
+    /** 落地弹起的滑稽劲儿：恐龙压扁再拉长、主角被颠离鞍子、隔几跳连人带龙翻个跟头 */
+    private void dinoBounce(double x, double y, double power) {
+        Hero d = dd;
+        d.dinoSq = Math.min(0.9, 0.55 * power);
+        d.dinoSqV = 0;
+        d.hopV = 190 * power;
+        dinoJumps++;
+        if ((dinoJumps % 3 == 0 || power > 1) && flipT < 0) {
+            flipT = 0;
+            flipDir = d.vx < -25 ? -1 : d.vx > 25 ? 1 : d.facing;
+        }
+        if (dinoJumps % 4 == 2) popText(x, y - 74, DINO_YELL[(int) (rnd() * DINO_YELL.length)], 19, 0x9cf45e, 0, 0.7);
+        puff(x, y, 8, 170);
+        shockwave(x, y, 260, 2.6, 0x8fe35a, 0.26, 0.3, 0);
+        burst(x, y - 4, 6, 0, -PI * 0.9, -PI * 0.1, 90, 260, 500, 1.6, 2.4, 4.2, 0.3, 0.6, 30, SH_STARS, DINO_COLS);
+        shake = Math.max(shake, 2.2 * power);
+    }
+
+    private void dinoStep(double dt, int st) {
+        Hero d = dd;
+        d.dinoT += dt;
+        d.dinoSqV += (-230 * d.dinoSq - 9 * d.dinoSqV) * dt; // 压扁 -> 弹长 -> 晃几下
+        d.dinoSq = clamp(d.dinoSq + d.dinoSqV * dt, -0.6, 0.9);
+        d.dinoPh += dt * (5 + 24 * clamp(-d.vy / C.DINO_V, 0, 1)); // 腿在半空蹬个不停
+        d.hopV -= 1000 * dt;
+        d.hop += d.hopV * dt;
+        if (d.hop < 0) {
+            d.hop = 0;
+            d.hopV = d.hopV < -70 ? -d.hopV * 0.35 : 0;
+        }
+        if (flipT >= 0) {
+            flipT += dt;
+            double u = flipT / 0.62;
+            d.dinoSpin = ease2(u) * TAU * flipDir;
+            if (u >= 1) {
+                flipT = -1;
+                d.dinoSpin = 0;
+            }
+        }
+        boolean flail = st == NORMAL && (d.vy < -240 || d.hop > 4);
+        d.swim += ((flail ? 1 : 0) - d.swim) * ease(14, dt);
+        d.swimPh += dt * TAU * 2.7;
+        if (d.vy < -380) {
+            ghostT = Math.max(ghostT, 0.05);
+            ghostGap = 0.05;
+        }
+    }
+
+    // ---------- 旧日支配者：由 Boss 回调 ----------
+    void bossArrive() {
+        sfx(Snd.BOSS_ROAR);
+        shake = Math.max(shake, 11);
+        flash = Math.max(flash, 0.45);
+        flashCol = 0x6a1040;
+    }
+
+    private static final int[] BOSS_COLS = {0x7fe0b0, 0xb06cff, 0xffc23a, 0xff5a3a};
+    private static final int[] RUIN_COLS = {0x2a5a4a, 0x7fe0b0, 0xff8a2a, 0xffd04a, 0xffffff};
+
+    /** 第 from 个之后新加的特效都钉在屏幕上 */
+    private void pinFrom(int from) {
+        double camD = camY - pCam; // 这一步稍后的特效更新还会再挪一次，这里先减掉
+        for (int i = from, n = fx.size(); i < n; i++) {
+            Fx f = fx.get(i);
+            if (f.k == Fx.ASH) continue;
+            if (f.k == Fx.INKBOLT) f.g = 1;
+            else f.pin = true;
+            f.y -= camD;
+            f.a1 -= camD;
+        }
+    }
+
+    void bossSpark(double sx, double sy, int dmg) {
+        int n0 = fx.size();
+        double x = sx, y = sy + camY;
+        burst(x, y, dmg > 1 ? 7 : 3, 0, PI * 0.1, PI * 0.9, 80, 260, 420, 1.6, 2, 4, 0.25, 0.5, 8, SH_DOTS, BOSS_COLS);
+        if (dmg > 1) glow(x, y, 34, 0xffa040, 0.2, 0);
+        pinFrom(n0);
+    }
+
+    void orbPop(double sx, double sy) {
+        int n0 = fx.size();
+        double y = sy + camY;
+        shockwave(sx, y, 240, 3, 0xc08aff, 1, 0.3, 0);
+        burst(sx, y, 12, 0, 0, TAU, 80, 240, 200, 2, 2.2, 4.4, 0.3, 0.6, 6, SH_SD, BOSS_COLS);
+        pinFrom(n0);
+        sfx(Snd.SMASH);
+    }
+
+    void bossRage() {
+        int n0 = fx.size();
+        sfx(Snd.BOSS_ROAR);
+        shake = Math.max(shake, 10);
+        flash = Math.max(flash, 0.4);
+        flashCol = 0xff2a1a;
+        double y = camY + boss.y;
+        shockwave(boss.x, y, 700, 7, 0xff3a1a, 1, 0.6, 0);
+        popText(boss.x, y + 74, "狂暴!", 34, 0xff3a2a, 0, 1.2);
+        pinFrom(n0);
+    }
+
+    /** Boss 残血：天上掉一件绝杀道具（飞龙 / 血遁）。场上已经有就不再掉 */
+    boolean dropFinisher() {
+        if (hasItem(I_DRAGON) || hasItem(I_BLOOD) || flying(dd.state)) return false;
+        if (!placeAhead(rng.next() < 0.5 ? I_DRAGON : I_BLOOD)) return false;
+        popText(W / 2, camY + H * 0.34, "天降神兵!", 30, 0xffb020, 0, 1.4);
+        sfx(Snd.LUCK);
+        return true;
+    }
+
+    /** 主角挨了一下。dir = 被往哪边打飞 */
+    void bossHit(int dir) {
+        Hero d = dd;
+        if (phase != PLAY || d.state != NORMAL || d.shield > 0 || d.inv > 0) return;
+        d.inv = C.BOSS_INV_T;
+        shake = Math.max(shake, 9);
+        flash = Math.max(flash, 0.34);
+        flashCol = 0xff3a2a;
+        d.vx += dir * 170;
+        sfx(Snd.HURT);
+        burst(d.x, d.y - CENTER, 16, 0, 0, TAU, 120, 340, 300, 1.8, 2.4, 4.8, 0.35, 0.7, 10, SH_SSD, BOSS_COLS);
+        if (d.dino) {
+            dinoLeave(true); // 小恐龙替你扛了这一下
+            return;
+        }
+        boss.hearts--;
+        boss.hurtT = 0;
+        popText(d.x, d.y - 60, "呜!", 26, 0xff4a4a, 0, 0.7);
+        if (boss.hearts > 0) return;
+        if (lives > 0) {
+            revive(null, null, false);
+            boss.hearts = boss.maxHearts;
+        } else {
+            d.state = DEAD;
+            d.stateT = 0;
+            d.vy = -300;
+            d.vx = dir * 90;
+            sfx(Snd.HIT);
+        }
+    }
+
+    /** 伏诛的那一下 */
+    void bossKilled(int kind) {
+        int n0 = fx.size();
+        bonus += C.BOSS_SCORE;
+        score = (int) Math.floor(maxH / 2) + bonus;
+        double x = boss.x, y = camY + boss.y;
+        boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
+        int main = bl ? 0xff2a3a : dr ? 0xff8a1a : 0xffe27a;
+        hitStop = 0.14;
+        shake = 14;
+        flash = 0.8;
+        flashCol = bl ? 0xff2030 : dr ? 0xffa040 : 0xffffff;
+        sfx(Snd.BOSS_DIE);
+        shockwave(x, y, 900, 10, main, 1, 0.7, 0);
+        shockwave(x, y, 650, 4, 0xffffff, 1, 0.6, 0.05);
+        rays(x, y, 24, 0, (TAU * 23) / 24, 260, 5, main, 0.6, 0);
+        glow(x, y, 220, main, 0.7, 0);
+        popText(W / 2, y + 96, dr ? "龙炎焚天!!" : bl ? "血雷天诛!!" : "弑神!!", 42, main, 0.12, 2.0);
+        pinFrom(n0);
+    }
+
+    /** 伏诛演出：时间线从 prev 走到 now（秒） */
+    void bossDyingStep(double dt, double prev, double now) {
+        int n0 = fx.size();
+        double x = boss.x, y = camY + boss.y;
+        int kind = boss.killKind;
+        if (kind == Boss.KILL_BLOOD) {
+            // 三记血雷 -> 两道墨刃交叉斩过 -> 碎成血色粉末
+            for (int i = 0; i < 3; i++) {
+                if (crossed(prev, now, 0.08 + i * 0.16)) {
+                    double tx = x + (i - 1) * 38, ty = y + (i == 1 ? -10 : 14);
+                    strikeBolt(tx + (rnd() - 0.5) * 120, camY - 20, tx, ty, 11);
+                    glow(tx, ty, 90, 0xff2a3a, 0.3, 0);
+                    shake = Math.max(shake, 10);
+                    sfx(Snd.ZAP);
+                }
+            }
+            if (crossed(prev, now, 0.62)) {
+                strikeBolt(x - 175, y - 110, x + 175, y + 105, 20);
+                strikeBolt(x + 175, y - 110, x - 175, y + 105, 20);
+                flash = Math.max(flash, 0.7);
+                flashCol = 0xff1020;
+                shake = 16;
+                sfx(Snd.BLOOD_END);
+            }
+            if (crossed(prev, now, 1.45)) {
+                for (int i = -1; i <= 1; i += 2) dust(x + i * 40, y, 86, 100, 230, true, 1.6, -40, 0);
+                inkRing(x, y, 900, 9, 0x7a0c18, 1, 0.8, 0);
+                inkRing(x, y, 600, 5, 0x2a0408, 1, 0.8, 0.06);
+            }
+        } else if (kind == Boss.KILL_DRAGON) {
+            // 龙炎贯穿：火柱里连环爆开
+            for (int i = 0; i < 7; i++) {
+                if (crossed(prev, now, 0.12 + i * 0.17)) {
+                    dragonBlastFx(x + (rnd() - 0.5) * 120, y + (rnd() - 0.5) * 80, 0);
+                    shake = Math.max(shake, 9);
+                    if (i % 2 == 0) sfx(Snd.BOOM);
+                }
+            }
+            if (now < 1.4 && fx.size() < 300)
+                burst(x + (rnd() - 0.5) * 100, y + 30, 2, 0, -PI * 0.75, -PI * 0.25, 120, 420, -180, 1.4, 3, 6, 0.4, 0.8, 10, SH_FD, EMBER);
+        } else {
+            for (int i = 0; i < 12; i++) {
+                if (crossed(prev, now, 0.1 + i * 0.13)) {
+                    double px = x + (rnd() - 0.5) * 120, py = y + (rnd() - 0.5) * 84;
+                    glow(px, py, 44 + rnd() * 30, 0xffc23a, 0.25, 0);
+                    shockwave(px, py, 300, 3, 0xffffff, 1, 0.3, 0);
+                    burst(px, py, 8, 0, 0, TAU, 90, 300, 320, 1.8, 2.4, 4.8, 0.35, 0.7, 6, SH_SD, RUIN_COLS);
+                    shake = Math.max(shake, 6);
+                    if (i % 3 == 0) sfx(Snd.FIREBALL);
+                }
+            }
+        }
+        if (crossed(prev, now, 1.75)) {
+            // 最后那一下大爆
+            shockwave(x, y, 1100, 12, 0xffffff, 1, 0.8, 0);
+            shockwave(x, y, 800, 7, 0xffc23a, 1, 0.8, 0.08);
+            shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
+            rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
+            burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
+            popText(W / 2, y + 138, "+" + C.BOSS_SCORE + "分", 28, 0xffd020, 0.15, 1.5);
+            shake = 15;
+            flash = Math.max(flash, 0.65);
+            flashCol = 0xffffff;
+            sfx(Snd.BOOM);
+        }
+        pinFrom(n0);
+    }
+
+    private static boolean crossed(double prev, double now, double at) {
+        return prev < at && now >= at;
+    }
+
+    /** 演出结束：发奖励，离开末世 */
+    void bossGone() {
+        lives = Math.min(C.MAX_LIVES, lives + 1);
+        lifeT = 0;
+        sfx(Snd.LIFE);
+        Hero d = dd;
+        if (phase == PLAY && d.state == NORMAL) {
+            d.shield = Math.max(d.shield, 2.6);
+            d.shieldKind = SHIELD_LIFE;
+        }
+        changeTheme(boss.x, camY + boss.y, peekTheme());
     }
 
     /** 直接给主角一次弹簧 / 蹦床的弹跳（宝箱开出弹簧 / 蹦床、调试时用），和踩上去走同一套效果 */
@@ -3366,7 +4056,7 @@ public final class Game {
                         // 踩翻飞碟：借着这一脚【闪现】到上方很远的地方
                         m.vy = 140;
                         m.vx = (rnd() - 0.5) * 180;
-                        startBlink(m);
+                        startBlink(m.x, m.y, false);
                         return;
                     }
                     d.glide = 0;
@@ -3494,6 +4184,32 @@ public final class Game {
                 found = true;
             }
         }
+        if (boss.phase == Boss.FIGHT) {
+            // Boss 本体；近处飞来的球优先打掉
+            for (int i = -1; i < boss.atks.length; i++) {
+                double px, py, bias = 1;
+                if (i < 0) {
+                    px = boss.x;
+                    py = camY + boss.y;
+                } else {
+                    Boss.Atk a = boss.atks[i];
+                    if (!a.on || a.type != Boss.A_ORB || a.t < a.warn) continue;
+                    px = a.x + a.vx * 0.12;
+                    py = camY + a.y + a.vy * 0.12;
+                    if (Math.hypot(px - bx, py - by) > 230) continue;
+                    bias = 0.4;
+                }
+                double ang = Math.atan2(py - by, px - bx);
+                if (ang > hi || ang < lo) continue;
+                double dist = Math.hypot(px - bx, py - by) * bias;
+                if (dist < bd) {
+                    bd = dist;
+                    fx0 = px;
+                    fy0 = py;
+                    found = true;
+                }
+            }
+        }
         tgX = fx0;
         tgY = fy0;
         return found;
@@ -3529,13 +4245,17 @@ public final class Game {
         b.vx = cx * C.BULLET_V;
         b.vy = cy * C.BULLET_V;
         b.life = 1.2;
+        if (d.dino) { // 小恐龙跟着一起喷火球：打 Boss 双倍伤害
+            b.fire = true;
+            b.dmg = 2;
+        }
         bullets.add(b);
         d.aim = a;
         d.shootT = 0;
         d.shootCd = C.SHOOT_CD;
         if (cx > 0.15) d.facing = 1;
         else if (cx < -0.15) d.facing = -1;
-        sfx(Snd.SHOOT);
+        sfx(d.dino ? Snd.FIREBALL : Snd.SHOOT);
     }
 
     void hitMonster(Monster m) {
@@ -3659,8 +4379,8 @@ public final class Game {
             b.x += b.vx * dt;
             b.y += b.vy * dt;
             b.life -= dt;
-            boolean hit = false;
-            for (int j = 0; j < monsters.size(); j++) {
+            boolean hit = boss.phase == Boss.FIGHT && boss.bullet(this, b.x, b.y - camY, b.dmg);
+            for (int j = 0; !hit && j < monsters.size(); j++) {
                 Monster m = monsters.get(j);
                 if (m.dead) continue;
                 double rr = b.fire ? 12 : 3;
@@ -3735,6 +4455,10 @@ public final class Game {
         for (int i = 0, n = fx.size(); i < n; i++) {
             Fx f = fx.get(i);
             boolean alive = true;
+            if (f.pin) {
+                f.y += camD;
+                f.a1 += camD;
+            }
             if (f.delay > 0) {
                 f.delay -= dt;
             } else {

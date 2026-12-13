@@ -223,6 +223,19 @@ final class Haptics {
         cues[Snd.DRAGON] = new Cue(4, 0, HEAVY, 30, 120, 20, 150, 30, 190, 40, 230, 120, 255, 100, 200, 120, 140, 80, 90, 60, 50);
         cues[Snd.DRAGON_CHARGE] = dragonCharge();
         cues[Snd.DRAGON_OUT] = dragonOut();
+        cues[Snd.THEME] = new Cue(3, 0, NONE, 12, 70, 34, 0, 14, 100, 34, 0, 16, 130, 34, 0, 20, 170);
+        cues[Snd.METEOR] = new Cue(3, 0, NONE, 14, 120);
+        // 岩浆末世：恐龙的弹跳是一下比一下轻的“嘣嘣”；Boss 的咆哮和招式要有分量
+        cues[Snd.DINO] = new Cue(3, 0, NONE, 14, 140, 30, 0, 14, 180, 30, 0, 22, 230);
+        cues[Snd.DINOJUMP] = new Cue(2, 0, NONE, 16, 180, 34, 0, 12, 115, 38, 0, 10, 75, 40, 0, 8, 45);
+        cues[Snd.BOSS_ROAR] = new Cue(4, 0, NONE, 60, 90, 40, 150, 60, 200, 80, 255, 80, 210, 60, 150, 40, 0, 60, 120, 50, 0, 60, 70);
+        cues[Snd.BOSS_HIT] = new Cue(1, 90, TICK, 8, 90);
+        cues[Snd.BOSS_WARN] = new Cue(2, 250, NONE, 14, 100, 90, 0, 14, 100);
+        cues[Snd.BOSS_BEAM] = new Cue(2, 0, NONE, 30, 210, 10, 140, 60, 120, 60, 80);
+        cues[Snd.BOSS_SLAM] = new Cue(3, 0, HEAVY, 40, 255, 30, 0, 30, 130);
+        cues[Snd.BOSS_DIE] = new Cue(4, 0, HEAVY, 80, 255, 40, 0, 60, 215, 50, 0, 60, 185, 60, 0, 50, 145, 70, 0, 50, 110);
+        cues[Snd.HURT] = new Cue(4, 0, HEAVY, 50, 255, 40, 0, 40, 160);
+        cues[Snd.GAZE] = new Cue(2, 0, NONE, 40, 45, 90, 0, 50, 60, 420, 0, 40, 40, 90, 0, 50, 55);
         cues[Snd.BOOM] = new Cue(4, 0, HEAVY, 40, 255, 30, 0, 60, 210, 40, 0, 50, 120);
         cues[Snd.BLOOD] = bloodIn();
         cues[Snd.BLOOD_OUT] = bloodOut();

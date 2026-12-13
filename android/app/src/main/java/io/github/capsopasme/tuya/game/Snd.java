@@ -17,6 +17,18 @@ public final class Snd {
             BLINK = 43, // 闪现·起：蓄力的上扬电流嗡鸣，接一记“滋啦”和往上扫过去的风
             BLINK_LAND = 44, // 闪现·落：落点一记低沉的冲击 + 清脆的钟琴
             DRAGON_CHARGE = 45, // 化龙·聚气（慢动作约 1 真实秒）：药瓶碎开 -> 火焰被吸进来 -> 越来越急的心跳和越拉越高的嗡鸣，到点接 DRAGON 的龙吼
-            DRAGON_OUT = 46; // 化龙·退场（慢动作约 1.4 真实秒）：翅膀一下一下变慢、火息渐渐熄灭的低沉吐息 + 火星的噼啪，最后火星聚回来的一声轻响
-    public static final int COUNT = 47;
+            DRAGON_OUT = 46, // 化龙·退场（慢动作约 1.4 真实秒）：翅膀一下一下变慢、火息渐渐熄灭的低沉吐息 + 火星的噼啪，最后火星聚回来的一声轻响
+            THEME = 47, // 换场景：竖琴一路扫上去 + 钢片琴星屑 + 暖和弦
+            METEOR = 48, // 陨石碎片：清冷的坠星声接闪现
+            GAZE = 49, // 虚空之主 / 克苏鲁睁眼：极低的长鸣
+            DINO = 50, // 骑上小恐龙
+            DINOJUMP = 51, // 恐龙弹跳：“啵嘤”
+            BOSS_ROAR = 52, // 旧日支配者降临 / 狂暴
+            BOSS_HIT = 53, // 打中 Boss
+            BOSS_WARN = 54, // 出招预警
+            BOSS_BEAM = 55, // 凝视射线
+            BOSS_SLAM = 56, // 陨石 / 触手砸到
+            BOSS_DIE = 57, // Boss 伏诛
+            HURT = 58; // 主角挨打
+    public static final int COUNT = 59;
 }

@@ -64,8 +64,8 @@ final class Sprites {
     private android.graphics.ColorFilter lastTintCf;
     private int lastFillAlpha = -1, lastInkAlpha = -1;
     // 按颜色缓存的上色滤镜（粒子颜色都来自几张固定的色表，几十种以内）
-    private final int[] tintKey = new int[64];
-    private final android.graphics.ColorFilter[] tintVal = new android.graphics.ColorFilter[64];
+    private final int[] tintKey = new int[128];
+    private final android.graphics.ColorFilter[] tintVal = new android.graphics.ColorFilter[128];
     private int tintN;
 
     private android.graphics.ColorFilter tintFor(int rgb) {
@@ -82,6 +82,10 @@ final class Sprites {
     // 大图集（GPU 常驻 HARDWARE 纹理）
     private Bitmap atlas;
     private final AtlasSp[] plat = new AtlasSp[4], platDoom = new AtlasSp[4];
+    /** 各场景的平台皮肤 [场景][类型]（下标 0 = 纸页，用上面的 plat） */
+    private final AtlasSp[][] skin = new AtlasSp[C.THEMES][4];
+    /** 场景皮肤在倒霉蘑菇生效时的染色画笔（不为它们单独再烘一套贴图） */
+    private final Paint doomBmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final AtlasSp[] items = new AtlasSp[4];
     private final AtlasSp hudHeart = new AtlasSp(), hudLuck = new AtlasSp(), hudDoom = new AtlasSp(), hudChill = new AtlasSp();
     private final AtlasSp bullet = new AtlasSp(), sparkStar = new AtlasSp(), wingWhite = new AtlasSp();
@@ -106,6 +110,8 @@ final class Sprites {
             platDoom[i] = new AtlasSp();
             items[i] = new AtlasSp();
         }
+        for (int th = 1; th < C.THEMES; th++) for (int i = 0; i < 4; i++) skin[th][i] = new AtlasSp();
+        doomBmp.setColorFilter(new android.graphics.LightingColorFilter(0xb894dc, 0x2a0c40));
         for (int i = 0; i < scoreDig.length; i++) scoreDig[i] = new AtlasSp();
         for (int i = 1; i < livesTxt.length; i++) livesTxt[i] = new AtlasSp();
         for (int i = 0; i < titleGlyph.length; i++) titleGlyph[i] = new AtlasSp();
@@ -142,7 +148,7 @@ final class Sprites {
         if (Math.abs(k - this.k) < 1e-4f && atlas != null) return;
         this.k = k;
 
-        ArrayList<PackEntry> list = new ArrayList<>(48);
+        ArrayList<PackEntry> list = new ArrayList<>(80);
         final Paint doomPaint = new Paint();
         doomPaint.setColorFilter(new android.graphics.LightingColorFilter(0xb894dc, 0x2a0c40));
         final Bitmap[] tmpHolder = new Bitmap[1];
@@ -167,6 +173,15 @@ final class Sprites {
                 tmpHolder[0].recycle();
                 tmpHolder[0] = null;
             });
+        }
+        for (int th = 1; th < C.THEMES; th++) {
+            final int theme = th;
+            for (int t = 0; t < 4; t++) {
+                final int type = t;
+                // 场景皮肤带雪帽、冰锥、小灯笼、花朵等伸出平台的装饰，边距留大一些
+                addPenSlot(list, skin[th][t], -6, -9, (float) C.PLAT_W + 12, (float) C.PLAT_H + 20,
+                        () -> ThemeArt.platShape(pen, theme, type, (float) C.PLAT_W, (float) C.PLAT_H));
+            }
         }
         for (int t = 0; t < 4; t++) {
             final Item it = new Item(t, 0);
@@ -481,8 +496,15 @@ final class Sprites {
     }
 
     /** 平台：(x, y) 是平台左上角 */
-    void platform(Canvas c, int type, float x, float y, Pen p, boolean doom) {
-        blit(c, (doom ? platDoom : plat)[type], x, y, p.bmp);
+    void platform(Canvas c, int theme, int type, float x, float y, Pen p, boolean doom) {
+        if (theme == C.TH_PAPER) {
+            blit(c, (doom ? platDoom : plat)[type], x, y, p.bmp);
+        } else if (doom) {
+            doomBmp.setAlpha(p.bmp.getAlpha());
+            blit(c, skin[theme][type], x, y, doomBmp);
+        } else {
+            blit(c, skin[theme][type], x, y, p.bmp);
+        }
     }
 
     /** 静止的道具：(x, y) 是道具锚点 */

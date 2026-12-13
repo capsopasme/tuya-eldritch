@@ -7,9 +7,9 @@ public final class Hero {
             DEAD = 5, BLACKHOLE = 6, ABDUCTED = 7, FELL = 8, GONE = 9, DRAGON = 10, CLOAK = 11, OCTOPUS = 12, BLOOD = 13,
             BLINK = 14; // 闪现：踩到 UFO，先蓄力再以极快的速度冲向上方的落点（途中看不到本体）
     // 慢落的颜色
-    public static final int GL_GOLD = 0, GL_DARK = 1, GL_SKY = 2, GL_FIRE = 3, GL_LIFE = 4, GL_MOON = 5, GL_OCTO = 6, GL_BLOOD = 7;
+    public static final int GL_GOLD = 0, GL_DARK = 1, GL_SKY = 2, GL_FIRE = 3, GL_LIFE = 4, GL_MOON = 5, GL_OCTO = 6, GL_BLOOD = 7, GL_METEOR = 8;
     // 护盾的颜色
-    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7;
+    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7, SHIELD_METEOR = 8;
     // 体操动作的种类（落在弹簧 / 蹦床上起跳后）
     public static final int TRICK_NONE = 0, TRICK_SPRING = 1, TRICK_TRAMP = 2;
 
@@ -50,6 +50,14 @@ public final class Hero {
     public double swim, swimPh;
     /** 闪现这一次的距离（分） */
     public double blinkPts;
+    /** 这次闪现是陨石碎片触发的（白光） */
+    public boolean blinkWhite;
+    // 骑小恐龙（岩浆末世）。放在主角身上，残影拷贝时恐龙的姿势会一起带上
+    public boolean dino;
+    /** 骑上后的秒数 / 落地压扁（弹簧，正 = 扁）/ 腿的相位 / 空翻角度 / 被颠离鞍子的高度 */
+    public double dinoT, dinoSq, dinoSqV, dinoPh, dinoSpin, hop, hopV;
+    /** Boss 战挨打后的无敌时间（画面上闪烁） */
+    public double inv;
 
     public void reset() {
         x = y = prevY = vx = vy = px = py = 0;
@@ -72,7 +80,10 @@ public final class Hero {
         sx = sy = tx = ty = t = 0;
         trick = TRICK_NONE;
         trickT = tuck = flare = blinkPts = 0;
+        blinkWhite = false;
         swim = swimPh = 0;
+        dino = false;
+        dinoT = dinoSq = dinoSqV = dinoPh = dinoSpin = hop = hopV = inv = 0;
     }
 
     public void copyFrom(Hero o) {
@@ -83,8 +94,10 @@ public final class Hero {
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;
         roll = o.roll; rollV = o.rollV; spinDir = o.spinDir; axis = o.axis; glide = o.glide;
         glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;
-        trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts;
+        trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite;
         swim = o.swim; swimPh = o.swimPh;
+        dino = o.dino; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoPh = o.dinoPh; dinoSpin = o.dinoSpin;
+        hop = o.hop; hopV = o.hopV; inv = o.inv;
     }
 
     /** 菜单里用的假小海星：没有物理，用落地后的衰减余弦模拟肚子的 duang duang */
@@ -113,5 +126,7 @@ public final class Hero {
         trick = TRICK_NONE;
         trickT = tuck = flare = 0;
         swim = swimPh = 0;
+        dino = false;
+        inv = 0;
     }
 }

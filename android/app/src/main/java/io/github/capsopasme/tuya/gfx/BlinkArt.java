@@ -19,13 +19,15 @@ final class BlinkArt {
     private BlinkArt() {}
 
     static final int CYAN = 0x7df9ff, WHITE = 0xffffff, DEEP = 0x1e8fff;
+    /** 陨石碎片的白光版：外面衬的冷灰蓝（白光在浅色纸面上要靠它才看得出来） */
+    static final int SLATE = 0x8f9ac4;
     private static final Path LINE = new Path(), QUAD = new Path(), STREAKS = new Path(), CROSS = new Path();
 
     /**
      * 一条光带：(x0, y0) 是起点（下），(x1, y1) 是头（上）；w = 头部的宽度，al = 整体透明度，top / bot = 当前可见的世界 y 范围，
      * head = 是否在头上画亮点和十字星芒。
      */
-    static void lane(Pen p, float x0, float y0, float x1, float y1, float w, float al, float seed, float clock, float top, float bot, boolean head) {
+    static void lane(Pen p, float x0, float y0, float x1, float y1, float w, float al, float seed, float clock, float top, float bot, boolean head, boolean white) {
         float len = y0 - y1;
         if (len < 4 || al <= 0.01f) return;
         float ga0 = p.ga;
@@ -37,6 +39,7 @@ final class BlinkArt {
             float ax = lerp(x0, x1, k0), bx = lerp(x0, x1, k1);
             // 外圈的辉光：一条两侧渐隐的宽带（水平方向的线性渐变，边缘柔和，不是硬边的矩形）
             if (haze == null) haze = Grad.linear(-1, 0, 1, 0, new int[]{0x001e8fff, 0x661e8fff, 0xb87df9ff, 0x661e8fff, 0x001e8fff}, new float[]{0, 0.25f, 0.5f, 0.75f, 1});
+            if (hazeW == null) hazeW = Grad.linear(-1, 0, 1, 0, new int[]{0x006a76a8, 0x8c7884b4, 0xe6ffffff, 0x8c7884b4, 0x006a76a8}, new float[]{0, 0.25f, 0.5f, 0.75f, 1});
             float hw = w * 2.6f, mx = (ax + bx) * 0.5f;
             if (hw > 0.01f) {
                 float invHw = 1f / hw;
@@ -51,11 +54,12 @@ final class BlinkArt {
                 c.save();
                 c.translate(mx, 0);
                 c.scale(hw, 1);
-                p.fillShader(hz, haze, 0.8f * al);
+                p.fillShader(hz, white ? hazeW : haze, (white ? 1 : 0.8f) * al);
                 c.restore();
             }
             // 本体：尾细头粗的一条锥形光带（梯形，用渐变从透明过渡到白）
             if (grad == null) grad = Grad.linear(0, 0, 0, -1, new int[]{0x00ffffff, 0xe69dfcff, 0xffffffff}, new float[]{0, 0.4f, 1});
+            if (gradW == null) gradW = Grad.linear(0, 0, 0, -1, new int[]{0x00ffffff, 0xf5ffffff, 0xffffffff}, new float[]{0, 0.35f, 1});
             float tw = Math.max(0.6f, w * 0.12f);
             float wa = lerp(tw, w, k0), wb = lerp(tw, w, k1);
             float invLen = 1f / len;
@@ -70,7 +74,7 @@ final class BlinkArt {
             c.save();
             c.translate(bx, y1);
             c.scale(1, -len);
-            p.fillShader(q, grad, al);
+            p.fillShader(q, white ? gradW : grad, al);
             c.restore();
             // 电弧：把可见段切成每 150px 一小段，各自劈一道青白色的闪电（一道粗的、一道细的）
             float seg = 150;
@@ -79,7 +83,7 @@ final class BlinkArt {
             for (int i = 0; i < n; i++) {
                 float ya = vy0 - i * seg, yb = Math.max(start, ya - seg);
                 float xa = lerp(x0, x1, (y0 - ya) / len), xb = lerp(x0, x1, (y0 - yb) / len);
-                Bolt.draw(p, xa, ya, xb, yb, 1.5f * clamp(w / 14f, 0.4f, 1.2f), al, seed + i * 3.1f + (float) Math.floor(ya / seg) * 0.7f, clock, DEEP, CYAN, WHITE);
+                Bolt.draw(p, xa, ya, xb, yb, 1.5f * clamp(w / 14f, 0.4f, 1.2f), al, seed + i * 3.1f + (float) Math.floor(ya / seg) * 0.7f, clock, white ? SLATE : DEEP, white ? WHITE : CYAN, WHITE);
             }
             // 两侧的速度线：从光带向外飘散的几根细线（位置由哈希决定，随时间闪烁）
             Path sk = STREAKS;
@@ -95,13 +99,15 @@ final class BlinkArt {
                 sk.moveTo(hx, hy);
                 sk.lineTo(hx, hy + hl);
             }
-            p.stroke(sk, Pen.rgba(CYAN, 0.55f * al), 1.4f);
+            if (white) p.stroke(sk, Pen.rgba(SLATE, 0.5f * al), 3);
+            p.stroke(sk, Pen.rgba(white ? WHITE : CYAN, (white ? 0.95f : 0.55f) * al), 1.4f);
         }
         if (head && y1 > top - 160 && y1 < bot + 160) {
             if (glow == null) glow = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xcc9dfcff, 0x557df9ff, 0x007df9ff}, new float[]{0, 0.22f, 0.55f, 1});
+            if (glowW == null) glowW = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xf2ffffff, 0x80aab4e0, 0x008f9ac4}, new float[]{0, 0.3f, 0.62f, 1});
             float r = 34 + w * 1.4f;
             p.ga = ga0;
-            p.glowCircle(x1, y1, r, glow, al);
+            p.glowCircle(x1, y1, r, white ? glowW : glow, al);
             // 十字星芒：一横一竖两片细长的菱形
             Path cr = CROSS;
             cr.rewind();
@@ -116,32 +122,36 @@ final class BlinkArt {
             cr.lineTo(x1 + L * 0.9f, y1);
             cr.lineTo(x1, y1 + wv * 0.8f);
             cr.close();
+            if (white) p.stroke(cr, Pen.rgba(SLATE, 0.7f * al), 2.4f);
             p.fill(cr, Pen.rgba(WHITE, 0.95f * al));
         }
         p.ga = ga0;
     }
 
-    private static LinearGradient grad, haze;
-    private static RadialGradient glow;
+    private static LinearGradient grad, haze, gradW, hazeW;
+    private static RadialGradient glow, glowW;
 
     /** 蓄力：几圈光环往身上收（u = 0..1），再加一条预告方向的细线 */
-    static void charge(Pen p, float x, float y, float u, float clock, float top) {
+    static void charge(Pen p, float x, float y, float u, float clock, float top, boolean white) {
         float ga0 = p.ga;
         for (int i = 0; i < 3; i++) {
             float q = (u * 1.4f + i / 3f) % 1;
             float r = lerp(78, 14, q * q);
-            p.ovalStroke(x, y, r, r * 0.9f, Pen.rgba(i == 1 ? WHITE : CYAN, (0.15f + 0.8f * q) * Math.min(1, u * 5)), 1.4f + 2f * q);
+            float a = (0.15f + 0.8f * q) * Math.min(1, u * 5);
+            if (white) p.ovalStroke(x, y, r, r * 0.9f, Pen.rgba(SLATE, 0.8f * a), 4 + 2.4f * q);
+            p.ovalStroke(x, y, r, r * 0.9f, Pen.rgba(white || i == 1 ? WHITE : CYAN, a), 1.4f + 2f * q);
         }
         if (glow == null) glow = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xcc9dfcff, 0x557df9ff, 0x007df9ff}, new float[]{0, 0.22f, 0.55f, 1});
+        if (glowW == null) glowW = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xf2ffffff, 0x80aab4e0, 0x008f9ac4}, new float[]{0, 0.3f, 0.62f, 1});
         float r = 16 + 40 * u;
-        p.glowCircle(x, y, r, glow, 0.5f + 0.5f * u);
+        p.glowCircle(x, y, r, white ? glowW : glow, 0.5f + 0.5f * u);
         // 落点线：向上延伸，越到后面越亮
         Path ln = LINE;
         ln.rewind();
         ln.moveTo(x, y - 20);
         ln.lineTo(x, Math.max(y - 700, top - 40));
-        p.stroke(ln, Pen.rgba(CYAN, 0.18f * u), 5);
-        p.stroke(ln, Pen.rgba(WHITE, 0.5f * u), 1.2f);
+        p.stroke(ln, Pen.rgba(white ? SLATE : CYAN, (white ? 0.45f : 0.18f) * u), 5);
+        p.stroke(ln, Pen.rgba(WHITE, (white ? 0.95f : 0.5f) * u), 1.2f);
         p.ga = ga0;
     }
 }

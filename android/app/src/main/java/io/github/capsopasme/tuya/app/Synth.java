@@ -698,6 +698,113 @@ final class Synth {
                 edges(0.002, 0.06);
                 break;
             }
+            case Snd.THEME: {
+                // 换场景：气流往上一掀 -> 竖琴沿五声音阶一路扫上去 -> 暖和弦铺开，钢片琴的星屑撒下来
+                swell(0.55, 0.14, 700, 8000, 0, 0.7, 2.0);
+                double[] up = {392, 440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98};
+                for (int i = 0; i < up.length; i++) pluck(up[i], 0.9, 0.13, 0.02 + i * 0.034, 0.75);
+                double[] chord = {261.63, 392, 493.88, 659.25};
+                for (double f : chord) pad(f, 1.3, 0.085, 0.16, 0.22);
+                bell(BELL_GLOCK, 1567.98, 1.1, 0.11, 0.4);
+                bell(BELL_CELESTA, 2093, 1.0, 0.08, 0.46);
+                double[] dust = {3136, 2637, 3520, 2349, 3951, 3136};
+                for (int i = 0; i < dust.length; i++) bell(BELL_CELESTA, dust[i], 0.4, 0.035, 0.55 + i * 0.1);
+                tone(SINE, 130, 65, 0.35, 0.16, 0);
+                reverb(0.34, 1.6);
+                edges(0.002, 0.1);
+                break;
+            }
+            case Snd.METEOR: {
+                // 陨石碎片：一声清冷的坠星呼啸 + 水晶似的“叮”（闪现本身的声音叠在后面）
+                tone(SINE, 4400, 1100, 0.3, 0.09, 0);
+                tone(SINE, 4460, 1130, 0.3, 0.06, 0.012);
+                bell(BELL_GLOCK, 2349.32, 0.8, 0.14, 0);
+                bell(BELL_CELESTA, 3520, 0.7, 0.07, 0.07);
+                noise(0.12, 0.1, 9000, 0);
+                reverb(0.3, 1.2);
+                edges(0.002, 0.08);
+                break;
+            }
+            case Snd.GAZE:
+                // 有什么睁开了眼：极低的不协和长音慢慢浮上来，远处一声含混的低吟
+                pad(55, 3.2, 0.2, 0, 1.3);
+                pad(77.8, 3.0, 0.11, 0.2, 1.4);
+                pad(116.5, 2.6, 0.05, 0.6, 1.2);
+                growl(74, 49, 2.2, 0.08, 0.7, 6.5, 3.2);
+                swell(2.6, 0.05, 260, 1500, 0.3, 0.6, 3);
+                bell(BELL_CELESTA, 932.33, 1.6, 0.035, 1.3);
+                bell(BELL_CELESTA, 987.77, 1.5, 0.025, 1.9);
+                reverb(0.55, 2.2);
+                edges(0.01, 0.3);
+                break;
+            case Snd.DINO:
+                // 骑上小恐龙：“啵~嗷呜！”
+                tone(SINE, 330, 900, 0.14, 0.22, 0);
+                tone(SINE, 660, 1180, 0.11, 0.14, 0.13);
+                growl(330, 230, 0.22, 0.16, 0.24, 36, 1.3);
+                bell(BELL_GLOCK, 1567.98, 0.6, 0.1, 0.1);
+                bell(BELL_GLOCK, 2093, 0.6, 0.08, 0.2);
+                reverb(0.2, 1.0);
+                edges(0.002, 0.08);
+                break;
+            case Snd.DINOJUMP:
+                // 蹦床似的“嘣——嘤嘤嘤”
+                tone(SINE, 170, 540, 0.15, 0.24, 0);
+                for (int i = 0; i < 5; i++) tone(SINE, (i & 1) == 0 ? 560 - i * 34 : 400 - i * 20, (i & 1) == 0 ? 430 : 520 - i * 30, 0.04, 0.11 * (1 - i / 6.0), 0.14 + i * 0.038);
+                noise(0.04, 0.1, 1200, 0);
+                break;
+            case Snd.BOSS_ROAR:
+                // 旧日支配者的咆哮：两层调频低吼 + 轰鸣
+                growl(118, 38, 1.5, 0.36, 0, 27, 4.6);
+                growl(172, 54, 1.2, 0.2, 0.06, 33, 3.6);
+                growl(61, 31, 1.7, 0.22, 0, 11, 2.4);
+                noise(1.2, 0.17, 520, 0);
+                swell(1.1, 0.09, 180, 2200, 0, 0.32, 2);
+                reverb(0.45, 2.0);
+                edges(0.004, 0.2);
+                break;
+            case Snd.BOSS_HIT:
+                tone(SINE, 240, 90, 0.07, 0.2, 0);
+                noise(0.035, 0.14, 1900, 0);
+                break;
+            case Snd.BOSS_WARN:
+                tone(SQUARE, 932, 932, 0.07, 0.045, 0);
+                tone(SQUARE, 932, 932, 0.07, 0.045, 0.13);
+                tone(SINE, 233, 196, 0.24, 0.1, 0);
+                break;
+            case Snd.BOSS_BEAM:
+                noise(0.5, 0.16, 5200, 0);
+                tone(SAW, 940, 190, 0.5, 0.06, 0);
+                growl(310, 220, 0.5, 0.13, 0, 92, 3.2);
+                tone(SINE, 90, 45, 0.4, 0.22, 0);
+                reverb(0.25, 1.0);
+                edges(0.002, 0.08);
+                break;
+            case Snd.BOSS_SLAM:
+                tone(SINE, 150, 40, 0.3, 0.4, 0);
+                noise(0.2, 0.24, 900, 0);
+                noise(0.05, 0.12, 5000, 0);
+                break;
+            case Snd.BOSS_DIE:
+                // 伏诛：长长的哀嚎往下坠，随后号角奏起（爆炸声由游戏在演出节点另外触发）
+                growl(150, 24, 2.3, 0.34, 0, 21, 5);
+                growl(96, 28, 2.0, 0.2, 0.1, 13, 3);
+                noise(1.4, 0.2, 700, 0);
+                brass(261.63, 0.18, 0.09, 2.2);
+                brass(392, 0.18, 0.09, 2.42);
+                brass(523.25, 1.0, 0.11, 2.64);
+                brass(659.25, 1.0, 0.08, 2.64);
+                brass(783.99, 1.0, 0.06, 2.64);
+                bell(BELL_GLOCK, 2093, 1.2, 0.08, 2.7);
+                bell(BELL_CELESTA, 3136, 1.0, 0.05, 2.86);
+                reverb(0.42, 2.2);
+                edges(0.004, 0.25);
+                break;
+            case Snd.HURT:
+                tone(SQUARE, 540, 180, 0.17, 0.08, 0);
+                tone(SINE, 300, 110, 0.2, 0.22, 0);
+                noise(0.08, 0.18, 2600, 0);
+                break;
             case Snd.ZAP:
                 // 雷电劈碎：很短的高频噼啪 + 一下方波下滑
                 noise(0.07, 0.34, 8000, 0);
@@ -832,7 +939,8 @@ final class Synth {
             case Snd.LUCK:
             case Snd.REVIVE:
             case Snd.LIFE:
-            case Snd.CHEST_PLAIN: return 5200;
+            case Snd.CHEST_PLAIN:
+            case Snd.THEME: return 5200;
             case Snd.WINGS:
             case Snd.OCTOPUS:
             case Snd.CLOAK: return 6200;
@@ -846,6 +954,10 @@ final class Synth {
             case Snd.BLOOD_BOLT: return 8500;
             case Snd.BLINK:
             case Snd.BLINK_LAND: return 9000;
+            case Snd.GAZE: return 5000;
+            case Snd.DINO:
+            case Snd.BOSS_ROAR:
+            case Snd.BOSS_DIE: return 7000;
             default: return 0;
         }
     }
@@ -879,6 +991,16 @@ final class Synth {
             case Snd.LIFE: return 0.5;
             case Snd.LUCK: return 0.45;
             case Snd.CHEST_PLAIN: return 0.42;
+            case Snd.THEME: return 0.6;
+            case Snd.METEOR: return 0.45;
+            case Snd.GAZE: return 0.42;
+            case Snd.DINO: return 0.5;
+            case Snd.DINOJUMP: return 0.4;
+            case Snd.BOSS_ROAR: return 0.8;
+            case Snd.BOSS_BEAM: return 0.55;
+            case Snd.BOSS_SLAM: return 0.6;
+            case Snd.BOSS_DIE: return 0.8;
+            case Snd.HURT: return 0.6;
             default: return 0;
         }
     }

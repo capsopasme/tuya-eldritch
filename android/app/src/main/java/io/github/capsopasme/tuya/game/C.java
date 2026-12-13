@@ -24,12 +24,12 @@ public final class C {
     public static final double PROP_T = 2.7;
     public static final double JET_V = 820;
     public static final double JET_T = 3.6;
-    // 章鱼怪分三档颜色，踩头顶继承的章鱼之力也分三档：0 = 青绿（最弱，约 800 分）、1 = 紫（中，约 1400 分）、
+    // 章鱼怪分三档颜色，踩头顶继承的章鱼之力也分三档：0 = 青绿（最弱，约 450 分）、1 = 紫（中，约 1000 分）、
     // 2 = 珊瑚红（最强，就是原来的章鱼之力：飞约 2500 分）。越弱飞得越慢、越短，结束后的护盾也越短。
     public static final int OCTO_TIERS = 3;
     public static final double[] OCTO_TIER_P = {0.35, 0.35, 0.30}; // 刷出的概率（三档加起来为 1）
-    public static final double[] OCTO_TIER_V = {660, 860, 1150};
-    public static final double[] OCTO_TIER_T = {2.9, 3.6, 4.55};
+    public static final double[] OCTO_TIER_V = {480, 700, 1150}; // 平均速度（实际速度随划水节奏起伏）
+    public static final double[] OCTO_TIER_T = {1.75, 2.9, 4.55};
     public static final double[] OCTO_TIER_VX = {1.0, 1.1, 1.2};
     public static final double[] OCTO_TIER_SHIELD = {0.7, 0.95, 1.2};
     // 章鱼怪本体也跟着档位削弱：越低档体型越小、血越薄、游得越慢（珊瑚红 = 原来的那只：整体 60x46、2 枪、速度 35~65）
@@ -38,6 +38,63 @@ public final class C {
     public static final double[] OCTO_MON_SPEED = {0.55, 0.78, 1.0}; // 横向游动速度的倍数
     public static final double OCTO_V = OCTO_TIER_V[2]; // 最强一档（珊瑚红）
     public static final double OCTO_T = OCTO_TIER_T[2];
+    // 章鱼的出现率：抽到章鱼的那一行只有这么大的比例真的刷出来（其它怪物的频率不受影响）
+    public static final double OCTO_KEEP = 0.6;
+    public static final double OCTO_CHILL_EXTRA_P = 0.024; // 畅快模式额外补刷章鱼的概率
+    // 章鱼之力的划水节奏：OCTO_STROKE_W = 相位角速度（弧度/秒，11 ≈ 每秒 1.75 下）。
+    // 速度倍数 = 谷底 OCTO_SURGE_LO，喷水时（相位 OCTO_SURGE_PEAK 处）冲到峰值，再长尾衰减；一个周期的平均值正好是 1
+    public static final double OCTO_STROKE_W = 11;
+    public static final double OCTO_SURGE_LO = 0.34;
+    public static final double OCTO_SURGE_PEAK = 0.26;
+    public static final double OCTO_SURGE_HI = OCTO_SURGE_LO + (1 - OCTO_SURGE_LO) / (OCTO_SURGE_PEAK * 0.5 + (1 - OCTO_SURGE_PEAK) / 3);
+
+    /** 章鱼之力在 stateT 秒时的速度倍数（画面和物理共用同一个节奏） */
+    public static double octoSurge(double stateT) {
+        double u = (stateT * OCTO_STROKE_W / TAU) % 1;
+        double s;
+        if (u < OCTO_SURGE_PEAK) {
+            double q = u / OCTO_SURGE_PEAK;
+            s = q * q * (3 - 2 * q);
+        } else {
+            double q = 1 - (u - OCTO_SURGE_PEAK) / (1 - OCTO_SURGE_PEAK);
+            s = q * q;
+        }
+        return OCTO_SURGE_LO + (OCTO_SURGE_HI - OCTO_SURGE_LO) * s;
+    }
+
+    // 场景（主题）：吃到幻境水晶球后切换
+    public static final int TH_PAPER = 0, TH_NIGHT = 1, TH_SNOW = 2, TH_SPACE = 3, TH_SEA = 4, TH_SAKURA = 5, TH_NEON = 6;
+    public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
+    public static final int THEMES = 8;
+    public static final double THEME_T = 1.25; // 光波扫过全屏的时间（真实秒）
+    public static final double THEME_TITLE_T = 2.3; // 场景名停留到什么时候
+    public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
+    public static final double THEME_SLOW_T = 0.7;
+    // 水晶球按分数间隔出现（不靠概率，保证经常见得到）
+    public static final double ORB_FIRST_MIN = 200, ORB_FIRST_MAX = 450;
+    public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;
+
+    // 岩浆末世。水晶球里不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个球装着末世，之后每隔 LAVA_EVERY 个一次
+    //（没吃到就顺延到下一个球，直到进去为止）
+    public static final int LAVA_FIRST = 2, LAVA_EVERY = 4;
+    public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
+    public static final double DINO_SPRING = 1.15; // 骑恐龙踩弹簧 / 蹦床再乘上去
+    public static final double BOSS_DELAY = 6.5; // 进关后多少秒旧日支配者降临
+    public static final double BOSS_ENTER_T = 2.6; // 降临演出时长
+    public static final double BOSS_DIE_T = 3.2; // 伏诛演出时长，演完才回到平常的场景
+    public static final int BOSS_HP = 200, BOSS_HP_CHILL = 160;
+    public static final int BOSS_HEARTS = 3, BOSS_HEARTS_CHILL = 4; // 打 Boss 时主角自己的血量
+    public static final double BOSS_INV_T = 1.5; // 挨打后的无敌时间
+    public static final double BOSS_CD = 2.3, BOSS_CD_CHILL = 3.0; // 两次出招的间隔（狂暴后缩短三成）
+    public static final double BOSS_FINISH_HP = 0.25; // 血量掉到这里，天上掉一件绝杀道具（飞龙 / 血遁）
+    public static final int BOSS_SCORE = 800; // 击杀奖励（分）
+    public static final double BOSS_CAM_FRAC = 0.53; // Boss 战时镜头把主角放低一点，给头顶留地方
+
+    // 深空 / 深海里偶尔出现的彩蛋：虚空之主 / 克苏鲁的凝视
+    public static final double GAZE_FIRST_MIN = 6, GAZE_FIRST_MAX = 12;
+    public static final double GAZE_GAP_MIN = 28, GAZE_GAP_MAX = 50;
+    public static final double GAZE_T = 6.5;
+
     public static final double WING_V = 1350; // 飞翼：比喷气背包快六成、飞得更久，一路撞碎怪物，无视黑洞和 UFO
     public static final double WING_T = 5.2;
     public static final double WING_VX = 1.25;
@@ -149,6 +206,7 @@ public final class C {
     public static final double[] CHILL_BLOOD = {3500, 0.006};
     public static final double[] CHILL_CHEST = {1000, 0.007};
     public static final double[] CHILL_DOOM = {1200, 0.0028};
+    public static final double[] CHILL_METEOR = {500, 0.009}; // 陨石碎片：效果同踩 UFO（闪现），白光
     public static final double[] CHILL_LIFE = {1200, 0.002};
     public static final double[] CHILL_LUCK = {400, 0.008};
     public static final double[] CHILL_DARK = {2500, 0.008};
