@@ -318,6 +318,38 @@ public final class Boss {
         return true;
     }
 
+    void clearOrbsNear(Game g, double bx, double by, double radius) {
+        if (phase != FIGHT) return;
+        double r2 = (ORB_R + radius) * (ORB_R + radius);
+        for (Atk a : atks) {
+            if (!a.on || a.type != A_ORB) continue;
+            double dx = wrapDx(bx, a.x), dy = by - a.y;
+            if (dx * dx + dy * dy <= r2) {
+                a.on = false;
+                g.orbPop(a.x, a.y);
+            }
+        }
+    }
+
+    /** 大招清场：消除屏幕上敌方弹幕和预警射线 */
+    void clearHostiles(Game g) {
+        for (Atk a : atks) {
+            if (!a.on) continue;
+            if (a.type == A_ORB || (a.type == A_METEOR && a.t < a.warn + 0.25) || (a.type == A_BEAM && a.t < a.warn)) {
+                if (a.type == A_ORB) g.orbPop(a.x, a.y);
+                a.on = false;
+            }
+        }
+    }
+
+    boolean hitBody(Game g, double bx, double by, double pad, int dmg) {
+        if (phase != FIGHT) return false;
+        double dx = (bx - x) / (RX + pad), dy = (by - y) / (RY + pad);
+        if (dx * dx + dy * dy > 1) return false;
+        damage(g, dmg, bx, by);
+        return true;
+    }
+
     void damage(Game g, int dmg, double bx, double by) {
         if (phase != FIGHT) return;
         hp = Math.max(0, hp - dmg);

@@ -14,26 +14,30 @@ import android.graphics.RadialGradient;
 
 import io.github.capsopasme.tuya.game.Boss;
 import io.github.capsopasme.tuya.game.C;
+import io.github.capsopasme.tuya.game.Entities;
 import io.github.capsopasme.tuya.game.Game;
 import io.github.capsopasme.tuya.game.Hero;
 
 /**
- * 岩浆末世的角色：旧日支配者（本体、招式、血条）和小恐龙（骑乘、道具、跑开）。
- * 路径和渐变只建一次，动画全部由时间直接算出。
+ * 岩浆末世的角色：旧日支配者（本体、招式、血条、四大专属技）和小恐龙（骑乘、道具、跑开）。
+ * 路径、贴图滤镜和渐变只建一次，动画全部由时间直接算出。
  */
 final class BossArt {
     /** 主角骑在恐龙背上时脚底离平台的高度 */
     static final float SADDLE = 21;
 
     private final Pen p;
+    private final EldritchArt ea;
     private final Path work = new Path();
 
-    BossArt(Pen pen) {
+    BossArt(Pen pen, EldritchArt ea) {
         this.p = pen;
+        this.ea = ea;
     }
 
     // ---------- 静态路径 ----------
-    private static Path head, wing, wingBones, horn, cracks[], topHalf, bottomHalf, egg, rock, heart, tail, triangle;
+    private static Path head, wing, wingBones, horn, cracks[], topHalf, bottomHalf, leftHalf, rightHalf;
+    private static Path spearPath, crescentPath, starSwordPath, egg, rock, heart, tail, triangle;
     private static RadialGradient headG;
     private static LinearGradient hpG, beamG;
 
@@ -73,27 +77,75 @@ final class BossArt {
             horn.close();
         }
         float[][] cr = {
-                {-30, -40, -24, -30, -31, -22, -22, -14}, {34, -32, 24, -24, 30, -14}, {-4, -50, 2, -40, -5, -34, 4, -28},
-                {-48, 0, -38, 4, -40, 14, -30, 18}, {46, 4, 36, 10, 40, 18, 28, 22}, {12, 34, 8, 24, 16, 18, 10, 12}, {-12, -32, -18, -26, -10, -20}};
+                {-28, -32, -22, -22, -29, -14, -20, -6}, {30, -28, 22, -20, 28, -10}, {-4, -44, 2, -34, -5, -26, 4, -18},
+                {-46, 8, -36, 12, -38, 22, -28, 26}, {44, 10, 34, 16, 38, 24, 26, 28}, {14, 42, 10, 32, 18, 26, 12, 20}, {-14, 38, -10, 30, -18, 22}};
         cracks = new Path[cr.length];
         for (int i = 0; i < cr.length; i++) {
             cracks[i] = new Path();
             cracks[i].moveTo(cr[i][0], cr[i][1]);
             for (int j = 2; j < cr[i].length; j += 2) cracks[i].lineTo(cr[i][j], cr[i][j + 1]);
         }
-        // 血遁劈成两半用的两块裁剪区域（沿一条斜线）
+        // 血遁斜切 & 飞龙竖裂用的两套裁剪半边
         topHalf = new Path();
-        topHalf.moveTo(-170, -130);
-        topHalf.lineTo(170, -130);
-        topHalf.lineTo(170, -40);
-        topHalf.lineTo(-170, 46);
+        topHalf.moveTo(-210, -170);
+        topHalf.lineTo(210, -170);
+        topHalf.lineTo(210, -45);
+        topHalf.lineTo(-210, 52);
         topHalf.close();
         bottomHalf = new Path();
-        bottomHalf.moveTo(-170, 46);
-        bottomHalf.lineTo(170, -40);
-        bottomHalf.lineTo(170, 130);
-        bottomHalf.lineTo(-170, 130);
+        bottomHalf.moveTo(-210, 52);
+        bottomHalf.lineTo(210, -45);
+        bottomHalf.lineTo(210, 170);
+        bottomHalf.lineTo(-210, 170);
         bottomHalf.close();
+        leftHalf = new Path();
+        leftHalf.moveTo(-210, -170);
+        leftHalf.lineTo(14, -170);
+        leftHalf.lineTo(-14, 170);
+        leftHalf.lineTo(-210, 170);
+        leftHalf.close();
+        rightHalf = new Path();
+        rightHalf.moveTo(14, -170);
+        rightHalf.lineTo(210, -170);
+        rightHalf.lineTo(210, 170);
+        rightHalf.lineTo(-14, 170);
+        rightHalf.close();
+
+        // 炽焰破魔枪（沿 +X 朝前）
+        spearPath = new Path();
+        spearPath.moveTo(18, 0);
+        spearPath.lineTo(4, -6.5f);
+        spearPath.lineTo(-2, -3);
+        spearPath.lineTo(-16, -4.5f);
+        spearPath.lineTo(-11, 0);
+        spearPath.lineTo(-16, 4.5f);
+        spearPath.lineTo(-2, 3);
+        spearPath.lineTo(4, 6.5f);
+        spearPath.close();
+
+        // 断界月轮斩月牙（归一化宽度 [-0.5..0.5]，沿 +X 朝前）
+        crescentPath = new Path();
+        crescentPath.moveTo(0.28f, 0);
+        crescentPath.quadTo(0.12f, -0.44f, -0.42f, -0.52f);
+        crescentPath.quadTo(-0.08f, -0.22f, -0.05f, 0);
+        crescentPath.quadTo(-0.08f, 0.22f, -0.42f, 0.52f);
+        crescentPath.quadTo(0.12f, 0.44f, 0.28f, 0);
+        crescentPath.close();
+
+        // 苍星万剑（沿 +X 朝前）
+        starSwordPath = new Path();
+        starSwordPath.moveTo(15, 0);
+        starSwordPath.lineTo(1, -3.6f);
+        starSwordPath.lineTo(-5, -2.2f);
+        starSwordPath.lineTo(-8, -6.5f);
+        starSwordPath.lineTo(-7, -1.6f);
+        starSwordPath.lineTo(-14, 0);
+        starSwordPath.lineTo(-7, 1.6f);
+        starSwordPath.lineTo(-8, 6.5f);
+        starSwordPath.lineTo(-5, 2.2f);
+        starSwordPath.lineTo(1, 3.6f);
+        starSwordPath.close();
+
         headG = Grad.radial(-12, -30, 92, new int[]{0xff4f9a82, 0xff23584e, 0xff0f222a}, new float[]{0, 0.55f, 1});
         hpG = Grad.linear(0, 0, 0, 1, 0xffff5a7a, 0xff8a1a9a);
         beamG = Grad.linear(-1, 0, 1, 0, new int[]{0x00c040ff, 0xd0c040ff, 0xffffd0ff, 0xd0c040ff, 0x00c040ff}, new float[]{0, 0.28f, 0.5f, 0.72f, 1});
@@ -348,140 +400,244 @@ final class BossArt {
         Canvas c = p.c;
         float t = (float) b.t;
         float x = (float) b.x, y = (float) b.y;
-        if (b.phase == Boss.ENTER) rift(clock, (float) (b.t / C.BOSS_ENTER_T));
+        float enterK = b.phase == Boss.ENTER ? clamp(t / (float) C.BOSS_ENTER_T, 0, 1) : 1;
+        if (b.phase == Boss.ENTER) rift(clock, enterK);
         boolean dying = b.phase == Boss.DYING;
         int kind = b.killKind;
         float ga0 = p.ga;
         if (dying) {
-            float fadeAt = kind == Boss.KILL_BLOOD ? 1.45f : 1.75f;
-            float a = clamp(1 - (t - fadeAt) / 0.5f, 0, 1);
+            float fadeAt = (kind == Boss.KILL_BLOOD || kind == Boss.KILL_DRAGON) ? 1.48f : 1.75f;
+            float a = clamp(1 - (t - fadeAt) / 0.52f, 0, 1);
             if (a <= 0) return;
             p.ga = ga0 * a;
-            float sh = kind == Boss.KILL_BLOOD ? (t < 0.62f ? 4 : 1) : 5;
+            float sh = (kind == Boss.KILL_BLOOD && t < 0.42f) || (kind == Boss.KILL_DRAGON && t < 0.45f) ? 4 : 1.5f;
             x += (float) Math.sin(clock * 97) * sh;
             y += (float) Math.cos(clock * 83) * sh * 0.7f;
             if (kind == Boss.KILL_SHOTS) y += t * t * 14;
         }
         boolean rage = b.rage;
-        float beat = 0.5f + 0.5f * (float) Math.sin(clock * (rage ? 9 : 3.4f));
-        p.glowCircle(x, y - 6, 118 + 14 * beat, Grad.glow(rage ? 0xff2a1a : 0x8a2ac8), rage ? 0.62f : 0.5f);
+        float beat = 0.5f + 0.5f * (float) Math.sin(clock * (rage ? 8.5f : 3.4f));
+
+        // 1) 邪神领域威压暗流 + 逆向双轮盘魔法阵
+        float auraA = (rage ? 0.62f : 0.46f) * enterK * p.ga;
+        ea.drawAura(p, x, y - 6, (rage ? 136 : 116) + 8 * beat, clock,
+                rage ? 0xffff2818 : 0xff781cd8, rage ? 0xffffa030 : 0xffdf68ff, auraA);
+        if (!dying) {
+            ea.drawSeal(c, x, y - 6, 122 + 5 * beat, clock * (rage ? 26f : 12f),
+                    Pen.clamp255((rage ? 0.72f : 0.52f) * enterK * p.ga), rage ? ea.cfSealCrimson : null, true);
+            ea.drawSeal(c, x, y - 6, 76 + 3 * beat, -clock * (rage ? 42f : 20f),
+                    Pen.clamp255((rage ? 0.56f : 0.36f) * enterK * p.ga), rage ? ea.cfSealGold : ea.cfSealVoid, true);
+            // 身侧升腾的暗红 / 紫焰火星与黑墨尘气，营造动漫强敌压迫感
+            for (int i = 0; i < 8; i++) {
+                float u = ((clock * (0.45f + (i % 3) * 0.14f) + i * 0.13f) % 1f);
+                float ex = x + (i - 3.5f) * 26f + (float) Math.sin(clock * 3.1f + i * 2) * 8f;
+                float ey = y + 54f - u * 136f;
+                float er = (1.6f + (i & 1) * 1.1f) * (1f - u);
+                int ecol = rage ? ((i & 1) == 0 ? 0xffff5a28 : 0xffffd878) : ((i & 1) == 0 ? 0xffc868ff : 0xff62f0d8);
+                p.circle(ex, ey, er, Pen.rgba(ecol, (1f - u) * 0.65f * enterK * p.ga));
+            }
+        }
+
+        // 2) Boss 主体变换（悬浮、微倾斜、狂暴呼吸/受击压缩、慢动作劈裂两半）
+        float tilt = dying ? 0 : clamp((float) Math.cos(clock * 0.55f) * 5.2f, -6f, 6f);
+        float hover = (float) Math.sin(clock * 2.4f) * 2.4f;
+        float recSq = b.recoil > 0 ? clamp((float) b.recoil / 9f, 0, 1) * 0.08f : 0;
+        float grow = b.phase == Boss.ENTER ? 0.68f + 0.32f * enterK : 1f + 0.015f * beat;
         c.save();
-        c.translate(x, y);
+        c.translate(x, y + hover);
         if (dying && kind == Boss.KILL_SHOTS) c.rotate(Math.min(14, t * 9));
-        float grow = b.phase == Boss.ENTER ? 0.7f + 0.3f * clamp(t / (float) C.BOSS_ENTER_T, 0, 1) : 1 + 0.012f * beat;
-        c.scale(grow, grow);
-        if (dying && kind == Boss.KILL_BLOOD && t > 0.62f) {
-            // 被交叉斩开：沿斜线错成两半
-            float k = clamp((t - 0.62f) / 0.55f, 0, 1);
+        else c.rotate(tilt);
+        c.scale(grow * (1 + recSq), grow * (1 - recSq * 0.7f));
+
+        if (dying && kind == Boss.KILL_BLOOD && t >= 0.42f) {
+            // 血遁一闪·斜线两断：两半带着暗黑水墨和猩红剑痕缓慢错开
+            float k = clamp((t - 0.42f) / 0.75f, 0, 1);
             float e = 1 - (1 - k) * (1 - k);
             for (int s = 0; s < 2; s++) {
                 c.save();
-                c.translate((s == 0 ? -1 : 1) * 26 * e, (s == 0 ? -1 : 1) * 14 * e + 26 * k * k);
-                c.rotate((s == 0 ? -7 : 5) * e, 0, 0);
+                c.translate((s == 0 ? -1 : 1) * 32f * e, (s == 0 ? -1 : 1) * 18f * e + 28f * k * k);
+                c.rotate((s == 0 ? -9f : 7f) * e, 0, 0);
                 c.clipPath(s == 0 ? topHalf : bottomHalf);
-                figure(g, b, clock);
-                p.line(-60, 17, 60, -15, Pen.rgba(0xff2a3a, 1), 3.4f);
+                figure(g, b, clock, enterK);
+                p.line(-95, 24, 95, -22, 0xf00a060d, 6.5f);
+                p.line(-95, 24, 95, -22, 0xffff2a3a, 2.8f);
                 c.restore();
             }
-        } else figure(g, b, clock);
+        } else if (dying && kind == Boss.KILL_DRAGON && t >= 0.45f) {
+            // 苍龙破神·竖裂崩碎：左右两瓣顺着金墨龙痕缓慢震裂漂浮
+            float k = clamp((t - 0.45f) / 0.78f, 0, 1);
+            float e = 1 - (1 - k) * (1 - k);
+            for (int s = 0; s < 2; s++) {
+                c.save();
+                float dir = s == 0 ? -1f : 1f;
+                c.translate(dir * 34f * e, 16f * k * k);
+                c.rotate(dir * 10f * e, 0, 10);
+                c.clipPath(s == 0 ? leftHalf : rightHalf);
+                figure(g, b, clock, enterK);
+                p.line(12, -100, -12, 100, 0xf0100a06, 7f);
+                p.line(12, -100, -12, 100, 0xffffb830, 3.0f);
+                c.restore();
+            }
+        } else {
+            figure(g, b, clock, enterK);
+        }
         c.restore();
         p.ga = ga0;
     }
 
-    private void figure(Game g, Boss b, float clock) {
+    private void figure(Game g, Boss b, float clock, float enterK) {
         Canvas c = p.c;
         boolean rage = b.rage, dying = b.phase == Boss.DYING;
-        // 翅膀
-        float flap = (float) Math.sin(clock * (rage ? 5.4f : 3));
-        for (int s = -1; s <= 1; s += 2) {
-            c.save();
-            c.scale(-s, 1);
-            c.rotate(flap * 9, -38, -2);
-            c.scale(1, 1 + 0.12f * flap, -38, -2);
-            p.fill(wing, rage ? 0xff4a1430 : 0xff2e1a4a);
-            p.stroke(wing, INK, 2.2f);
-            p.stroke(wingBones, rage ? 0xff9a3050 : 0xff6a4a9a, 2.4f);
-            c.restore();
+        float speed = rage ? 5.8f : 3.2f;
+        float flap = (float) Math.sin(clock * speed);
+        float enterFold = b.phase == Boss.ENTER ? (1f - enterK) * (1f - enterK) * -38f : 0f;
+        float recoilRot = (float) b.recoil * -2.2f;
+        int bmpA = Pen.clamp255(p.ga);
+
+        // 1) 独立扇动的双魔翼（挂在护肩后侧关节，随风呼吸变形）
+        if (ea.bossWing != null && !ea.bossWing.isRecycled()) {
+            float ww = 116f, wh = ww * EldritchArt.WING_ASPECT;
+            float ax = 33f, ay = 10f; // 肩甲关节挂点
+            float px = ww * EldritchArt.WING_PIVOT_NX, py = wh * EldritchArt.WING_PIVOT_NY;
+            for (int s = -1; s <= 1; s += 2) {
+                float wv = (float) Math.sin(clock * speed + s * 0.16f);
+                c.save();
+                c.scale(s, 1); // s=1 画右翼(+X)，s=-1 镜像画左翼(-X)
+                c.rotate(wv * 10.5f + enterFold + recoilRot, ax, ay);
+                c.scale(1f + 0.045f * wv, 1f - 0.11f * wv, ax, ay);
+                ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh,
+                        bmpA, rage ? ea.cfRageWing : null, false);
+                if (b.flash > 0) {
+                    ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh,
+                            Pen.clamp255(p.ga * clamp((float) (b.flash / 0.09), 0, 1) * 0.7f), ea.cfHitWhite, false);
+                }
+                c.restore();
+            }
+        } else {
+            for (int s = -1; s <= 1; s += 2) {
+                c.save();
+                c.scale(-s, 1);
+                c.rotate(flap * 9 + enterFold, -38, -2);
+                c.scale(1, 1 + 0.12f * flap, -38, -2);
+                p.fill(wing, rage ? 0xff4a1430 : 0xff2e1a4a);
+                p.stroke(wing, INK, 2.2f);
+                p.stroke(wingBones, rage ? 0xff9a3050 : 0xff6a4a9a, 2.4f);
+                c.restore();
+            }
         }
-        p.fill(horn, 0xffd8c49a);
-        p.stroke(horn, INK, 1.8f);
-        p.fillShader(head, headG, 1);
-        p.stroke(head, INK, 2.4f);
-        // 额头的纹路
-        p.line(-20, -40, 0, -36, 0x66b8ffe0, 1.6f);
-        p.line(0, -36, 20, -40, 0x66b8ffe0, 1.6f);
-        p.line(-12, -45, 0, -42, 0x55b8ffe0, 1.4f);
-        p.line(0, -42, 12, -45, 0x55b8ffe0, 1.4f);
-        // 裂纹：血越少越多，里面透着火光
+
+        // 2) Gemini 邪神重甲头胸主原画
+        float hw = 148f, hh = hw * EldritchArt.HEAD_ASPECT;
+        float hLeft = -hw * 0.5f, hTop = -hh * 0.52f;
+        if (ea.bossHead != null && !ea.bossHead.isRecycled()) {
+            ea.drawBitmapRect(c, ea.bossHead, hLeft, hTop, hLeft + hw, hTop + hh,
+                    bmpA, rage ? ea.cfRageHead : null, false);
+            if (b.flash > 0) {
+                ea.drawBitmapRect(c, ea.bossHead, hLeft, hTop, hLeft + hw, hTop + hh,
+                        Pen.clamp255(p.ga * clamp((float) (b.flash / 0.09), 0, 1)), ea.cfHitWhite, false);
+            }
+            if (dying && b.killKind == Boss.KILL_DRAGON) {
+                ea.drawBitmapRect(c, ea.bossHead, hLeft, hTop, hLeft + hw, hTop + hh,
+                        Pen.clamp255(p.ga * clamp((float) b.t * 0.7f, 0, 0.85f)), ea.cfBurnDark, false);
+            } else if (dying && b.killKind == Boss.KILL_BLOOD) {
+                ea.drawBitmapRect(c, ea.bossHead, hLeft, hTop, hLeft + hw, hTop + hh,
+                        Pen.clamp255(p.ga * clamp((float) b.t * 0.85f, 0, 0.75f)), ea.cfRageHead, false);
+            }
+        } else {
+            p.fill(horn, 0xffd8c49a);
+            p.stroke(horn, INK, 1.8f);
+            p.fillShader(head, headG, 1);
+            p.stroke(head, INK, 2.4f);
+        }
+
+        // 3) 掉血显现的滚烫熔岩裂纹
         float lost = b.maxHp > 0 ? 1 - (float) b.hp / b.maxHp : 0;
-        if (dying) lost = 1;
+        if (dying || rage) lost = Math.max(lost, 0.65f);
         int n = Math.min(cracks.length, (int) (lost * (cracks.length + 1)));
         float glow = 0.6f + 0.4f * (float) Math.sin(clock * 11);
         for (int i = 0; i < n; i++) {
-            p.stroke(cracks[i], Pen.rgba(0xff6a1a, 0.55f * glow), 5);
-            p.stroke(cracks[i], 0xffffd860, 1.8f);
+            p.stroke(cracks[i], Pen.rgba(rage ? 0xffff2a1a : 0xffff7a1a, 0.62f * glow), 4.6f);
+            p.stroke(cracks[i], 0xffffe278, 1.5f);
         }
-        // 眼睛盯着主角
+
+        // 4) 活体邪眼：精准嵌入黑洞眼眶，追踪主角 + 自然眨眼 + 出招激光星芒眼闪！
         Hero d = g.dd;
         float lx = (float) C.wrapDx(d.x, b.x), ly = (float) (d.y - 24 - g.camY - b.y);
         float len = (float) Math.max(1, Math.hypot(lx, ly));
         lx /= len;
         ly /= len;
-        int iris = rage || dying ? 0xffff3a2a : 0xffd8ff4a;
-        float blink = (clock % 4.7f) < 0.13f && !dying ? 0.12f : 1;
-        eye(0, -13, 17, 12 * blink, iris, lx, ly);
-        eye(-30, -2, 7, 5.4f * blink, iris, lx, ly);
-        eye(30, -2, 7, 5.4f * blink, iris, lx, ly);
-        if (!dying) {
-            // 生气的眉头
-            p.line(-22, -31, -5, -25 + (rage ? 3 : 0), INK, 4.4f);
-            p.line(22, -31, 5, -25 + (rage ? 3 : 0), INK, 4.4f);
+        int iris = rage || dying ? 0xffff2e28 : 0xffffd842;
+        float blink = (clock % 4.5f) < 0.13f && !dying ? 0.12f : 1f;
+        float ex = hw * EldritchArt.HEAD_EYE_NX; // 约 ±15.47
+        float ey = -hh * 0.02f + hh * EldritchArt.HEAD_EYE_NY; // 约 -8.3
+        boolean warnGlint = false;
+        if (b.phase == Boss.FIGHT) {
+            for (Boss.Atk a : b.atks) {
+                if (a.on && a.t < a.warn) {
+                    warnGlint = true;
+                    break;
+                }
+            }
         }
-        // 触须胡子
-        for (int i = 0; i < 7; i++) {
-            float bx = -27 + i * 9;
-            float long_ = 30 + 16 * (float) Math.sin((i + 0.5f) * PI / 7);
-            float w = (float) Math.sin(clock * (rage ? 5 : 2.6f) + i * 1.3f) * 8;
-            float side = (i - 3) * 4.2f;
+        eye(-ex, ey, 9.2f, 6.2f * blink, iris, lx, ly, warnGlint, clock);
+        eye(ex, ey, 9.2f, 6.2f * blink, iris, lx, ly, warnGlint, clock);
+        // 眉心第三枚异界紫金符文眼
+        p.glowCircle(0, -32f, 11f, Grad.glow(rage ? 0xffff3820 : 0xffd058ff), 0.6f + 0.3f * glow);
+        p.ovalFill(0, -32f, 3.2f, 5.2f * blink, rage ? 0xffff5030 : 0xffe488ff);
+        if (blink > 0.4f) p.ovalFill(lx * 1.2f, -32f + ly * 1.4f, 1.1f, 3.8f, 0xff120410);
+
+        // 5) 下颌动态扭动须触（叠加于胸领前方，与静态图形成立体前后景差与活体波动）
+        for (int i = 0; i < 5; i++) {
+            float bx = -16f + i * 8f;
+            float long_ = 28f + 14f * (float) Math.sin((i + 0.5f) * PI / 5f);
+            float w = (float) Math.sin(clock * (rage ? 5.2f : 2.8f) + i * 1.35f) * 7f;
+            float side = (i - 2f) * 4.5f;
             Path q = work;
             q.rewind();
-            q.moveTo(bx, 13);
-            q.cubicTo(bx + w * 0.3f, 13 + long_ * 0.45f, bx + side + w, 13 + long_ * 0.7f, bx + side - w * 0.4f, 13 + long_);
-            p.stroke(q, INK, 10);
-            p.stroke(q, (i & 1) == 0 ? 0xff2f7a68 : 0xff276456, 7);
-            p.circle(bx + side - w * 0.4f, 13 + long_, 1.8f, 0xffb8f0d8);
+            q.moveTo(bx, 18f);
+            q.cubicTo(bx + w * 0.35f, 18f + long_ * 0.45f, bx + side + w, 18f + long_ * 0.72f, bx + side - w * 0.4f, 18f + long_);
+            p.stroke(q, 0xd80a0d0e, 6.5f);
+            p.stroke(q, rage ? 0xcc7a1c28 : 0xcc2b5852, 4.0f);
+            p.circle(bx + side - w * 0.4f, 18f + long_, 1.5f, rage ? 0xffff9868 : 0xff9ef0d8);
         }
-        if (b.flash > 0) p.fill(head, Pen.rgba(0xffffff, 0.55f * clamp((float) (b.flash / 0.09), 0, 1)));
-        if (dying && b.killKind == Boss.KILL_DRAGON) p.fill(head, Pen.rgba(0x1a0804, clamp((float) b.t * 0.55f, 0, 0.75f)));
-        if (dying && b.killKind == Boss.KILL_BLOOD) p.fill(head, Pen.rgba(0x8a0010, clamp((float) b.t * 0.8f, 0, 0.5f)));
     }
 
-    private void eye(float x, float y, float rx, float ry, int iris, float lx, float ly) {
-        p.glowCircle(x, y, rx * 1.9f, Grad.glow(iris & 0xffffff), 0.55f);
-        p.ovalInk(x, y, rx, ry, iris, 2);
-        if (ry < rx * 0.3f) return;
-        float px = x + lx * rx * 0.34f, py = y + ly * ry * 0.34f;
-        p.ovalFill(px, py, rx * 0.2f, ry * 0.82f, 0xff12040a);
-        p.circle(px - rx * 0.24f, py - ry * 0.34f, rx * 0.12f, 0xddffffff);
+    private void eye(float x, float y, float rx, float ry, int iris, float lx, float ly, boolean glint, float clock) {
+        p.glowCircle(x, y, rx * 2.1f, Grad.glow(iris & 0xffffff), glint ? 0.85f : 0.62f);
+        p.ovalFill(x, y, rx, ry, iris);
+        p.ovalStroke(x, y, rx, ry, 0xcc18080a, 1.4f);
+        if (ry >= rx * 0.25f) {
+            float px = x + lx * rx * 0.34f, py = y + ly * ry * 0.34f;
+            p.ovalFill(px, py, rx * 0.22f, ry * 0.86f, 0xff12040a);
+            p.circle(px - rx * 0.22f, py - ry * 0.3f, rx * 0.14f, 0xe8ffffff);
+        }
+        if (glint) {
+            // 日漫强敌出招瞬间：眼眶横扫锐利星芒反光
+            float fLen = 22f + 10f * (float) Math.sin(clock * 28f);
+            p.line(x - fLen, y, x + fLen, y, 0xddffffff, 2.0f);
+            p.line(x - fLen * 0.65f, y, x + fLen * 0.65f, y, iris, 3.2f);
+            p.line(x, y - 9f, x, y + 9f, 0xccffffff, 1.6f);
+        }
     }
 
-    /** 降临时天上撕开的裂口 */
+    /** 降临时天上撕开的裂口与旋转召唤阵 */
     private void rift(float clock, float u) {
         float open = clamp(u / 0.25f, 0, 1) * clamp((1 - u) / 0.2f, 0, 1);
         if (open <= 0) return;
-        p.glowOval(160, 62, 190 * open, 76 * open, Grad.glow(0x6a18b0), 0.85f);
+        p.glowOval(160, 62, 195 * open, 82 * open, Grad.glow(0x6a18b0), 0.88f);
+        ea.drawSeal(p.c, 160, 62, 118 * open, clock * 32f, Pen.clamp255(0.8f * open * p.ga), ea.cfSealCrimson, true);
         Path q = work;
         q.rewind();
         for (int i = 0; i <= 28; i++) {
             float a = i * TAU / 28;
             float jag = (i & 1) == 0 ? 1 : 0.72f + 0.12f * (float) Math.sin(clock * 13 + i);
-            float x = 160 + (float) Math.cos(a) * 130 * open * jag, y = 62 + (float) Math.sin(a) * 36 * open * jag;
+            float x = 160 + (float) Math.cos(a) * 132 * open * jag, y = 62 + (float) Math.sin(a) * 38 * open * jag;
             if (i == 0) q.moveTo(x, y);
             else q.lineTo(x, y);
         }
         q.close();
         p.fill(q, 0xf20a0214);
-        p.stroke(q, 0xffc878ff, 2.4f);
+        p.stroke(q, 0xffd078ff, 2.4f);
         for (int i = 0; i < 6; i++) {
             float x = 70 + i * 36 + (float) Math.sin(clock * 3 + i) * 8;
             float len = (26 + 18 * (float) Math.sin(clock * 2 + i * 2)) * open;
@@ -732,7 +888,201 @@ final class BossArt {
         }
     }
 
-    /** 降临时的大字 */
+    // =====================================================================
+    //  岩浆末世专属四大招式：道具图标 + 弹幕 / 剑阵 / 星海大招演出
+    // =====================================================================
+    /** 掉在平台上的 4 个末世专属招式道具 */
+    void lavaItem(int type, float x, float y, float clock) {
+        build();
+        Canvas c = p.c;
+        float bob = (float) Math.sin(clock * 4.2f) * 2.5f;
+        float pulse = 0.5f + 0.5f * (float) Math.sin(clock * 6f);
+        c.save();
+        c.translate(x, y + bob);
+        if (type == Entities.I_LAVA_SPEAR) {
+            p.glowCircle(0, 0, 26 + 4 * pulse, Grad.glow(0xff8a20), 0.72f);
+            p.circle(0, 0, 14.5f, 0xd8320a04);
+            p.circleStroke(0, 0, 14.5f, 0xffffa830, 2.0f);
+            p.circleStroke(0, 0, 11.2f, 0x88ffe278, 1.0f);
+            c.save();
+            c.rotate(-52f);
+            c.scale(0.88f, 0.88f);
+            p.fill(spearPath, 0xffffc840);
+            p.stroke(spearPath, 0xffff3a18, 1.5f);
+            c.restore();
+            for (int i = 0; i < 3; i++) {
+                float a = clock * 3.8f + i * TAU / 3f;
+                p.circle((float) Math.cos(a) * 16, (float) Math.sin(a) * 16, 1.8f, 0xffffe078);
+            }
+        } else if (type == Entities.I_LAVA_SLASH) {
+            p.glowCircle(0, 0, 26 + 4 * pulse, Grad.glow(0x46e8ff), 0.72f);
+            p.circle(0, 0, 14.5f, 0xd808182a);
+            p.circleStroke(0, 0, 14.5f, 0xff58f2ff, 2.0f);
+            for (int i = 0; i < 2; i++) {
+                c.save();
+                c.rotate((i == 0 ? -38f : 38f) + (float) Math.sin(clock * 3f + i) * 4f);
+                c.scale(22f, 22f);
+                p.fill(crescentPath, i == 0 ? 0xffa8f8ff : 0xff42d8ff);
+                c.restore();
+            }
+        } else if (type == Entities.I_LAVA_VOLLEY) {
+            p.glowCircle(0, 0, 26 + 4 * pulse, Grad.glow(0x64ffa8), 0.72f);
+            p.circle(0, 0, 14.5f, 0xd8082616);
+            c.save();
+            c.rotate(clock * 45f);
+            p.circleStroke(0, 0, 14.5f, 0xff7eff9a, 1.8f);
+            p.circleStroke(0, 0, 10.5f, 0x99ffe468, 1.2f);
+            c.restore();
+            for (int i = -1; i <= 1; i++) {
+                c.save();
+                c.translate(i * 5f, -Math.abs(i) * 2f);
+                c.rotate(-90f + i * 20f);
+                c.scale(0.68f, 0.68f);
+                p.fill(starSwordPath, i == 0 ? 0xffffec78 : 0xff7effa8);
+                c.restore();
+            }
+        } else {
+            // 奥义·星海湮灭：灿金与苍青神圣法阵核心
+            p.glowCircle(0, 0, 32 + 6 * pulse, Grad.glow(0xffe068), 0.85f);
+            ea.drawSeal(c, 0, 0, 20f + 2f * pulse, clock * 55f, 235, ea.cfSealGold, true);
+            p.circle(0, 0, 10f, 0xdd140c2a);
+            p.circleStroke(0, 0, 10f, 0xffffffff, 1.6f);
+            p.circle(0, 0, 5.2f + 1.4f * pulse, 0xff72f4ff);
+            p.circle(0, 0, 2.5f, 0xffffffff);
+        }
+        c.restore();
+    }
+
+    /** 岩浆末世主动招式弹幕 / 剑阵 / 奥义巨炮演出（屏幕坐标） */
+    void lavaSkills(Game g, float H, float a, float clock) {
+        build();
+        Canvas c = p.c;
+        Hero d = g.dd;
+        float hx = Pen.lerp((float) d.px, (float) d.x, a);
+        float camNow = Pen.lerp((float) g.pCam, (float) g.camY, a);
+        float hy = Pen.lerp((float) d.py, (float) d.y, a) - (float) C.CENTER - camNow;
+
+        // 1) 苍星万剑阵身后召唤金绿魔环
+        if (g.skillKind == Entities.I_LAVA_VOLLEY && g.skillT < 0.72) {
+            float k = clamp(1f - (float) (g.skillT / 0.72), 0, 1);
+            float al = k * clamp((float) g.skillT / 0.08f, 0, 1);
+            ea.drawSeal(c, hx, hy - 14f, 44f, clock * 90f, Pen.clamp255(0.85f * al * p.ga), ea.cfSealCyan, true);
+        }
+
+        // 2) 奥义·星海湮灭启动时的动漫暗角切入带 + 双重高速星环
+        if (g.skillKind == Entities.I_LAVA_ULT && g.skillT < 1.35) {
+            float u = (float) g.skillT;
+            float auraA = clamp(u / 0.14f, 0, 1) * clamp((1.35f - u) / 0.3f, 0, 1);
+            if (u < 0.44f) {
+                float cutA = clamp(u / 0.08f, 0, 1) * clamp((0.44f - u) / 0.14f, 0, 1);
+                p.rectFill(0, 0, 320, H, Pen.rgba(0x060410, 0.42f * cutA));
+                // 动漫极速切入线束
+                for (int i = 0; i < 10; i++) {
+                    float sy = (i * 67f + clock * 90f) % H;
+                    p.line(0, sy, 320, sy - 18f, Pen.rgba((i & 1) == 0 ? 0xff4ceeff : 0xffffe070, 0.25f * cutA), 1.6f + (i % 3));
+                }
+            }
+            ea.drawSeal(c, hx, hy, 56f + u * 16f, clock * 140f, Pen.clamp255(0.88f * auraA * p.ga), ea.cfSealGold, true);
+            ea.drawSeal(c, hx, hy, 38f, -clock * 190f, Pen.clamp255(0.72f * auraA * p.ga), ea.cfSealCyan, true);
+        }
+
+        // 3) 各路飞行弹幕与贯穿光柱
+        for (int i = 0; i < g.lavaShots.length; i++) {
+            Entities.LavaShot s = g.lavaShots[i];
+            if (!s.on || s.delay > 0) continue;
+            float sx = Pen.lerp((float) s.px, (float) s.x, a);
+            float sy = Pen.lerp((float) s.py, (float) s.y, a);
+            float prog = s.max > 0 ? clamp(1f - (float) (s.life / s.max), 0, 1) : 0;
+
+            if (s.kind == Entities.LavaShot.SPEAR) {
+                // 炽焰破魔枪：熔金长枪 + 炽烈拖尾
+                float vx = (float) s.vx, vy = (float) s.vy;
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
+                float dx = vx / v, dy = vy / v;
+                p.line(sx, sy, sx - dx * 42f, sy - dy * 42f, 0xaaee4818, 9f);
+                p.line(sx, sy, sx - dx * 28f, sy - dy * 28f, 0xeeffcf48, 4.2f);
+                p.glowCircle(sx, sy, 24f, Grad.glow(0xff8a20), 0.78f);
+                c.save();
+                c.translate(sx, sy);
+                c.rotate(deg((float) s.rot));
+                c.scale(1.18f, 1.18f);
+                p.fill(spearPath, 0xffffe680);
+                p.stroke(spearPath, 0xffff421a, 1.6f);
+                c.restore();
+            } else if (s.kind == Entities.LavaShot.SLASH) {
+                // 断界月轮斩：巨型苍青银月牙剑气波（带黑墨外边）
+                float w = (float) s.w;
+                float vx = (float) s.vx, vy = (float) s.vy;
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
+                float dx = vx / v, dy = vy / v;
+                p.line(sx, sy, sx - dx * 24f, sy - dy * 24f, 0x6646e8ff, w * 0.42f);
+                p.glowCircle(sx, sy, w * 0.65f, Grad.glow(0x46e8ff), 0.68f);
+                c.save();
+                c.translate(sx, sy);
+                c.rotate(deg((float) s.rot));
+                c.scale(w, w);
+                p.fill(crescentPath, 0xd80b1826);
+                c.scale(0.9f, 0.92f);
+                p.fill(crescentPath, 0xff52f2ff);
+                c.scale(0.68f, 0.8f);
+                p.fill(crescentPath, 0xeeffffff);
+                c.restore();
+            } else if (s.kind == Entities.LavaShot.STAR) {
+                // 苍星万剑：翠金星剑 + 锐利寒芒尾迹
+                float vx = (float) s.vx, vy = (float) s.vy;
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
+                float dx = vx / v, dy = vy / v;
+                p.line(sx, sy, sx - dx * 32f, sy - dy * 32f, 0x884effa0, 4.6f);
+                p.line(sx, sy, sx - dx * 20f, sy - dy * 20f, 0xddfff2a0, 2.0f);
+                c.save();
+                c.translate(sx, sy);
+                c.rotate(deg((float) s.rot));
+                c.scale(1.1f, 1.1f);
+                p.fill(starSwordPath, 0xffffea78);
+                p.stroke(starSwordPath, 0xff28c870, 1.4f);
+                c.restore();
+            } else {
+                // 奥义·星海湮灭：从主角胸口贯通到旧日支配者的毁天灭地星海双螺旋巨炮
+                float x0 = (float) s.sx, y0 = (float) s.sy;
+                float pulse = 0.82f + 0.18f * (float) Math.sin(clock * 46f);
+                float halfW = (float) s.w * 0.5f * (1f - prog * 0.18f) * pulse;
+                float alpha = clamp((float) (s.life / 0.14), 0, 1);
+
+                boolean sh = ea.drawBeamShader(c, x0, y0, sx, sy, halfW * 1.45f, clock, 0x46e8ff, 0xffe468, alpha);
+                if (!sh) {
+                    p.line(x0, y0, sx, sy, Pen.rgba(0x46e8ff, 0.42f * alpha), halfW * 2.1f);
+                    p.line(x0, y0, sx, sy, Pen.rgba(0xffe468, 0.72f * alpha), halfW * 1.25f);
+                }
+                p.line(x0, y0, sx, sy, Pen.rgba(0xffffff, 0.95f * alpha), halfW * 0.56f);
+
+                // 双螺旋能量缎带沿光柱缠绕爬升
+                float ddx = sx - x0, ddy = sy - y0;
+                float dist = Math.max(1f, (float) Math.hypot(ddx, ddy));
+                float nx = -ddy / dist, ny = ddx / dist;
+                for (int hIdx = 0; hIdx < 2; hIdx++) {
+                    Path q = work;
+                    q.rewind();
+                    float sign = hIdx == 0 ? 1f : -1f;
+                    for (int k = 0; k <= 16; k++) {
+                        float u = k / 16f;
+                        float env = (float) Math.sin(u * PI);
+                        float off = (float) Math.sin(u * 14f - clock * 26f + hIdx * PI) * halfW * 0.95f * env * sign;
+                        float px = Pen.lerp(x0, sx, u) + nx * off;
+                        float py = Pen.lerp(y0, sy, u) + ny * off;
+                        if (k == 0) q.moveTo(px, py);
+                        else q.lineTo(px, py);
+                    }
+                    p.stroke(q, Pen.rgba(hIdx == 0 ? 0xff62f4ff : 0xffffe478, 0.88f * alpha), 3.6f);
+                }
+                // 炮口 + 命中端双星辉爆发
+                p.glowCircle(x0, y0, 44f * pulse, Grad.glow(0x4ceeff), 0.85f * alpha);
+                p.glowCircle(sx, sy, 86f * pulse, Grad.glow(0xffe468), 0.95f * alpha);
+                ea.drawSeal(c, sx, sy, 68f * pulse, clock * 180f, Pen.clamp255(0.85f * alpha * p.ga), ea.cfSealGold, true);
+            }
+        }
+    }
+
+    /** 降临时的大字：加入水墨横扫笔触和法阵背纹 */
     void banner(Game g, float H, float clock) {
         Boss b = g.boss;
         if (b.phase != Boss.ENTER) return;
@@ -742,18 +1092,19 @@ final class BossArt {
         if (a <= 0) return;
         float ga0 = p.ga;
         p.ga = ga0 * a;
-        float y = Math.max(250, H * 0.33f); // 夹在 Boss 和主角之间，别挡住落脚点
+        float y = Math.max(250, H * 0.33f);
         float in = clamp((t - 0.35f) / 0.35f, 0, 1);
         float sc = 1 + (1 - in) * (1 - in) * 1.2f;
-        p.rectFill(0, y - 44, 320, 80, 0x6612020a);
-        p.line(0, y - 44, 320, y - 44, 0xffff5a3a, 2);
-        p.line(0, y + 36, 320, y + 36, 0xffff5a3a, 2);
+        p.rectFill(0, y - 44, 320, 80, 0x780d030c);
+        ea.drawSeal(p.c, 160, y - 4, 86, clock * 18f, Pen.clamp255(0.32f * a * ga0), ea.cfSealCrimson, true);
+        p.line(0, y - 44, 320, y - 44, 0xffff4a32, 2.2f);
+        p.line(0, y + 36, 320, y + 36, 0xffff4a32, 2.2f);
         Canvas c = p.c;
         c.save();
         c.translate(160 + (float) Math.sin(clock * 61) * 1.6f, y + (float) Math.cos(clock * 47) * 1.4f);
         c.scale(sc, sc);
-        p.inkText("旧日支配者", 0, -10, 42, 0xffd8a0ff, 8, Pen.BLACK);
-        p.inkText("—— 降 临 ——", 0, 24, 15, 0xffffd0b0, 4, Pen.BOLD);
+        p.inkText("旧日支配者", 0, -10, 42, 0xffe2a8ff, 8, Pen.BLACK);
+        p.inkText("—— 降 临 ——", 0, 24, 15, 0xffffd8b0, 4, Pen.BOLD);
         c.restore();
         p.ga = ga0;
     }
@@ -766,10 +1117,8 @@ final class BossArt {
         dinoWhole(160, 300, fake);
         dinoItem(200, 300, clock);
         p.glowCircle(160, 300, 40, Grad.glow(0xff8a1a), 0.5f);
-        Canvas c = p.c;
-        c.save();
-        c.translate(160, 200);
-        p.fillShader(head, headG, 1);
-        c.restore();
+        if (ea.bossHead != null && !ea.bossHead.isRecycled()) {
+            ea.drawBitmapRect(p.c, ea.bossHead, 120, 160, 200, 240, 255, null, false);
+        }
     }
 }

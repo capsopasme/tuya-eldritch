@@ -10,7 +10,12 @@ public final class Entities {
     public static final int I_SPRING = 0, I_TRAMP = 1, I_PROP = 2, I_JET = 3, I_WINGS = 4, I_DARK = 5,
             I_LIFE = 6, I_LUCK = 7, I_DRAGON = 8, I_CLOAK = 9, I_BLOOD = 10, I_CHEST = 11, I_DOOM = 12,
             I_METEOR = 13, I_ORB = 14, // 陨石碎片（白光闪现）、幻境水晶球（换场景）
-            I_DINO = 15; // 小恐龙（岩浆末世专属：骑上去跳得更高）
+            I_DINO = 15, // 小恐龙（岩浆末世专属：骑上去跳得更高）
+            I_LAVA_SPEAR = 16, // 炽焰破魔枪（岩浆末世专属：三发追踪炎枪破招）
+            I_LAVA_SLASH = 17, // 断界月轮斩（岩浆末世专属：双道苍青月刃交叉斩）
+            I_LAVA_VOLLEY = 18, // 苍星万剑阵（岩浆末世专属：身后神阵七剑齐射）
+            I_LAVA_ULT = 19; // 奥义·星海湮灭（岩浆末世专属：清场慢动作星海巨炮）
+    public static final int ITEM_COUNT = 20;
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
@@ -31,11 +36,20 @@ public final class Entities {
             {28, 28}, // 陨石碎片
             {30, 34}, // 幻境水晶球
             {34, 34}, // 小恐龙
+            {34, 34}, // 炽焰破魔枪
+            {34, 34}, // 断界月轮斩
+            {34, 34}, // 苍星万剑阵
+            {38, 38}, // 奥义·星海湮灭
     };
 
     /** 悬浮在平台上方、碰到就拿走的道具 */
     public static boolean pickup(int type) {
         return type >= I_PROP;
+    }
+
+    /** 岩浆末世 Boss 战专属招式道具 */
+    public static boolean lavaSkill(int type) {
+        return type >= I_LAVA_SPEAR && type <= I_LAVA_ULT;
     }
 
     /** 果实类：不改变飞行状态，飞行中也能顺路收走（水晶球只换场景，也算） */
@@ -126,5 +140,13 @@ public final class Entities {
 
     public static final class Spark {
         public double x, y, vx, vy, life, max;
+    }
+
+    /** 岩浆末世专属招式投射物（屏幕坐标，零 GC 复用） */
+    public static final class LavaShot {
+        public static final int SPEAR = 0, SLASH = 1, STAR = 2, ULT = 3;
+        public boolean on, boom;
+        public int kind, dmg, ticks;
+        public double x, y, px, py, vx, vy, sx, sy, rot, w, life, max, delay, seed;
     }
 }

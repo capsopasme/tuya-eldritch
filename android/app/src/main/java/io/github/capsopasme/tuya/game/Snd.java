@@ -29,6 +29,12 @@ public final class Snd {
             BOSS_BEAM = 55, // 凝视射线
             BOSS_SLAM = 56, // 陨石 / 触手砸到
             BOSS_DIE = 57, // Boss 伏诛
-            HURT = 58; // 主角挨打
-    public static final int COUNT = 59;
+            HURT = 58, // 主角挨打
+            LAVA_SPEAR = 59, // 炽焰破魔枪
+            LAVA_SLASH = 60, // 断界月轮斩
+            LAVA_VOLLEY = 61, // 苍星万剑阵
+            LAVA_ULT = 62, // 奥义·星海湮灭启动
+            ULT_BOOM = 63, // 奥义终结爆震
+            INK_CLEAVE = 64; // 水墨一闪处决斩
+    public static final int COUNT = 65;
 }

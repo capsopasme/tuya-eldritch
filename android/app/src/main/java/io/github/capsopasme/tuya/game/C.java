@@ -226,6 +226,13 @@ public final class C {
     public static final double CHILL_HAZARD_GAP = 1700;
     public static final double CHILL_HAZARD_P = 0.03;
 
+    // 岩浆末世专属招式伤害
+    public static final int LAVA_SPEAR_DMG = 9;
+    public static final int LAVA_SLASH_DMG = 14;
+    public static final int LAVA_VOLLEY_DMG = 4;
+    public static final int LAVA_ULT_TICK_DMG = 8;
+    public static final int LAVA_ULT_FIN_DMG = 35;
+
     // 主角缩放后的身体尺寸。脚底是原点，身体中心在脚底上方 CENTER 处
     public static final double HS = HERO;
     public static final double BODY_H = 46 * HS;

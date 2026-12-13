@@ -22,6 +22,7 @@ import io.github.capsopasme.tuya.game.Game;
  */
 final class ThemeArt {
     private final Pen p;
+    private final EldritchArt ea;
     private float x0, y0, x1, y1, H, cam;
     private double time;
 
@@ -29,8 +30,9 @@ final class ThemeArt {
     private final float[] r = new float[2048];
     private final float[] pts = new float[256];
 
-    ThemeArt(Pen pen) {
+    ThemeArt(Pen pen, EldritchArt ea) {
         this.p = pen;
+        this.ea = ea;
         long s = 0x9E3779B97F4A7C15L;
         for (int i = 0; i < r.length; i++) {
             s ^= s << 13;
@@ -826,65 +828,107 @@ final class ThemeArt {
 
     private void voidEye(float cx, float cy, float e, float open, float lx, float ly) {
         Canvas c = p.c;
-        p.glowOval(cx, cy, 190, 104, Grad.glow(0x8a1ac8), 0.65f * e);
-        // 眼眶外面伸出来的细丝
+        float t = (float) time;
+        float breathe = (float) Math.sin(t * 1.45f);
+        float hoverY = cy + breathe * 4.5f;
+
+        // 1) AGSL 虚空乱流暗流 + 旋转二重星界封印阵
+        ea.drawAura(p, cx, hoverY, 178f, t, 0xff5410b8, 0xffff3cc8, 0.58f * e);
+        ea.drawSeal(c, cx, hoverY, 150f * (0.85f + 0.15f * e), t * 9f, Pen.clamp255(0.55f * e * p.ga), ea.cfSealVoid, true);
+        ea.drawSeal(c, cx, hoverY, 96f * (0.85f + 0.15f * e), -t * 17f, Pen.clamp255(0.45f * e * p.ga), ea.cfSealVoid, true);
+
+        // 2) 缓慢舒展、被次元裂隙照亮的虚空双翼
+        if (ea.bossWing != null && !ea.bossWing.isRecycled()) {
+            float ww = 148f, wh = ww * EldritchArt.WING_ASPECT;
+            float ax = 48f, ay = 16f;
+            float px = ww * EldritchArt.WING_PIVOT_NX, py = wh * EldritchArt.WING_PIVOT_NY;
+            int wA = Pen.clamp255(0.76f * e * p.ga);
+            c.save();
+            c.translate(cx, hoverY);
+            c.scale(0.8f + 0.2f * e, 0.8f + 0.2f * e);
+            for (int s = -1; s <= 1; s += 2) {
+                float flap = (float) Math.sin(t * 1.25f + s * 0.28f);
+                c.save();
+                c.scale(s, 1);
+                c.rotate(flap * 7.5f - (1f - e) * 26f, ax, ay);
+                ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh, wA, ea.cfVoidWing, false);
+                c.restore();
+            }
+            c.restore();
+        }
+
+        // 3) 撕开次元的虚空触丝群
         for (int i = 0; i < 14; i++) {
             float a = i * TAU / 14 + 0.2f;
             float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            float w = (float) Math.sin(time * 1.6 + i * 1.9) * 12;
+            float w = (float) Math.sin(t * 1.8f + i * 1.9f) * 14f;
             Path q = work;
             q.rewind();
-            q.moveTo(cx + ca * 112, cy + sa * 56);
-            q.quadTo(cx + ca * 134 - sa * w, cy + sa * 76 + ca * w, cx + ca * (146 + 22 * rnd(i + 2300)), cy + sa * (88 + 24 * rnd(i + 2320)));
-            p.stroke(q, Pen.rgba(0xc060ff, 0.34f * e), 2.2f);
+            q.moveTo(cx + ca * 96f, hoverY + sa * 54f);
+            q.quadTo(cx + ca * 130f - sa * w, hoverY + sa * 78f + ca * w,
+                    cx + ca * (146f + 26f * rnd(i + 2300)), hoverY + sa * (88f + 28f * rnd(i + 2320)));
+            p.stroke(q, Pen.rgba(0xc860ff, 0.4f * e), 2.5f);
         }
-        float h = Math.max(1.5f, 62 * open);
+
+        // 4) Gemini 虚空之主冠冕黑曜剪影（面孔中央留作黑洞虚空眼瞳深渊）
+        float vw = 236f, vh = vw * EldritchArt.VOID_ASPECT;
+        float eyeCy = hoverY + vh * EldritchArt.VOID_PORTAL_NY;
+        if (ea.voidCrown != null && !ea.voidCrown.isRecycled()) {
+            c.save();
+            c.translate(cx, hoverY);
+            float emerge = 0.78f + 0.22f * e;
+            c.scale(emerge, emerge);
+            c.rotate((float) Math.cos(t * 0.7f) * 1.8f);
+            ea.drawBitmapRect(c, ea.voidCrown, -vw * 0.5f, -vh * 0.5f, vw * 0.5f, vh * 0.5f,
+                    Pen.clamp255(0.95f * e * p.ga), null, false);
+            c.restore();
+        }
+
+        // 5) 中央噬魂独目：随主角移动的黑洞竖瞳 + 旋转魔法阵虹膜
+        float rx = 64f, ry = Math.max(1.5f, 34f * open);
         c.save();
-        c.translate(cx, cy);
-        c.scale(118, h);
-        p.fill(almond, Pen.rgba(0x14001e, e));
+        c.translate(cx, eyeCy);
+        c.scale(rx, ry);
+        p.fill(almond, Pen.rgba(0x0c0018, 0.94f * e));
         c.restore();
         if (open > 0.05f) {
             c.save();
-            c.translate(cx, cy);
-            c.scale(118, h);
+            c.translate(cx, eyeCy);
+            c.scale(rx, ry);
             c.clipPath(almond);
-            c.scale(1f / 118, 1 / h);
-            float ix = lx * 30, iy = ly * 12;
-            p.glowCircle(ix, iy, 56, Grad.glow(0xff3fc8), 0.6f * e);
+            c.scale(1f / rx, 1f / ry);
+            float ix = lx * 22f, iy = ly * 9f;
+            p.glowCircle(ix, iy, 46f, Grad.glow(0xff42d4), 0.75f * e);
+            ea.drawSeal(c, ix, iy, 36f, t * 28f, Pen.clamp255(0.82f * e * p.ga), ea.cfSealCrimson, true);
             c.save();
             c.translate(ix, iy);
-            c.scale(42, 42);
+            c.scale(28f, 28f);
             p.setShade(irisG, Pen.clamp255(p.ga * e));
             c.drawCircle(0, 0, 1, p.shade);
             c.restore();
             for (int i = 0; i < 16; i++) {
-                float a = i * TAU / 16 + (float) time * 0.12f;
+                float a = i * TAU / 16 + t * 0.16f;
                 float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                p.line(ix + ca * 14, iy + sa * 14, ix + ca * 36, iy + sa * 36, Pen.rgba(0xffc8ff, 0.28f * e), 1.2f);
+                p.line(ix + ca * 9f, iy + sa * 9f, ix + ca * 26f, iy + sa * 26f, Pen.rgba(0xffd0ff, 0.35f * e), 1.1f);
             }
-            float breathe = 1 + 0.18f * (float) Math.sin(time * 2.4);
-            p.ovalFill(ix + lx * 4, iy, 6 * breathe, 34, Pen.rgba(0x0a0010, e));
-            p.circle(ix - 14, iy - 14, 6, Pen.rgba(0xffffff, 0.85f * e));
-            p.circle(ix + 10, iy + 11, 2.6f, Pen.rgba(0xffffff, 0.55f * e));
+            float pScale = 1f + 0.18f * (float) Math.sin(t * 2.6f);
+            p.ovalFill(ix + lx * 3f, iy, 4.4f * pScale, 22f, Pen.rgba(0x090010, e));
+            p.circle(ix - 9f, iy - 9f, 4.2f, Pen.rgba(0xffffff, 0.88f * e));
+            p.circle(ix + 7f, iy + 8f, 2.0f, Pen.rgba(0xffffff, 0.58f * e));
             c.restore();
         }
-        c.save();
-        c.translate(cx, cy);
-        c.scale(118, h);
-        p.stroke(almond, Pen.rgba(0xb040ff, 0.3f * e), 0.11f);
-        c.restore();
-        p.rect.set(cx - 118, cy - h * 0.9f, cx + 118, cy + h * 0.9f);
-        p.setStroke(p.mul(Pen.rgba(0xff9ae8, 0.85f * e), 1), 2);
+        p.rect.set(cx - rx, eyeCy - ry * 0.9f, cx + rx, eyeCy + ry * 0.9f);
+        p.setStroke(p.mul(Pen.rgba(0xff9ae8, 0.88f * e), 1), 1.8f);
         c.drawArc(p.rect, 195, 150, false, p.stroke);
         c.drawArc(p.rect, 15, 150, false, p.stroke);
-        // 周围又悄悄睁开几只小的
+
+        // 6) 四周游离眨眼的卫星小邪眼
         float[] small = SMALL_EYES;
         for (int i = 0; i < small.length; i += 3) {
             float s = small[i + 2];
             float o = clamp(open * 1.6f - 0.3f - i * 0.05f, 0, 1) * ((time + i * 0.7) % 3.1 < 0.14 ? 0.1f : 1);
-            float x = small[i], y = cy + small[i + 1];
-            p.glowCircle(x, y, 20 * s, Grad.glow(0xc040ff), 0.5f * e * o);
+            float x = small[i], y = hoverY + small[i + 1];
+            p.glowCircle(x, y, 22 * s, Grad.glow(0xc040ff), 0.55f * e * o);
             p.ovalFill(x, y, 11 * s, 6 * s * o, Pen.rgba(0xff6ad8, 0.9f * e));
             if (o > 0.4f) p.ovalFill(x + lx * 3, y + ly * 1.6f, 1.6f * s, 5 * s * o, Pen.rgba(0x12001c, e));
         }
@@ -892,38 +936,97 @@ final class ThemeArt {
 
     private void cthulhu(float cx, float cy, float e, float open, float lx, float ly) {
         Canvas c = p.c;
+        float t = (float) time;
+        float drift = (float) Math.sin(t * 1.05f) * 5f;
         c.save();
-        c.translate(cx, cy);
-        p.fill(abyss, Pen.rgba(0x02181c, 0.82f * e));
-        p.stroke(abyss, Pen.rgba(0x2a8a78, 0.35f * e), 2.5f);
-        for (int i = 0; i < 8; i++) {
-            float bx = -77 + i * 22;
-            float long_ = 70 + 46 * (float) Math.sin((i + 0.5f) * PI / 8);
-            float w = (float) Math.sin(time * 1.1 + i * 1.4) * 17;
-            float side = (i - 3.5f) * 9;
+        c.translate(cx, cy + drift);
+
+        // 1) 深海幽光体积光柱 + AGSL 潮汐生物荧光晕
+        for (int i = -2; i <= 2; i++) {
+            float rx = i * 44f + (float) Math.sin(t * 0.4f + i) * 14f;
+            p.line(rx - 40f, -220f, rx + 50f, 190f, Pen.rgba(0x36d8c8, 0.08f * e), 26f);
+        }
+        ea.drawAura(p, 0, 10, 186f, t * 0.7f, 0xff044e60, 0xff42ffd4, 0.54f * e);
+
+        // 2) 深海水雾与缓慢拍打的海龙巨翼
+        if (ea.bossWing != null && !ea.bossWing.isRecycled()) {
+            float ww = 148f, wh = ww * EldritchArt.WING_ASPECT;
+            float ax = 48f, ay = 14f;
+            float px = ww * EldritchArt.WING_PIVOT_NX, py = wh * EldritchArt.WING_PIVOT_NY;
+            int wA = Pen.clamp255(0.72f * e * p.ga);
+            for (int s = -1; s <= 1; s += 2) {
+                float sw = (float) Math.sin(t * 0.9f + s * 0.25f);
+                c.save();
+                c.scale(s, 1);
+                c.rotate(sw * 6.5f - (1f - e) * 20f, ax, ay);
+                ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh, wA, ea.cfSeaWing, false);
+                c.restore();
+            }
+        } else {
+            p.fill(abyss, Pen.rgba(0x02181c, 0.82f * e));
+            p.stroke(abyss, Pen.rgba(0x2a8a78, 0.35f * e), 2.5f);
+        }
+
+        // 3) 后层粗壮深海触须群
+        for (int i = 0; i < 6; i++) {
+            float bx = -72f + i * 28.8f;
+            float long_ = 88f + 46f * (float) Math.sin((i + 0.5f) * PI / 6f);
+            float w = (float) Math.sin(t * 1.15f + i * 1.35f) * 18f;
+            float side = (i - 2.5f) * 11f;
             Path q = work;
             q.rewind();
-            q.moveTo(bx, 34);
-            q.cubicTo(bx + w * 0.4f, 34 + long_ * 0.45f, bx + side + w, 34 + long_ * 0.72f, bx + side - w * 0.5f, 34 + long_);
-            p.stroke(q, Pen.rgba(0x02181c, 0.8f * e), 17);
-            p.stroke(q, Pen.rgba(0x2a8a78, 0.22f * e), 1.6f);
+            q.moveTo(bx, 38f);
+            q.cubicTo(bx + w * 0.4f, 38f + long_ * 0.45f, bx + side + w, 38f + long_ * 0.72f, bx + side - w * 0.5f, 38f + long_);
+            p.stroke(q, Pen.rgba(0x02161c, 0.82f * e), 16f);
+            p.stroke(q, Pen.rgba(0x2c988a, 0.28f * e), 2.0f);
         }
+
+        // 4) Gemini 深海幽光克苏鲁主体半身像
+        float cw = 236f, ch = cw * EldritchArt.CTHULHU_ASPECT;
+        if (ea.cthulhu != null && !ea.cthulhu.isRecycled()) {
+            c.save();
+            c.rotate((float) Math.cos(t * 0.65f) * 1.8f);
+            float sc = 0.84f + 0.16f * e;
+            c.scale(sc, sc);
+            ea.drawBitmapRect(c, ea.cthulhu, -cw * 0.5f, -ch * 0.5f, cw * 0.5f, ch * 0.5f,
+                    Pen.clamp255(0.92f * e * p.ga), null, false);
+            c.restore();
+        }
+
+        // 5) 精准嵌入深眼眶的炽热琥珀翡翠克苏鲁巨眼（追踪主角 + 生物荧光溢光）
+        float ex = cw * EldritchArt.CTHULHU_EYE_NX; // 约 ±30.56
+        float ey = ch * EldritchArt.CTHULHU_EYE_NY; // 约 +9.5
         for (int s = -1; s <= 1; s += 2) {
-            float x = s * 44;
-            p.glowCircle(x, -8, 48, Grad.glow(0xb8ff3a), 0.7f * e * open);
-            float h = Math.max(1, 17 * open);
+            float x = s * ex;
+            p.glowCircle(x, ey, 38f, Grad.glow(0xaaff3a), 0.78f * e * open);
+            float h = Math.max(1f, 13.5f * open);
             c.save();
-            c.translate(x, -8);
-            c.rotate(-s * 13);
+            c.translate(x, ey);
+            c.rotate(-s * 12f);
             c.save();
-            c.scale(29, h);
+            c.scale(22f, h);
             p.fill(almond, Pen.rgba(0xd8ff5a, e));
             c.restore();
             if (open > 0.2f) {
-                p.ovalFill(lx * 8, ly * 3, 3.6f, h * 0.82f, Pen.rgba(0x0a1a00, e));
-                p.circle(lx * 8 - 6, ly * 3 - h * 0.3f, 2.2f, Pen.rgba(0xffffff, 0.8f * e));
+                p.ovalFill(lx * 6.5f, ly * 2.5f, 3.0f, h * 0.84f, Pen.rgba(0x061602, e));
+                p.circle(lx * 6.5f - 4.5f, ly * 2.5f - h * 0.28f, 2.0f, Pen.rgba(0xffffff, 0.85f * e));
             }
             c.restore();
+        }
+
+        // 6) 前景动态蜿蜒的胡须触手 + 上浮深海生物磷光孢子
+        for (int i = 0; i < 4; i++) {
+            float bx = -24f + i * 16f;
+            float long_ = 54f + 22f * (float) Math.sin((i + 0.5f) * PI / 4f);
+            float w = (float) Math.sin(t * 1.45f + i * 1.6f) * 11f;
+            float side = (i - 1.5f) * 9f;
+            Path q = work;
+            q.rewind();
+            q.moveTo(bx, 32f);
+            q.cubicTo(bx + w * 0.35f, 32f + long_ * 0.45f, bx + side + w, 32f + long_ * 0.72f, bx + side - w * 0.4f, 32f + long_);
+            p.stroke(q, Pen.rgba(0x03262e, 0.88f * e), 9.5f);
+            p.stroke(q, Pen.rgba(0x46e0b8, 0.38f * e), 2.2f);
+            p.circle(bx + side - w * 0.4f, 32f + long_, 2.2f, Pen.rgba(0x98ffe2, 0.72f * e));
         }
         c.restore();
     }

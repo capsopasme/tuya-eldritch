@@ -235,6 +235,12 @@ final class Haptics {
         cues[Snd.BOSS_SLAM] = new Cue(3, 0, HEAVY, 40, 255, 30, 0, 30, 130);
         cues[Snd.BOSS_DIE] = new Cue(4, 0, HEAVY, 80, 255, 40, 0, 60, 215, 50, 0, 60, 185, 60, 0, 50, 145, 70, 0, 50, 110);
         cues[Snd.HURT] = new Cue(4, 0, HEAVY, 50, 255, 40, 0, 40, 160);
+        cues[Snd.LAVA_SPEAR] = new Cue(3, 0, NONE, 18, 175, 92, 0, 18, 185, 92, 0, 20, 200);
+        cues[Snd.LAVA_SLASH] = new Cue(3, 0, HEAVY, 22, 230, 138, 0, 26, 245);
+        cues[Snd.LAVA_VOLLEY] = new Cue(2, 0, NONE, 14, 150, 42, 0, 12, 135, 42, 0, 12, 145, 42, 0, 12, 160);
+        cues[Snd.LAVA_ULT] = new Cue(4, 0, HEAVY, 45, 160, 120, 90, 60, 220, 115, 0, 90, 255);
+        cues[Snd.ULT_BOOM] = new Cue(4, 0, HEAVY, 70, 255, 35, 0, 55, 210, 45, 0, 40, 135);
+        cues[Snd.INK_CLEAVE] = new Cue(4, 0, HEAVY, 26, 255, 30, 0, 48, 240, 40, 0, 34, 150);
         cues[Snd.GAZE] = new Cue(2, 0, NONE, 40, 45, 90, 0, 50, 60, 420, 0, 40, 40, 90, 0, 50, 55);
         cues[Snd.BOOM] = new Cue(4, 0, HEAVY, 40, 255, 30, 0, 60, 210, 40, 0, 50, 120);
         cues[Snd.BLOOD] = bloodIn();

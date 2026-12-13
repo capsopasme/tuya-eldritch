@@ -93,6 +93,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         this.sfx = sfx;
         this.hap = hap;
         this.host = host;
+        scene.initResources(ctx.getResources());
         ui = new Ui(scene, store, tilt);
         ui.vibSupported = hap.supported();
         applySettings();
@@ -911,13 +912,34 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 game.debugGive(Entities.I_DINO);
                 steps(0.3);
                 break;
+            case "lava-spear":
+                lavaFight(1.2);
+                game.debugGive(Entities.I_LAVA_SPEAR);
+                steps(0.32);
+                break;
+            case "lava-slash":
+                lavaFight(1.2);
+                game.debugGive(Entities.I_LAVA_SLASH);
+                steps(0.28);
+                break;
+            case "lava-volley":
+                lavaFight(1.2);
+                game.debugGive(Entities.I_LAVA_VOLLEY);
+                steps(0.34);
+                break;
+            case "lava-ult":
+                lavaFight(1.2);
+                game.debugGive(Entities.I_LAVA_ULT);
+                steps(0.55);
+                break;
             case "kill-dragon":
             case "kill-blood": {
                 boolean bl = s.equals("kill-blood");
                 lavaFight(1.5);
                 game.debugGive(bl ? Entities.I_BLOOD : Entities.I_DRAGON);
                 for (int i = 0; i < 720 && game.boss.phase == Boss.FIGHT; i++) game.update(STEP, 0, false);
-                steps(bl ? 0.75 : 0.6);
+                for (int i = 0; i < 600 && game.boss.phase == Boss.DYING && game.boss.t < (bl ? 0.56 : 0.58); i++)
+                    game.update(STEP, 0, false);
                 break;
             }
             case "gaze-void":

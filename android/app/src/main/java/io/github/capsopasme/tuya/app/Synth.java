@@ -875,6 +875,80 @@ final class Synth {
             case Snd.CLICK:
                 tone(TRIANGLE, 600, 600, 0.05, 0.12, 0);
                 break;
+            case Snd.LAVA_SPEAR: {
+                // 炽焰破魔枪：三发追踪炎枪接连蓄焰破空
+                for (int i = 0; i < 3; i++) {
+                    double t0 = i * 0.11;
+                    noise(0.14, 0.16, 4800, t0);
+                    tone(SAW, 880 + i * 110, 320, 0.16, 0.11, t0);
+                    tone(SINE, 260 + i * 35, 110, 0.18, 0.22, t0);
+                }
+                brass(440, 0.22, 0.09, 0);
+                reverb(0.24, 1.1);
+                edges(0.002, 0.08);
+                break;
+            }
+            case Snd.LAVA_SLASH: {
+                // 断界月轮斩：清冽刀鸣 -> 两道月牙光刃撕裂气浪
+                bell(BELL_GLOCK, 2637, 0.24, 0.09, 0);
+                for (int i = 0; i < 2; i++) {
+                    double t0 = i * 0.16;
+                    noise(0.15, 0.28, 7200, t0);
+                    tone(SAW, 1480 - i * 120, 240, 0.16, 0.12, t0);
+                    tone(SINE, 210, 65, 0.18, 0.26, t0);
+                }
+                reverb(0.28, 1.2);
+                edges(0.002, 0.08);
+                break;
+            }
+            case Snd.LAVA_VOLLEY: {
+                // 苍星万剑阵：晶莹神阵展开 + 7 剑破空齐射
+                bell(BELL_CELESTA, 1046.5, 0.5, 0.1, 0);
+                bell(BELL_CELESTA, 1567.98, 0.5, 0.08, 0.03);
+                for (int i = 0; i < 7; i++) {
+                    double t0 = 0.04 + i * 0.055;
+                    bell(BELL_GLOCK, 1318 + i * 95, 0.22, 0.08, t0);
+                    noise(0.06, 0.14, 6200, t0);
+                    tone(TRIANGLE, 1100 + i * 60, 480, 0.07, 0.1, t0);
+                }
+                reverb(0.22, 1.0);
+                edges(0.002, 0.06);
+                break;
+            }
+            case Snd.LAVA_ULT: {
+                // 奥义·星海湮灭启动：时间骤停低潜 -> 蓄力星鸣 -> 双螺旋巨炮轰出
+                tone(SINE, 145, 38, 0.34, 0.34, 0);
+                swell(0.32, 0.14, 420, 8200, 0, 0.3, 2);
+                bell(BELL_CELESTA, 1046.5, 0.65, 0.08, 0.04);
+                bell(BELL_CELESTA, 2093, 0.65, 0.07, 0.12);
+                growl(240, 360, 0.55, 0.2, 0.34, 64, 3.6);
+                noise(0.6, 0.26, 5600, 0.34);
+                brass(523.25, 0.55, 0.12, 0.34);
+                brass(783.99, 0.55, 0.09, 0.34);
+                reverb(0.38, 1.6);
+                edges(0.003, 0.14);
+                break;
+            }
+            case Snd.ULT_BOOM:
+                // 奥义终结大爆：极重超低频砸落 + 星辉钟声余韵
+                noise(0.65, 0.38, 2800, 0);
+                tone(SINE, 165, 30, 0.62, 0.45, 0);
+                growl(110, 36, 0.7, 0.24, 0, 26, 3.2);
+                bell(BELL_CELESTA, 1567.98, 1.1, 0.07, 0.05);
+                bell(BELL_GLOCK, 2637, 0.9, 0.05, 0.08);
+                reverb(0.45, 2.0);
+                edges(0.004, 0.18);
+                break;
+            case Snd.INK_CLEAVE:
+                // 水墨一闪：极脆撕纸剑啸 + 惊雷太鼓震响
+                noise(0.11, 0.42, 7600, 0);
+                tone(SAW, 2800, 420, 0.12, 0.15, 0);
+                tone(SQUARE, 1600, 260, 0.1, 0.09, 0.02);
+                tone(SINE, 130, 38, 0.46, 0.44, 0.03);
+                bell(BELL_GLOCK, 2093, 0.45, 0.07, 0);
+                reverb(0.32, 1.5);
+                edges(0.002, 0.12);
+                break;
             default:
                 break;
         }
@@ -957,7 +1031,13 @@ final class Synth {
             case Snd.GAZE: return 5000;
             case Snd.DINO:
             case Snd.BOSS_ROAR:
-            case Snd.BOSS_DIE: return 7000;
+            case Snd.BOSS_DIE:
+            case Snd.LAVA_ULT:
+            case Snd.ULT_BOOM:
+            case Snd.INK_CLEAVE: return 7000;
+            case Snd.LAVA_SPEAR:
+            case Snd.LAVA_SLASH:
+            case Snd.LAVA_VOLLEY: return 8200;
             default: return 0;
         }
     }
@@ -1001,6 +1081,12 @@ final class Synth {
             case Snd.BOSS_SLAM: return 0.6;
             case Snd.BOSS_DIE: return 0.8;
             case Snd.HURT: return 0.6;
+            case Snd.LAVA_SPEAR: return 0.68;
+            case Snd.LAVA_SLASH: return 0.72;
+            case Snd.LAVA_VOLLEY: return 0.66;
+            case Snd.LAVA_ULT: return 0.82;
+            case Snd.ULT_BOOM: return 0.84;
+            case Snd.INK_CLEAVE: return 0.82;
             default: return 0;
         }
     }

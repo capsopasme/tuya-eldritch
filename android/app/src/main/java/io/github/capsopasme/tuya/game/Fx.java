@@ -13,7 +13,10 @@ public final class Fx {
             VORTF = 20, // 同上·前层（画在小海星身前）；和 VORT 成对生成，参数一样
             INKRING = 21, // 水墨圆环（取代血铠用的冲击波圈）：和 SHOCK 一样按 r / vr / drag 扩张，w = 笔粗，col = 墨色，flat = 扁度，ph = 笔势种子
             LANE = 18, // 闪现的光轨：从 (x, y) 贯到 (a0, a1) 的一道青白色光带（带电弧），渐渐细下去 / 淡出，w = 宽度，ph = 电弧种子
-            INKBOLT = 17; // 水墨雷电：从 (x, y) 劈到 (a0, a1)，ph 是形状种子，w 是粗细，g = 跟着镜头走的比例（1 = 钉在屏幕上）
+            INKBOLT = 17, // 水墨雷电：从 (x, y) 劈到 (a0, a1)，ph 是形状种子，w 是粗细，g = 跟着镜头走的比例（1 = 钉在屏幕上）
+            SLASH = 22, // 水墨大斩击弧刃：(x, y) 圆心，rot = 朝向角，spin = 扇角，R = 半径，w = 笔锋粗度，col = 墨/主色，col2 = 剑气光边，ph = 飞白种子
+            SPLAT = 23, // 水墨泼溅：(x, y) 中心，R = 飞溅半径，n = 主墨滴数，ph = 种子，col = 墨色
+            SEAL = 24; // 法阵闪现：(x, y) 中心，r = 半径，vr = 扩散速度，spin = 转速，col = 主色，col2 = 副色
     // 粒子形状
     public static final int S_DOT = 0, S_STAR = 1, S_FIRE = 2, S_HEART = 3, S_LEAF = 4, S_SHARD = 5;
 
@@ -40,6 +43,7 @@ public final class Fx {
     }
 
     public static boolean front(int k) {
-        return k == RAYS || k == PART || k == FIRE || k == STREAK || k == TEXT || k == BOLT || k == LANE || k == VORTF || k == DUST || k == ASH || k == INKBOLT;
+        return k == RAYS || k == PART || k == FIRE || k == STREAK || k == TEXT || k == BOLT || k == LANE || k == VORTF
+                || k == DUST || k == ASH || k == INKBOLT || k == SLASH || k == SPLAT;
     }
 }

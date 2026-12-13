@@ -23,7 +23,8 @@ public final class Sim {
             "darkwings", "darkflap", "flap", "smash", "fall", "hole", "abduct", "over", "click",
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
-            "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt"};
+            "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
+            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -646,7 +647,7 @@ public final class Sim {
         if (!g.hasItem(I_DINO)) fails.add("进末世应该马上能看到一只小恐龙");
         if (g.boss.phase != Boss.WAIT) fails.add("进末世后 Boss 应处于等待降临");
         int before = g.platforms.size();
-        int[] cnt = new int[16];
+        int[] cnt = new int[ITEM_COUNT];
         for (Platform p : g.platforms) if (p.item != null) p.item.used = true;
         g.boss.phase = Boss.FIGHT;
         for (int i = 0; i < 4000; i++) {
@@ -663,10 +664,31 @@ public final class Sim {
         for (int t : new int[]{I_PROP, I_JET, I_WINGS, I_DARK, I_CLOAK, I_CHEST, I_DOOM, I_LUCK, I_METEOR, I_ORB})
             if (cnt[t] != 0) fails.add("末世里不该刷出道具类型 " + t);
         if (cnt[I_DRAGON] == 0 || cnt[I_BLOOD] == 0 || cnt[I_DINO] == 0 || cnt[I_SPRING] == 0) fails.add("末世里飞龙 / 血遁 / 恐龙 / 弹簧应该刷得出来：" + Arrays.toString(cnt));
+        if (cnt[I_LAVA_SPEAR] == 0 || cnt[I_LAVA_SLASH] == 0 || cnt[I_LAVA_VOLLEY] == 0 || cnt[I_LAVA_ULT] == 0)
+            fails.add("末世 Boss 战里四个专属招式都应该刷得出来：" + Arrays.toString(cnt));
         if (cnt[I_DRAGON] + cnt[I_BLOOD] > 40) fails.add("末世里飞龙 / 血遁太多：" + (cnt[I_DRAGON] + cnt[I_BLOOD]));
         boolean anyMon = false;
         for (Monster m : g.monsters) if (!m.dead) anyMon = true;
         if (anyMon || !g.holes.isEmpty()) fails.add("末世里不应刷怪物 / 黑洞");
+
+        // 岩浆末世四个专属招式：捡到后都直接轰击 Boss 并提供安全缓冲
+        int[] skillIds = {I_LAVA_SPEAR, I_LAVA_SLASH, I_LAVA_VOLLEY, I_LAVA_ULT};
+        int[] skillExp = {C.LAVA_SPEAR_DMG * 3, C.LAVA_SLASH_DMG * 2, C.LAVA_VOLLEY_DMG * 7, C.LAVA_ULT_TICK_DMG * 5 + C.LAVA_ULT_FIN_DMG};
+        for (int s = 0; s < skillIds.length; s++) {
+            g = arena(50 + s, false);
+            until(g, Boss.FIGHT, C.BOSS_DELAY + 6);
+            g.boss.clearAttacks();
+            int bHp0 = g.boss.hp;
+            g.debugGive(skillIds[s]);
+            if (g.dd.inv <= 0) fails.add("末世招式 " + skillIds[s] + " 发动时应给无敌护身");
+            for (int i = 0; i < 3 * 120; i++) {
+                g.boss.clearAttacks();
+                hover(g);
+                g.nEvents = 0;
+            }
+            int dmg = bHp0 - g.boss.hp;
+            if (dmg < skillExp[s] - 2) fails.add("末世招式 " + skillIds[s] + " 对 Boss 伤害不足：期望约 " + skillExp[s] + "，实际 " + dmg);
+        }
 
         // 降临 -> 开打
         g = arena(11, false);
@@ -716,7 +738,7 @@ public final class Sim {
         if (g.theme == C.TH_LAVA || g.boss.phase != Boss.NONE || g.dd.dino) fails.add("伏诛后应离开末世、下恐龙：" + g.theme + "," + g.boss.phase);
         if (g.lives != lives + 1) fails.add("击杀应奖励一条生命");
 
-        // 飞龙 / 血遁直接处决（降临途中也算）
+        // 飞龙 / 血遁直接处决（降临途中也算）—— 水墨慢动作 + 黑白一闪定格
         for (int k = 0; k < 4; k++) {
             boolean bl = (k & 1) == 1, entering = k >= 2;
             g = arena(20 + k, false);
@@ -730,10 +752,16 @@ public final class Sim {
             }
             if (g.boss.phase != Boss.DYING || g.boss.killKind != (bl ? Boss.KILL_BLOOD : Boss.KILL_DRAGON))
                 fails.add((bl ? "血遁" : "飞龙") + (entering ? "（降临途中）" : "") + "应该直接处决 Boss：" + g.boss.phase + "," + g.boss.killKind);
+            double minScale = 1;
+            boolean sawImpact = false;
             for (int i = 0; i < 12 / DT && g.theme == C.TH_LAVA && g.phase != Game.OVER; i++) {
                 g.update(DT, 0);
+                minScale = Math.min(minScale, g.timeScale);
+                if (g.impactT > 0 && g.impactKind == (bl ? 2 : 1)) sawImpact = true;
                 g.nEvents = 0;
             }
+            if (minScale > 0.30) fails.add((bl ? "血遁" : "飞龙") + "处决应进入慢动作：" + minScale);
+            if (!sawImpact) fails.add((bl ? "血遁" : "飞龙") + "处决应触发水墨一闪定格");
             if (g.theme == C.TH_LAVA) fails.add("处决演出后应离开末世");
         }
 
@@ -1657,7 +1685,7 @@ public final class Sim {
 
     /** 3000..12000 分之间生成的道具数量（lucky = 整段都在幸运果实生效中） */
     static int[] itemCounts(boolean lucky) {
-        int[] n = new int[16];
+        int[] n = new int[ITEM_COUNT];
         for (int seed = 1; seed <= 30; seed++) {
             Game g = new Game(new Rng(seed * 104729));
             g.H = 560;
@@ -1674,7 +1702,7 @@ public final class Sim {
 
     /** from..to 分之间生成的道具数量（30 个种子合计） */
     static int[] rangeCounts(boolean chill, double from, double to) {
-        int[] n = new int[16];
+        int[] n = new int[ITEM_COUNT];
         for (int seed = 1; seed <= 30; seed++) {
             Game g = new Game(new Rng(seed * 7121));
             g.chill = chill;

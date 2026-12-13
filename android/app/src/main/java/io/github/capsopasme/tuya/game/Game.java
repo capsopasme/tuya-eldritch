@@ -79,6 +79,12 @@ public final class Game {
     /** 按住屏幕连续开火（只在 Boss 战里生效） */
     private boolean holding;
     private double holdX, holdY;
+    /** 岩浆末世 Boss 战专属招式与水墨一闪定格 */
+    public final LavaShot[] lavaShots = new LavaShot[24];
+    public int skillKind, impactKind;
+    public double skillT, skillMax, impactT, impactMax;
+    private double nextSkillSc;
+    private int lastSkillPick = -1;
 
     // 生命果实：剩余的复活机会；reviveT / lifeT 是 HUD 上的动画计时
     public int lives;
@@ -116,6 +122,7 @@ public final class Game {
 
     public Game(Rng rng) {
         this.rng = rng;
+        for (int i = 0; i < lavaShots.length; i++) lavaShots[i] = new LavaShot();
         reset();
     }
 
@@ -223,6 +230,7 @@ public final class Game {
         flipT = -1;
         dinoRunT = 99;
         holding = false;
+        clearLavaSkills();
         nextOrbAt = rand(C.ORB_FIRST_MIN, C.ORB_FIRST_MAX);
         double baseY = H - 56;
         startY = baseY;
@@ -611,6 +619,13 @@ public final class Game {
             b.px = b.x;
             b.py = b.y;
         }
+        for (int i = 0; i < lavaShots.length; i++) {
+            LavaShot s = lavaShots[i];
+            if (s.on) {
+                s.px = s.x;
+                s.py = s.y;
+            }
+        }
     }
 
     /** 渲染插值用：每个固定步长开始前记下上一步的位置 */
@@ -628,6 +643,7 @@ public final class Game {
         snapshotPhysics();
         if (renderSnap) snapshotRender();
         themeStep(dt);
+        if (impactT > 0) impactT = Math.max(0, impactT - dt);
         if (hitStop > 0) {
             hitStop -= dt;
             comboT += dt;
@@ -642,6 +658,7 @@ public final class Game {
         if (phase == PLAY) stepPlay(dt, axis);
         else stepFalling(dt);
         boss.step(this, dt);
+        if (phase == PLAY) stepLavaSkills(dt);
         // Boss 停在屏幕上方跟着镜头走：战斗中子弹也按屏幕坐标飞，镜头上移时不会打空
         if (boss.active() && camY != cam0) for (int i = 0; i < bullets.size(); i++) bullets.get(i).y += camY - cam0;
         stepWorld(dt);
@@ -676,8 +693,20 @@ public final class Game {
                 s = Math.min(s, lerp(1, C.BLOOD_OUT_SLOW, u * u));
             }
             if (themeSlow && themeT < C.THEME_SLOW_T) s = Math.min(s, lerp(C.THEME_SLOW, 1, smooth(themeT / C.THEME_SLOW_T)));
-            // 旧日支配者伏诛的一瞬间：慢动作
-            if (boss.phase == Boss.DYING && boss.t < 1) s = Math.min(s, lerp(0.35, 1, smooth((boss.t - 0.4) / 0.6)));
+            // 奥义起手刹那慢动作蓄力
+            if (skillKind == I_LAVA_ULT && skillT < 0.36)
+                s = Math.min(s, skillT < 0.24 ? 0.3 : lerp(0.3, 1, smooth((skillT - 0.24) / 0.12)));
+            // 旧日支配者伏诛：飞龙 / 血遁水墨极意慢动作处决
+            if (boss.phase == Boss.DYING) {
+                if (boss.killKind == Boss.KILL_DRAGON || boss.killKind == Boss.KILL_BLOOD) {
+                    double target = boss.t < 0.45 ? 0.24
+                            : boss.t < 1.15 ? lerp(0.24, 0.42, smooth((boss.t - 0.45) / 0.7))
+                            : lerp(0.42, 1, smooth((boss.t - 1.15) / 1.55));
+                    s = Math.min(s, target);
+                } else if (boss.t < 1) {
+                    s = Math.min(s, lerp(0.35, 1, smooth((boss.t - 0.4) / 0.6)));
+                }
+            }
         } else slowAfter = 0;
         timeScale = s;
         return s;
@@ -1150,6 +1179,52 @@ public final class Game {
         f.spin = spin;
         f.flat = 1;
         f.col = col;
+        f.life = life;
+        f.delay = delay;
+        addFx(f);
+    }
+
+    /** 水墨弧斩击：圆心 (x, y)，朝向 rot、弧度 span，半径 R，笔锋宽 w，主色 col、剑气边 col2 */
+    void inkSlash(double x, double y, double rot, double span, double R, double w, int col, int col2, double life, double delay) {
+        Fx f = newFx(Fx.SLASH);
+        f.x = x;
+        f.y = y;
+        f.rot = rot;
+        f.spin = span;
+        f.R = R;
+        f.w = w;
+        f.col = col;
+        f.col2 = col2;
+        f.ph = rnd() * 6.283;
+        f.life = life;
+        f.delay = delay;
+        addFx(f);
+    }
+
+    /** 水墨泼溅：从 (x, y) 向四周飞溅 R 范围的浓墨点与飞白拖尾 */
+    void inkSplat(double x, double y, double R, int n, int col, double life, double delay) {
+        Fx f = newFx(Fx.SPLAT);
+        f.x = x;
+        f.y = y;
+        f.R = R;
+        f.n = n;
+        f.col = col;
+        f.ph = rnd() * 6.283;
+        f.life = life;
+        f.delay = delay;
+        addFx(f);
+    }
+
+    /** 法阵爆发光环：中心 (x, y)，初始半径 r0，扩散 vr，旋转角速度 spin */
+    void eldritchSealFx(double x, double y, double r0, double vr, double spin, int col, int col2, double life, double delay) {
+        Fx f = newFx(Fx.SEAL);
+        f.x = x;
+        f.y = y;
+        f.r = r0;
+        f.vr = vr;
+        f.spin = spin;
+        f.col = col;
+        f.col2 = col2;
         f.life = life;
         f.delay = delay;
         addFx(f);
@@ -2981,6 +3056,7 @@ public final class Game {
                 else if (it.type == I_DOOM) eatDoom(p.x + it.ox, p.y - it.h * 0.5);
                 else if (it.type == I_METEOR) startMeteor(p.x + it.ox, p.y - it.h * 0.5);
                 else if (it.type == I_DINO) mount();
+                else if (lavaSkill(it.type)) castLavaSkill(it.type, p.x + it.ox, p.y - it.h * 0.5);
                 else startFlight(it.type);
                 return;
             }
@@ -3461,6 +3537,10 @@ public final class Game {
             mount();
             return;
         }
+        if (lavaSkill(type)) {
+            castLavaSkill(type, d.x, d.y - CENTER);
+            return;
+        }
         startFlight(type);
     }
 
@@ -3647,15 +3727,18 @@ public final class Game {
         boss.start(chill);
         dinoJumps = 0;
         nextDinoSc = 0;
+        nextSkillSc = 0;
+        lastSkillPick = -1;
         if (!dd.dino && placeAhead(I_DINO)) nextDinoSc = scoreAtY(topY) + 120;
     }
 
     private void lavaEnd() {
         boss.reset();
+        clearLavaSkills();
         if (dd.dino) dinoLeave(false);
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
-            if (p.item != null && !p.item.used && p.item.type == I_DINO) {
+            if (p.item != null && !p.item.used && (p.item.type == I_DINO || lavaSkill(p.item.type))) {
                 itemPool.add(p.item);
                 p.item = null;
             }
@@ -3663,21 +3746,325 @@ public final class Game {
         nextOrbAt = Math.max(nextOrbAt, scoreAtY(topY) + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX));
     }
 
-    /** 末世里新生成的平台放什么：小恐龙（没骑着的时候）、弹簧、蹦床、生命果实；打起来以后偶尔有飞龙 / 血遁 */
+    /** 末世里新生成的平台放什么：小恐龙、四大专属招式、弹簧、蹦床、生命果实；打起来以后偶尔有飞龙 / 血遁 */
     private void lavaItem(Platform p, double sc) {
         double r = rng.next(), fin = boss.phase == Boss.FIGHT ? 0.002 : 0;
+        if (boss.phase == Boss.FIGHT && nextSkillSc <= 0) nextSkillSc = sc + 95;
         int it = -1;
         if (!dd.dino && sc >= nextDinoSc && !hasItem(I_DINO)) {
             it = I_DINO;
             nextDinoSc = sc + 260;
+        } else if (boss.phase == Boss.FIGHT && sc >= nextSkillSc && !hasAnyLavaSkill()) {
+            it = pickLavaSkill();
+            nextSkillSc = sc + 260;
         } else if (r < fin) it = I_DRAGON;
         else if (r < fin * 2) it = I_BLOOD;
         else if (r < fin * 2 + 0.002) it = I_LIFE;
-        else if (r < fin * 2 + 0.052) it = I_SPRING;
-        else if (r < fin * 2 + 0.082) it = I_TRAMP;
+        else if (boss.phase == Boss.FIGHT && r < fin * 2 + 0.022) it = pickLavaSkill();
+        else if (r < fin * 2 + 0.072) it = I_SPRING;
+        else if (r < fin * 2 + 0.102) it = I_TRAMP;
         if (it >= 0) {
             double lim = C.PLAT_W / 2 - ITEM_SIZE[it][0] / 2 - 2;
             p.item = newItem(it, rand(-lim, lim));
+        }
+    }
+
+    private boolean hasAnyLavaSkill() {
+        for (int i = 0; i < platforms.size(); i++) {
+            Item it = platforms.get(i).item;
+            if (it != null && !it.used && lavaSkill(it.type)) return true;
+        }
+        return false;
+    }
+
+    private int pickLavaSkill() {
+        int sk;
+        if (lastSkillPick != I_LAVA_ULT && rng.next() < 0.16) sk = I_LAVA_ULT;
+        else {
+            sk = I_LAVA_SPEAR + (int) (rng.next() * 3);
+            if (sk == lastSkillPick) sk = I_LAVA_SPEAR + ((sk - I_LAVA_SPEAR + 1) % 3);
+        }
+        lastSkillPick = sk;
+        return sk;
+    }
+
+    void clearLavaSkills() {
+        for (int i = 0; i < lavaShots.length; i++) if (lavaShots[i] != null) lavaShots[i].on = false;
+        skillKind = impactKind = 0;
+        skillT = skillMax = impactT = impactMax = 0;
+        nextSkillSc = 0;
+        lastSkillPick = -1;
+    }
+
+    private LavaShot freeLavaShot() {
+        for (LavaShot s : lavaShots) {
+            if (!s.on) {
+                s.on = true;
+                s.boom = false;
+                s.ticks = 0;
+                s.vx = s.vy = s.sx = s.sy = s.rot = s.w = s.life = s.max = s.delay = s.seed = 0;
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static final int[] SPEAR_COLS = {0xffffff, 0xffe068, 0xff8a20, 0xff3b18};
+    private static final int[] SLASH_COLS = {0xffffff, 0x8ef8ff, 0x26d8ff, 0x183a56};
+    private static final int[] VOLLEY_COLS = {0xffffff, 0xc8ff98, 0x48e898, 0xffd850};
+    private static final int[] ULT_COLS = {0xffffff, 0xffe878, 0x52f2ff, 0xd088ff};
+
+    /** 岩浆末世专属招式发动：4 个招式（三普招 + 一奥义）直接轰击旧日支配者 */
+    void castLavaSkill(int type, double wx, double wy) {
+        Hero d = dd;
+        double hx = d.x, hy = d.y - CENTER - camY;
+        double tx = boss.active() ? boss.x : W * 0.5, ty = boss.active() ? boss.y : 134;
+        skillKind = type;
+        skillT = 0;
+        if (type == I_LAVA_SPEAR) {
+            d.inv = Math.max(d.inv, 0.9);
+            d.vy = Math.min(d.vy, -210);
+            skillMax = 0.72;
+            sfx(Snd.LAVA_SPEAR);
+            shockwave(wx, wy, 360, 4, 0xff9828, 0.55, 0.36, 0);
+            popText(wx, wy - 22, "炽焰破魔枪!", 26, 0xff9a28, 0, 0.9);
+            double[] angs = {-0.62, 0.62, 0.0};
+            for (int i = 0; i < 3; i++) {
+                LavaShot s = freeLavaShot();
+                if (s == null) break;
+                double a = -PI * 0.5 + angs[i];
+                s.kind = LavaShot.SPEAR;
+                s.sx = angs[i] * 14;
+                s.sy = -10;
+                s.x = s.px = hx + s.sx;
+                s.y = s.py = hy + s.sy;
+                s.vx = Math.cos(a) * 540;
+                s.vy = Math.sin(a) * 540;
+                s.rot = a;
+                s.w = 14;
+                s.dmg = C.LAVA_SPEAR_DMG;
+                s.delay = i * 0.11;
+                s.life = s.max = 1.4;
+                s.seed = rnd() * 6.283;
+            }
+        } else if (type == I_LAVA_SLASH) {
+            d.inv = Math.max(d.inv, 0.9);
+            d.vy = Math.min(d.vy, -220);
+            skillMax = 0.68;
+            sfx(Snd.LAVA_SLASH);
+            inkSlash(wx, wy, -PI * 0.5, 2.2, 54, 11, 0x0e2036, 0x52f2ff, 0.3, 0);
+            popText(wx, wy - 22, "断界月轮斩!", 26, 0x52f2ff, 0, 0.9);
+            for (int i = 0; i < 2; i++) {
+                LavaShot s = freeLavaShot();
+                if (s == null) break;
+                double side = i == 0 ? 1 : -1;
+                double a = Math.atan2(ty - hy, tx - hx) + side * 0.38;
+                s.kind = LavaShot.SLASH;
+                s.seed = side;
+                s.sx = side * 12;
+                s.sy = -12;
+                s.x = s.px = hx + s.sx;
+                s.y = s.py = hy + s.sy;
+                s.vx = Math.cos(a) * 650;
+                s.vy = Math.sin(a) * 650;
+                s.rot = a;
+                s.w = 58;
+                s.dmg = C.LAVA_SLASH_DMG;
+                s.delay = i * 0.16;
+                s.life = s.max = 1.2;
+            }
+        } else if (type == I_LAVA_VOLLEY) {
+            d.inv = Math.max(d.inv, 1.0);
+            d.vy = Math.min(d.vy, -195);
+            skillMax = 0.88;
+            sfx(Snd.LAVA_VOLLEY);
+            eldritchSealFx(wx, wy, 48, 38, 2.6, 0x4effa0, 0xffe468, 0.72, 0);
+            popText(wx, wy - 22, "苍星万剑阵!", 26, 0x7eff9a, 0, 0.9);
+            for (int i = 0; i < 7; i++) {
+                LavaShot s = freeLavaShot();
+                if (s == null) break;
+                double u = (i - 3) / 3.0;
+                s.kind = LavaShot.STAR;
+                s.sx = u * 40;
+                s.sy = -18 + Math.abs(u) * 14;
+                s.x = s.px = hx + s.sx;
+                s.y = s.py = hy + s.sy;
+                s.vx = u * 210;
+                s.vy = -640;
+                s.rot = Math.atan2(s.vy, s.vx);
+                s.w = 10;
+                s.dmg = C.LAVA_VOLLEY_DMG;
+                s.delay = 0.04 + i * 0.055;
+                s.life = s.max = 1.25;
+                s.seed = i;
+            }
+        } else {
+            d.inv = Math.max(d.inv, 2.1);
+            d.vy = Math.min(d.vy, -320);
+            boss.clearHostiles(this);
+            skillMax = 1.45;
+            sfx(Snd.LAVA_ULT);
+            shake = Math.max(shake, 8);
+            eldritchSealFx(wx, wy, 28, 120, 3.8, 0xffd860, 0x4ceeff, 0.78, 0);
+            eldritchSealFx(wx, wy, 68, -28, -2.6, 0xc878ff, 0xffe888, 0.78, 0.04);
+            popText(W / 2, camY + H * 0.42, "奥义·星海湮灭!!", 34, 0xffe478, 0.04, 1.35);
+            LavaShot s = freeLavaShot();
+            if (s != null) {
+                s.kind = LavaShot.ULT;
+                s.delay = 0.34;
+                s.life = s.max = 0.66;
+                s.ticks = 5;
+                s.w = 66;
+                s.dmg = C.LAVA_ULT_FIN_DMG;
+                s.sx = hx;
+                s.sy = hy;
+                s.x = s.px = tx;
+                s.y = s.py = ty;
+            }
+        }
+    }
+
+    private void stepLavaSkills(double dt) {
+        if (skillMax > 0) {
+            skillT += dt;
+            if (skillKind == I_LAVA_ULT && skillT < 0.36 && dd.vy > 40) dd.vy = 40; // 奥义蓄力悬停
+            if (skillT >= skillMax) {
+                skillKind = 0;
+                skillT = skillMax = 0;
+            }
+        }
+        Hero d = dd;
+        double hx = d.x, hy = d.y - CENTER - camY;
+        double tx = boss.active() ? boss.x : W * 0.5, ty = boss.active() ? boss.y : 134;
+        for (int i = 0; i < lavaShots.length; i++) {
+            LavaShot s = lavaShots[i];
+            if (!s.on) continue;
+            if (s.delay > 0) {
+                s.delay -= dt;
+                if (s.kind == LavaShot.ULT) {
+                    s.sx = hx;
+                    s.sy = hy;
+                    s.x = s.px = tx;
+                    s.y = s.py = ty;
+                } else {
+                    s.x = s.px = hx + s.sx;
+                    s.y = s.py = hy + s.sy;
+                }
+                if (s.delay <= 0) {
+                    int n0 = fx.size();
+                    if (s.kind == LavaShot.SPEAR) {
+                        glow(hx + s.sx, camY + hy + s.sy, 32, 0xffa030, 0.22, 0);
+                        pinFrom(n0);
+                    } else if (s.kind == LavaShot.STAR) {
+                        glow(hx + s.sx, camY + hy + s.sy, 22, 0x7eff9a, 0.16, 0);
+                        pinFrom(n0);
+                    }
+                }
+                continue;
+            }
+            s.life -= dt;
+            if (s.kind == LavaShot.ULT) {
+                boss.clearHostiles(this);
+                s.sx = hx;
+                s.sy = hy;
+                s.x = s.px = tx;
+                s.y = s.py = ty;
+                shake = Math.max(shake, 10);
+                double p = 1 - Math.max(0, s.life) / s.max;
+                while (s.ticks > 0 && p >= (6 - s.ticks) * 0.14) {
+                    s.ticks--;
+                    if (boss.phase == Boss.FIGHT) boss.damage(this, C.LAVA_ULT_TICK_DMG, tx, ty);
+                    int n0 = fx.size();
+                    inkSlash(tx + (rnd() - 0.5) * 40, camY + ty + (rnd() - 0.5) * 28, rnd() * TAU, 2.0,
+                            72 + rnd() * 26, 12, 0x161028, 0x52f2ff, 0.24, 0);
+                    burst(tx, camY + ty, 8, 0, 0, TAU, 160, 420, 120, 2, 2.5, 5, 0.25, 0.5, 16, SH_SSD, ULT_COLS);
+                    pinFrom(n0);
+                }
+                if (fx.size() < 280) {
+                    int n0 = fx.size();
+                    burst(tx + (rnd() - 0.5) * 34, camY + ty + (rnd() - 0.5) * 24, 2, 0, 0, TAU, 140, 380, 0, 2, 2, 4, 0.2, 0.38, 12, SH_DOTS, ULT_COLS);
+                    pinFrom(n0);
+                }
+                if (s.life <= 0.06 && !s.boom) {
+                    s.boom = true;
+                    s.on = false;
+                    if (boss.phase == Boss.FIGHT) boss.damage(this, C.LAVA_ULT_FIN_DMG, tx, ty);
+                    int n0 = fx.size();
+                    sfx(Snd.ULT_BOOM);
+                    hitStop = Math.max(hitStop, 0.085);
+                    impactKind = 3;
+                    impactT = impactMax = 0.14;
+                    shake = 15;
+                    flash = Math.max(flash, 0.72);
+                    flashCol = 0xffe898;
+                    inkSlash(tx, camY + ty, -0.65, 2.7, 138, 22, 0x140d24, 0xffe468, 0.42, 0);
+                    inkSlash(tx, camY + ty, 2.45, 2.7, 138, 22, 0x140d24, 0x52f2ff, 0.42, 0.03);
+                    inkSplat(tx, camY + ty, 120, 12, 0x161028, 0.48, 0);
+                    shockwave(tx, camY + ty, 980, 10, 0xffffff, 1, 0.65, 0);
+                    shockwave(tx, camY + ty, 740, 6, 0xffe468, 1, 0.65, 0.06);
+                    rays(tx, camY + ty, 28, 0, TAU * 0.96, 300, 4, 0x52f2ff, 0.65, 0);
+                    burst(tx, camY + ty, 42, 0, 0, TAU, 180, 620, 260, 1.5, 2.5, 6, 0.45, 1.0, 22, SH_SSD, ULT_COLS);
+                    pinFrom(n0);
+                }
+                continue;
+            }
+            // 追踪导弹 / 剑气 / 月轮
+            double steer = s.kind == LavaShot.SPEAR ? 8.2 : s.kind == LavaShot.SLASH ? 4.4 : 11.5;
+            double want = Math.atan2(ty - s.y, tx - s.x), now = Math.atan2(s.vy, s.vx);
+            double diff = Math.atan2(Math.sin(want - now), Math.cos(want - now));
+            double sp = Math.hypot(s.vx, s.vy);
+            if (s.kind == LavaShot.SPEAR) sp = Math.min(940, sp + 620 * dt);
+            else if (s.kind == LavaShot.SLASH) {
+                sp = Math.min(820, sp + 260 * dt);
+                s.w = Math.min(134, 58 + 130 * (1 - Math.max(0, s.life) / s.max));
+            } else sp = Math.min(960, sp + 680 * dt);
+            // 星剑发出去头 0.06 秒先顺着扇形冲出，再锁头
+            if (s.kind != LavaShot.STAR || s.max - s.life > 0.06) now += clamp(diff, -steer * dt, steer * dt);
+            s.vx = Math.cos(now) * sp;
+            s.vy = Math.sin(now) * sp;
+            s.x += s.vx * dt;
+            s.y += s.vy * dt;
+            s.rot = now;
+            if (fx.size() < 270) {
+                int n0 = fx.size();
+                if (s.kind == LavaShot.SPEAR)
+                    part(Fx.S_FIRE, s.x - Math.cos(now) * 10, camY + s.y - Math.sin(now) * 10, (rnd() - 0.5) * 40, 40, 0, 3, 4.2, 4, SPEAR_COLS[(int) (rnd() * SPEAR_COLS.length)], 0.22);
+                else if (s.kind == LavaShot.STAR && rnd() < 0.65)
+                    part(Fx.S_STAR, s.x, camY + s.y, (rnd() - 0.5) * 35, 35, 0, 3, 2.8, 6, VOLLEY_COLS[(int) (rnd() * VOLLEY_COLS.length)], 0.2);
+                pinFrom(n0);
+            }
+            double orbPad = s.kind == LavaShot.SLASH ? s.w * 0.52 : s.kind == LavaShot.SPEAR ? 24 : 18;
+            boss.clearOrbsNear(this, s.x, s.y, orbPad);
+            double hitPad = s.kind == LavaShot.SLASH ? 24 : s.kind == LavaShot.SPEAR ? 16 : 14;
+            boolean hit = boss.active() ? boss.hitBody(this, s.x, s.y, hitPad, s.dmg) : s.y <= 134;
+            if (hit) {
+                s.on = false;
+                int n0 = fx.size();
+                if (s.kind == LavaShot.SPEAR) {
+                    inkSlash(s.x, camY + s.y, now + (rnd() - 0.5) * 0.7, 1.9, 64, 11, 0x3a0e06, 0xffb830, 0.26, 0);
+                    shockwave(s.x, camY + s.y, 320, 4, 0xff9a28, 1, 0.3, 0);
+                    glow(s.x, camY + s.y, 58, 0xff9828, 0.28, 0);
+                    burst(s.x, camY + s.y, 16, 0, 0, TAU, 120, 380, 220, 2, 2.5, 5.5, 0.3, 0.58, 12, SH_FD, SPEAR_COLS);
+                    shake = Math.max(shake, 6);
+                } else if (s.kind == LavaShot.SLASH) {
+                    inkSlash(s.x, camY + s.y, s.seed > 0 ? -0.58 : 0.58, 2.4, 124, 18, 0x0d1828, 0x52f2ff, 0.36, 0);
+                    inkSplat(s.x, camY + s.y, 88, 9, 0x102236, 0.36, 0);
+                    shockwave(s.x, camY + s.y, 460, 5, 0x52f2ff, 0.65, 0.32, 0);
+                    burst(s.x, camY + s.y, 18, 0, 0, TAU, 140, 440, 200, 1.8, 2.5, 5.5, 0.3, 0.6, 14, SH_SSD, SLASH_COLS);
+                    hitStop = Math.max(hitStop, 0.042);
+                    shake = Math.max(shake, 9);
+                    if (s.seed < 0) {
+                        impactKind = 4;
+                        impactT = impactMax = 0.055;
+                    }
+                } else {
+                    inkSlash(s.x, camY + s.y, now + (rnd() - 0.5) * 1.1, 1.5, 52, 9, 0x143222, 0x8effb0, 0.2, 0);
+                    glow(s.x, camY + s.y, 34, 0x7eff9a, 0.18, 0);
+                    burst(s.x, camY + s.y, 9, 0, 0, TAU, 100, 320, 180, 2, 2, 4.5, 0.22, 0.45, 10, SH_SSD, VOLLEY_COLS);
+                    shake = Math.max(shake, 4);
+                }
+                pinFrom(n0);
+            } else if (s.life <= 0 || s.y < -60 || s.y > H + 60) s.on = false;
         }
     }
 
@@ -3813,7 +4200,7 @@ public final class Game {
             if (f.k == Fx.INKBOLT) f.g = 1;
             else f.pin = true;
             f.y -= camD;
-            f.a1 -= camD;
+            if (f.k == Fx.BOLT || f.k == Fx.LANE || f.k == Fx.INKBOLT) f.a1 -= camD;
         }
     }
 
@@ -3893,17 +4280,25 @@ public final class Game {
         score = (int) Math.floor(maxH / 2) + bonus;
         double x = boss.x, y = camY + boss.y;
         boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
-        int main = bl ? 0xff2a3a : dr ? 0xff8a1a : 0xffe27a;
-        hitStop = 0.14;
-        shake = 14;
-        flash = 0.8;
-        flashCol = bl ? 0xff2030 : dr ? 0xffa040 : 0xffffff;
+        int main = bl ? 0xff2a3a : dr ? 0xff9a24 : 0xffe27a;
+        hitStop = (dr || bl) ? 0.12 : 0.14;
+        shake = (dr || bl) ? 15 : 14;
+        flash = (dr || bl) ? 0.62 : 0.8;
+        flashCol = bl ? 0xff182a : dr ? 0xffb838 : 0xffffff;
         sfx(Snd.BOSS_DIE);
+        if (dr || bl) {
+            impactKind = bl ? 2 : 1;
+            impactT = impactMax = 0.14;
+            sfx(Snd.INK_CLEAVE);
+            inkSlash(x, y, bl ? -0.52 : -2.35, 2.8, 146, 26, 0x0b080e, main, 0.58, 0);
+            inkSplat(x, y, 132, 14, bl ? 0x18080e : 0x1a1008, 0.72, 0);
+            inkRing(x, y, 760, 11, 0x0f0b10, 1, 0.78, 0);
+        }
         shockwave(x, y, 900, 10, main, 1, 0.7, 0);
         shockwave(x, y, 650, 4, 0xffffff, 1, 0.6, 0.05);
         rays(x, y, 24, 0, (TAU * 23) / 24, 260, 5, main, 0.6, 0);
         glow(x, y, 220, main, 0.7, 0);
-        popText(W / 2, y + 96, dr ? "龙炎焚天!!" : bl ? "血雷天诛!!" : "弑神!!", 42, main, 0.12, 2.0);
+        popText(W / 2, y + 96, dr ? "苍龙·墨焚天!!" : bl ? "血斩·神灭!!" : "弑神!!", 42, main, 0.1, 2.1);
         pinFrom(n0);
     }
 
@@ -3913,39 +4308,74 @@ public final class Game {
         double x = boss.x, y = camY + boss.y;
         int kind = boss.killKind;
         if (kind == Boss.KILL_BLOOD) {
-            // 三记血雷 -> 两道墨刃交叉斩过 -> 碎成血色粉末
+            // 慢动作修罗水墨斩：血雷连劈 + 墨刃居合 -> 黑白红一闪十字大斩 -> 裂解化墨
             for (int i = 0; i < 3; i++) {
-                if (crossed(prev, now, 0.08 + i * 0.16)) {
-                    double tx = x + (i - 1) * 38, ty = y + (i == 1 ? -10 : 14);
-                    strikeBolt(tx + (rnd() - 0.5) * 120, camY - 20, tx, ty, 11);
-                    glow(tx, ty, 90, 0xff2a3a, 0.3, 0);
-                    shake = Math.max(shake, 10);
+                if (crossed(prev, now, 0.07 + i * 0.09)) {
+                    double tx = x + (i - 1) * 42, ty = y + (i == 1 ? -8 : 16);
+                    double ang = i == 0 ? -0.7 : i == 1 ? 2.4 : 0.15;
+                    strikeBolt(tx + (rnd() - 0.5) * 110, camY - 20, tx, ty, 12);
+                    inkSlash(tx, ty, ang, 2.3, 98, 16, 0x0d080d, 0xff2838, 0.42, 0);
+                    inkSplat(tx, ty, 92, 9, 0x18080e, 0.48, 0);
+                    glow(tx, ty, 84, 0xff2a3a, 0.28, 0);
+                    shake = Math.max(shake, 11);
                     sfx(Snd.ZAP);
                 }
             }
-            if (crossed(prev, now, 0.62)) {
-                strikeBolt(x - 175, y - 110, x + 175, y + 105, 20);
-                strikeBolt(x + 175, y - 110, x - 175, y + 105, 20);
-                flash = Math.max(flash, 0.7);
-                flashCol = 0xff1020;
-                shake = 16;
+            if (crossed(prev, now, 0.42)) {
+                impactKind = 2;
+                impactT = impactMax = 0.20;
+                hitStop = Math.max(hitStop, 0.095);
+                inkSlash(x, y, -0.62, 2.9, 176, 28, 0x0a070c, 0xff2838, 0.75, 0);
+                inkSlash(x, y, 2.52, 2.9, 176, 28, 0x0a070c, 0xffffff, 0.75, 0.02);
+                inkSplat(x, y, 155, 16, 0x0c080e, 0.88, 0);
+                inkSplat(x, y, 115, 10, 0x8c0c1c, 0.85, 0.02);
+                inkRing(x, y, 960, 12, 0x0b080e, 1, 0.92, 0);
+                inkRing(x, y, 680, 6, 0x9c0e22, 1, 0.85, 0.04);
+                strikeBolt(x - 185, y - 115, x + 185, y + 110, 22);
+                strikeBolt(x + 185, y - 115, x - 185, y + 110, 22);
+                flash = Math.max(flash, 0.72);
+                flashCol = 0xfff0f2;
+                shake = 17;
+                sfx(Snd.INK_CLEAVE);
                 sfx(Snd.BLOOD_END);
             }
-            if (crossed(prev, now, 1.45)) {
-                for (int i = -1; i <= 1; i += 2) dust(x + i * 40, y, 86, 100, 230, true, 1.6, -40, 0);
-                inkRing(x, y, 900, 9, 0x7a0c18, 1, 0.8, 0);
-                inkRing(x, y, 600, 5, 0x2a0408, 1, 0.8, 0.06);
+            if (crossed(prev, now, 0.65) || crossed(prev, now, 1.05)) {
+                for (int i = -1; i <= 1; i += 2) dust(x + i * 44, y, 86, 100, 190, true, 1.5, -38, 0);
+                inkSplat(x, y, 110, 8, 0x16080d, 0.55, 0);
             }
         } else if (kind == Boss.KILL_DRAGON) {
-            // 龙炎贯穿：火柱里连环爆开
-            for (int i = 0; i < 7; i++) {
-                if (crossed(prev, now, 0.12 + i * 0.17)) {
-                    dragonBlastFx(x + (rnd() - 0.5) * 120, y + (rnd() - 0.5) * 80, 0);
-                    shake = Math.max(shake, 9);
+            // 慢动作苍龙水墨破神：龙爪墨痕撕裂 -> 黑白金焰破灭一闪 -> 灼焰墨尘
+            for (int i = 0; i < 4; i++) {
+                if (crossed(prev, now, 0.08 + i * 0.09)) {
+                    double bx = x + (i - 1.5) * 34, by = y + (rnd() - 0.5) * 44;
+                    double ang = (i % 2 == 0 ? -0.8 : 2.3) + (rnd() - 0.5) * 0.3;
+                    dragonBlastFx(bx, by, 0);
+                    inkSlash(bx, by, ang, 2.35, 104, 17, 0x120d08, 0xffaa28, 0.44, 0);
+                    inkSplat(bx, by, 96, 9, 0x18100a, 0.48, 0);
+                    shake = Math.max(shake, 11);
                     if (i % 2 == 0) sfx(Snd.BOOM);
                 }
             }
-            if (now < 1.4 && fx.size() < 300)
+            if (crossed(prev, now, 0.45)) {
+                impactKind = 1;
+                impactT = impactMax = 0.20;
+                hitStop = Math.max(hitStop, 0.095);
+                inkSlash(x, y, -1.57, 3.0, 180, 30, 0x0e0a06, 0xffb830, 0.78, 0);
+                inkSlash(x, y, -0.35, 2.7, 160, 22, 0x0e0a06, 0xffffff, 0.72, 0.02);
+                inkSplat(x, y, 158, 16, 0x0e0a08, 0.88, 0);
+                inkRing(x, y, 960, 12, 0x140d08, 1, 0.92, 0);
+                inkRing(x, y, 720, 7, 0xff9820, 1, 0.85, 0.04);
+                flash = Math.max(flash, 0.72);
+                flashCol = 0xfff6dc;
+                shake = 17;
+                sfx(Snd.INK_CLEAVE);
+                sfx(Snd.BOOM);
+            }
+            if (crossed(prev, now, 0.72) || crossed(prev, now, 1.15)) {
+                for (int i = -1; i <= 1; i += 2) dust(x + i * 38, y, 80, 96, 170, true, 1.4, -46, 0);
+                inkSplat(x, y, 105, 8, 0x160e08, 0.55, 0);
+            }
+            if (now < 1.45 && fx.size() < 300)
                 burst(x + (rnd() - 0.5) * 100, y + 30, 2, 0, -PI * 0.75, -PI * 0.25, 120, 420, -180, 1.4, 3, 6, 0.4, 0.8, 10, SH_FD, EMBER);
         } else {
             for (int i = 0; i < 12; i++) {
@@ -4457,7 +4887,7 @@ public final class Game {
             boolean alive = true;
             if (f.pin) {
                 f.y += camD;
-                f.a1 += camD;
+                if (f.k == Fx.BOLT || f.k == Fx.LANE || f.k == Fx.INKBOLT) f.a1 += camD;
             }
             if (f.delay > 0) {
                 f.delay -= dt;
@@ -4472,6 +4902,10 @@ public final class Game {
                         break;
                     case Fx.RING:
                         f.r += 150 * dt * Math.max(0.15, f.life / f.max);
+                        break;
+                    case Fx.SEAL:
+                        f.r += f.vr * dt;
+                        f.rot += f.spin * dt;
                         break;
                     case Fx.SHOCK:
                     case Fx.INKRING:

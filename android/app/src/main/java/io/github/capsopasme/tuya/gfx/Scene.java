@@ -32,10 +32,15 @@ public final class Scene {
     public final Pen pen = new Pen();
     public final View2 v = new View2();
     final Sprites sprites = new Sprites();
+    final EldritchArt eldritch = new EldritchArt();
     public final HeroArt hero = new HeroArt(pen, sprites);
     final CometArt comet = new CometArt(pen);
-    final ThemeArt themes = new ThemeArt(pen);
-    private final BossArt bossArt = new BossArt(pen);
+    final ThemeArt themes = new ThemeArt(pen, eldritch);
+    private final BossArt bossArt = new BossArt(pen, eldritch);
+
+    public void initResources(android.content.res.Resources res) {
+        eldritch.initResources(res);
+    }
     /** 生命 / 幸运果实这帧有没有挤到第二行（Boss 血条要往下让） */
     private boolean hudRow2;
     private final Path ripple = new Path();
@@ -292,6 +297,10 @@ public final class Scene {
         }
         if (it.type == Entities.I_DINO) {
             bossArt.dinoItem(x, y, t);
+            return;
+        }
+        if (Entities.lavaSkill(it.type)) {
+            bossArt.lavaItem(it.type, x, y, t);
             return;
         }
         if (it.type == Entities.I_METEOR) {
@@ -587,6 +596,15 @@ public final class Scene {
                     Bolt.ink(p, fx, fy, (float) f.a0, (float) f.a1 + off, (float) f.w, age, (float) f.ph);
                     break;
                 }
+                case Fx.SLASH:
+                    EldritchArt.drawSlash(p, f);
+                    break;
+                case Fx.SPLAT:
+                    EldritchArt.drawSplat(p, f);
+                    break;
+                case Fx.SEAL:
+                    eldritch.drawSealFx(p, f);
+                    break;
                 case Fx.STREAK:
                     p.ga = 1;
                     p.line(fx, fy, fx - (float) f.vx * 0.06f, fy - (float) f.vy * 0.06f, Pen.rgba(0xffffff, al * 0.85f), 2);
@@ -1369,6 +1387,7 @@ public final class Scene {
         c.save();
         c.translate(0, cam);
         bossArt.runaway(g);
+        bossArt.lavaSkills(g, v.H, a, (float) clock);
         bossArt.attacks(g, v.H, (float) clock);
         c.restore();
         c.restore();
@@ -1384,6 +1403,7 @@ public final class Scene {
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);
         dragonCine = d.state == Hero.DRAGON || (g.slowAfter > 0 && g.slowAfterT == C.DRAGON_OUT_AFTER && d.state != Hero.BLOOD);
         vignette(c, cineK(g, d));
+        eldritch.drawImpactFrame(pen, g, v, (float) clock);
         if (!frozen && g.flash > 0.004) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashCol, clamp((float) g.flash, 0, 1)));
         letterbox(c);
         hud(c, shownScore, g);
