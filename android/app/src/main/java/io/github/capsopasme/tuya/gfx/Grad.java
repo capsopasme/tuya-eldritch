@@ -37,33 +37,47 @@ public final class Grad {
         }
     }
 
-    /** 按颜色缓存的单位径向光晕：中心不透明，边缘透明（透明度由画笔控制） */
-    private static final int[] glowKeys = new int[96];
-    private static final RadialGradient[] glowVals = new RadialGradient[96];
-    private static int glowN;
+    /** O(1) 开放寻址哈希缓存的单位径向光晕：key 高位非 0 标识已占用，零分配零线性扫描 */
+    private static final int GLOW_CAP = 256, GLOW_MASK = GLOW_CAP - 1;
+    private static final int[] glowKeys = new int[GLOW_CAP];
+    private static final RadialGradient[] glowVals = new RadialGradient[GLOW_CAP];
 
     public static RadialGradient glow(int rgb) {
-        for (int i = 0; i < glowN; i++) if (glowKeys[i] == rgb) return glowVals[i];
-        RadialGradient g = radial(0, 0, 1, new int[]{0xff000000 | rgb, rgb & 0xffffff}, null);
-        if (glowN < glowKeys.length) {
-            glowKeys[glowN] = rgb;
-            glowVals[glowN++] = g;
+        int key = 0xff000000 | (rgb & 0xffffff);
+        int slot = ((rgb * 0x9E3779B9) >>> 24) & GLOW_MASK;
+        for (int i = 0; i < GLOW_CAP; i++) {
+            int k = glowKeys[slot];
+            if (k == key) return glowVals[slot];
+            if (k == 0) {
+                RadialGradient g = radial(0, 0, 1, new int[]{key, key & 0xffffff}, null);
+                glowKeys[slot] = key;
+                glowVals[slot] = g;
+                return g;
+            }
+            slot = (slot + 1) & GLOW_MASK;
         }
-        return g;
+        return radial(0, 0, 1, new int[]{key, key & 0xffffff}, null);
     }
 
-    /** 按颜色缓存的单位竖直渐变：y=0 不透明，y=-1 透明（光柱用） */
-    private static final int[] beamKeys = new int[32];
-    private static final LinearGradient[] beamVals = new LinearGradient[32];
-    private static int beamN;
+    /** O(1) 开放寻址哈希缓存的单位竖直渐变：y=0 不透明，y=-1 透明（光柱用） */
+    private static final int BEAM_CAP = 64, BEAM_MASK = BEAM_CAP - 1;
+    private static final int[] beamKeys = new int[BEAM_CAP];
+    private static final LinearGradient[] beamVals = new LinearGradient[BEAM_CAP];
 
     public static LinearGradient beam(int rgb) {
-        for (int i = 0; i < beamN; i++) if (beamKeys[i] == rgb) return beamVals[i];
-        LinearGradient g = linear(0, 0, 0, -1, 0xff000000 | rgb, rgb & 0xffffff);
-        if (beamN < beamKeys.length) {
-            beamKeys[beamN] = rgb;
-            beamVals[beamN++] = g;
+        int key = 0xff000000 | (rgb & 0xffffff);
+        int slot = ((rgb * 0x9E3779B9) >>> 26) & BEAM_MASK;
+        for (int i = 0; i < BEAM_CAP; i++) {
+            int k = beamKeys[slot];
+            if (k == key) return beamVals[slot];
+            if (k == 0) {
+                LinearGradient g = linear(0, 0, 0, -1, key, key & 0xffffff);
+                beamKeys[slot] = key;
+                beamVals[slot] = g;
+                return g;
+            }
+            slot = (slot + 1) & BEAM_MASK;
         }
-        return g;
+        return linear(0, 0, 0, -1, key, key & 0xffffff);
     }
 }

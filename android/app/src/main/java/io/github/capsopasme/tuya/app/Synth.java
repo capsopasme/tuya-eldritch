@@ -949,6 +949,24 @@ final class Synth {
                 reverb(0.32, 1.5);
                 edges(0.002, 0.12);
                 break;
+            case Snd.ZA_WARUDO: {
+                // JOJO 时停骤降：超低潜音爆坠落 + 减速机械钟表擒纵滴答 + 虚空低鸣 + 时间恢复清响
+                tone(SINE, 140, 32, 0.56, 0.48, 0);
+                tone(SAW, 360, 56, 0.36, 0.22, 0);
+                noise(0.22, 0.24, 3400, 0);
+                double[] tickAt = {0.04, 0.13, 0.25, 0.40};
+                for (int i = 0; i < tickAt.length; i++) {
+                    double t0 = tickAt[i];
+                    bell(BELL_GLOCK, 2240 - i * 280, 0.13, 0.09, t0);
+                    noise(0.03, 0.14, 4800, t0);
+                }
+                growl(54, 42, 0.55, 0.18, 0.12, 32, 3.0);
+                tone(SINE, 68, 165, 0.22, 0.24, 0.68);
+                bell(BELL_CELESTA, 1174.66, 0.55, 0.07, 0.68);
+                reverb(0.34, 1.4);
+                edges(0.003, 0.14);
+                break;
+            }
             default:
                 break;
         }
@@ -1035,6 +1053,7 @@ final class Synth {
             case Snd.LAVA_ULT:
             case Snd.ULT_BOOM:
             case Snd.INK_CLEAVE: return 7000;
+            case Snd.ZA_WARUDO: return 6500;
             case Snd.LAVA_SPEAR:
             case Snd.LAVA_SLASH:
             case Snd.LAVA_VOLLEY: return 8200;
@@ -1087,6 +1106,7 @@ final class Synth {
             case Snd.LAVA_ULT: return 0.82;
             case Snd.ULT_BOOM: return 0.84;
             case Snd.INK_CLEAVE: return 0.82;
+            case Snd.ZA_WARUDO: return 0.84;
             default: return 0;
         }
     }

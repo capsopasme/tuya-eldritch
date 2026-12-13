@@ -70,6 +70,8 @@ public final class C {
     public static final double THEME_TITLE_T = 2.3; // 场景名停留到什么时候
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
+    public static final double LAVA_ENTER_T = 1.75; // 进入岩浆末世：JOJO 时停慢动作窗口（真实秒）
+    public static final double LAVA_PEEK_T = 2.6; // 进入岩浆末世时旧日支配者短暂窥探叠层时长
     // 水晶球按分数间隔出现（不靠概率，保证经常见得到）
     public static final double ORB_FIRST_MIN = 200, ORB_FIRST_MAX = 450;
     public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;

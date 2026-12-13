@@ -24,7 +24,7 @@ public final class Sim {
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
-            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave"};
+            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -646,6 +646,17 @@ public final class Sim {
         for (Monster m : g.monsters) if (!m.dead) fails.add("进末世应清掉怪物");
         if (!g.hasItem(I_DINO)) fails.add("进末世应该马上能看到一只小恐龙");
         if (g.boss.phase != Boss.WAIT) fails.add("进末世后 Boss 应处于等待降临");
+        Game gz = bare(59);
+        gz.debugLava();
+        if (gz.lavaEnterT != 0) fails.add("进岩浆末世时 lavaEnterT 应重置为 0");
+        double minZa = 1;
+        for (int i = 0; i < (int) ((C.LAVA_ENTER_T + 0.15) / DT); i++) {
+            hover(gz);
+            gz.nEvents = 0;
+            if (i > 20 && i < 80) minZa = Math.min(minZa, gz.timeScale);
+        }
+        if (!(minZa <= 0.08)) fails.add("进岩浆末世应触发 JOJO 时停极慢速（<=0.08），实际 " + minZa);
+        if (!(gz.timeScale > 0.99)) fails.add("进岩浆末世时停结束后时间应恢复 1.0，实际 " + gz.timeScale);
         int before = g.platforms.size();
         int[] cnt = new int[ITEM_COUNT];
         for (Platform p : g.platforms) if (p.item != null) p.item.used = true;

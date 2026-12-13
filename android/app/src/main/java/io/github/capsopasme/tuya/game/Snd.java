@@ -35,6 +35,7 @@ public final class Snd {
             LAVA_VOLLEY = 61, // 苍星万剑阵
             LAVA_ULT = 62, // 奥义·星海湮灭启动
             ULT_BOOM = 63, // 奥义终结爆震
-            INK_CLEAVE = 64; // 水墨一闪处决斩
-    public static final int COUNT = 65;
+            INK_CLEAVE = 64, // 水墨一闪处决斩
+            ZA_WARUDO = 65; // 进入岩浆末世：JOJO 时停重低音 + 时钟刹停
+    public static final int COUNT = 66;
 }

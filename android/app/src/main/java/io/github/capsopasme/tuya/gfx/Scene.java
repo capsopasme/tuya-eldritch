@@ -37,6 +37,8 @@ public final class Scene {
     final CometArt comet = new CometArt(pen);
     final ThemeArt themes = new ThemeArt(pen, eldritch);
     private final BossArt bossArt = new BossArt(pen, eldritch);
+    private final Dino3D dino3d = Dino3D.create();
+    private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
 
     public void initResources(android.content.res.Resources res) {
         eldritch.initResources(res);
@@ -173,6 +175,12 @@ public final class Scene {
         h.shield = 1;
         h.shieldKind = Hero.SHIELD_BLOOD;
         heroAt(h, x, y);
+        if (dino3d != null && dino3d.ok()) {
+            h.dino = true;
+            dino3d.drawBack(c, h, x, y, v.s, p.ga);
+            dino3d.drawFront(c, h, x, y, v.s, p.ga);
+            h.dino = false;
+        }
         hero.use3d = u3;
         c.restore();
         p.ga = ga0;
@@ -338,12 +346,15 @@ public final class Scene {
             return;
         }
         // 骑着小恐龙：后半身、主角、脑袋三层叠起来；翻跟头时连人带龙一起转
+        boolean d3 = hero.use3d && dino3d != null && dino3d.ok();
         Canvas c = pen.c;
         c.save();
         if (d.dinoSpin != 0) c.rotate(deg((float) d.dinoSpin), x, y - 24);
-        bossArt.dinoBack(x, y, d);
+        if (d3) dino3d.drawBack(c, d, x, y, v.s, pen.ga);
+        else bossArt.dinoBack(x, y, d);
         hero.drawAt(d, x, y - saddle(d), v.s);
-        bossArt.dinoFront(x, y, d);
+        if (d3) dino3d.drawFront(c, d, x, y, v.s, pen.ga);
+        else bossArt.dinoFront(x, y, d);
         c.restore();
     }
 
@@ -837,12 +848,23 @@ public final class Scene {
         float span = dragon ? 15 : wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
         int col = blood ? 0x6a0c18 : dragon ? 0xff5a1e : cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : night ? 0xe8f0ff : 0x466e6e;
         if (dragon) y += 20;
+        int na = 0, nb = 0, nc = 0;
         for (int i = 0; i < n; i++) {
             float lx = x + (i - (n - 1) / 2f) * span + (float) Math.sin(i * 12.9) * 4;
             float len = (dragon ? 70 : dark ? 52 : wings ? 40 : octo ? 34 : 26) + ((i * 37) % 22);
             float off = (float) ((t + i * 53) % 70);
-            pen.line(lx, y + 4 + off, lx, y + 4 + off + len, Pen.rgba(col, 0.32f * k * (1 - off / 70)), 2);
+            float y0 = y + 4 + off, y1 = y0 + len;
+            if (off < 23f) {
+                spA[na++] = lx; spA[na++] = y0; spA[na++] = lx; spA[na++] = y1;
+            } else if (off < 47f) {
+                spB[nb++] = lx; spB[nb++] = y0; spB[nb++] = lx; spB[nb++] = y1;
+            } else {
+                spC[nc++] = lx; spC[nc++] = y0; spC[nc++] = lx; spC[nc++] = y1;
+            }
         }
+        pen.lines(spA, na, Pen.rgba(col, 0.27f * k), 2);
+        pen.lines(spB, nb, Pen.rgba(col, 0.16f * k), 2);
+        pen.lines(spC, nc, Pen.rgba(col, 0.06f * k), 2);
     }
 
     // ---------- HUD ----------
@@ -1386,7 +1408,7 @@ public final class Scene {
         effects(c, g.fx, true, top, bot);
         c.save();
         c.translate(0, cam);
-        bossArt.runaway(g);
+        bossArt.runaway(g, dino3d, hero.use3d, v.s);
         bossArt.lavaSkills(g, v.H, a, (float) clock);
         bossArt.attacks(g, v.H, (float) clock);
         c.restore();
@@ -1403,6 +1425,8 @@ public final class Scene {
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);
         dragonCine = d.state == Hero.DRAGON || (g.slowAfter > 0 && g.slowAfterT == C.DRAGON_OUT_AFTER && d.state != Hero.BLOOD);
         vignette(c, cineK(g, d));
+        eldritch.drawZaWarudo(pen, g, v, (float) clock);
+        bossArt.lavaPeek(g, v.H, (float) clock);
         eldritch.drawImpactFrame(pen, g, v, (float) clock);
         if (!frozen && g.flash > 0.004) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashCol, clamp((float) g.flash, 0, 1)));
         letterbox(c);

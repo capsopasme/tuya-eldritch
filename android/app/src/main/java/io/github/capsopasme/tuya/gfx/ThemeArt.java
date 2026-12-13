@@ -619,10 +619,15 @@ final class ThemeArt {
 
     private void constellation(float[] s, int[] links, float x, float y, float a) {
         if (y < y0 - 60 || y > y1 + 20) return;
-        for (int i = 0; i < links.length; i += 2) {
+        int cnt = 0;
+        for (int i = 0; i < links.length && cnt + 4 <= pts.length; i += 2) {
             int m = links[i] * 2, n = links[i + 1] * 2;
-            p.line(x + s[m], y + s[m + 1], x + s[n], y + s[n + 1], Pen.rgba(0xa8c0ff, 0.08f + 0.3f * a), 1);
+            pts[cnt++] = x + s[m];
+            pts[cnt++] = y + s[m + 1];
+            pts[cnt++] = x + s[n];
+            pts[cnt++] = y + s[n + 1];
         }
+        p.lines(pts, cnt, Pen.rgba(0xa8c0ff, 0.08f + 0.3f * a), 1);
         for (int i = 0; i < s.length; i += 2) {
             p.circle(x + s[i], y + s[i + 1], 1.6f + 0.6f * a, Pen.rgba(0xffffff, 0.45f + 0.5f * a));
         }

@@ -629,6 +629,7 @@ public final class HeroArt {
             px = lerp(px, (float) Math.cos(aim) * 2.2f, shootK);
             py = lerp(py, (float) Math.sin(aim) * 2.2f, shootK);
         }
+        boolean happy = st == Hero.NORMAL && d.bounceT < 0.14 && d.shootT >= 0.22;
         for (int i = 0; i < 2; i++) {
             float ex = (i == 0 ? -7 + f : 7 + f) * sxB;
             float ey = by - 5 * syB;
@@ -639,14 +640,21 @@ public final class HeroArt {
                 x.moveTo(ex + 3, ey - 3);
                 x.lineTo(ex - 3, ey + 3);
                 p.stroke(x, INK, 2);
+            } else if (happy) {
+                Path arc = p.begin();
+                arc.moveTo(ex - re * 0.72f, ey + 1.4f);
+                arc.quadTo(ex, ey - re * 0.88f, ex + re * 0.72f, ey + 1.4f);
+                p.stroke(arc, INK, 2.3f);
             } else {
                 p.circleInk(ex, ey, re, 0xffffffff, 1.7f);
                 p.circle(ex + px, ey + py, 2.8f, INK);
             }
         }
+        int blushCol = happy ? 0xa8ff6e8a : 0x6bff6e82;
+        float brx = happy ? 4.0f : 3.4f, bry = happy ? 2.7f : 2.3f;
         for (int i = 0; i < 2; i++) {
             float bx = (i == 0 ? -13 + f : 13 + f) * sxB;
-            p.ovalFill(bx, by + 3.5f * syB, 3.4f, 2.3f, 0x6bff6e82);
+            p.ovalFill(bx, by + 3.5f * syB, brx, bry, blushCol);
         }
         // 嘴：平时微笑，射击时张成圆口，撞怪时歪嘴
         float mx = (f + 0.5f) * sxB, my = by + 7 * syB;

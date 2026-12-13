@@ -161,7 +161,7 @@ final class Hero3D {
             "      half belly = blob(q.xy, float2(0.0, by + 10.5 * sy + b2 * 5.0), half2(9.5 * sx * (1.0 + b2 * 0.28), max(3.0, 7.2 * sy * (1.0 - b2 * 0.2))));",
             "      alb = mix(alb, half3(0.93, 1.0, 0.78), belly * 0.85 * front);",
             "      half blush = max(blob(q.xy, float2(-13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)), blob(q.xy, float2(13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)));",
-            "      alb = mix(alb, half3(1.0, 0.45, 0.52), blush * 0.5 * front);",
+            "      alb = mix(alb, half3(1.0, 0.45, 0.56), blush * (u[73] > 1.5 ? 0.85 : 0.5) * front);",
             "      float2 m = float2(u[74], u[75]);",
             "      if (u[76] < 0.5) {",
             "        half2 d = half2(q.xy - (m - float2(0.0, 3.0)));",
@@ -193,7 +193,11 @@ final class Hero3D {
             "    half3 e = half3(q - ec);",
             "    half3 en = normalize(e);",
             "    half3 alb = half3(0.98);",
-            "    if (u[73] > 0.5) {",
+            "    if (u[73] > 1.5) {",
+            "      half curveY = (e.x * e.x) * half(0.24) - half(1.5);",
+            "      half arch = (1.0 - smoothstep(half(0.65), half(1.08), abs(e.y - curveY))) * (1.0 - smoothstep(half(3.1), half(3.7), abs(e.x)));",
+            "      alb = mix(alb, ink, arch * step(half(0.0), e.z));",
+            "    } else if (u[73] > 0.5) {",
             "      half x1 = abs(e.x - e.y); half x2 = abs(e.x + e.y);",
             "      half xm = (1.0 - smoothstep(half(0.7), half(1.1), min(x1, x2))) * (1.0 - smoothstep(half(3.2), half(3.8), max(abs(e.x), abs(e.y))));",
             "      alb = mix(alb, ink, xm * step(half(0.0), e.z));",
@@ -397,7 +401,8 @@ final class Hero3D {
             u[64] = -ex; u[65] = ey; u[66] = ezl;
             u[67] = ex; u[68] = ey; u[69] = ez;
             u[70] = re; u[71] = ppx / re; u[72] = ppy / re;
-            u[73] = dead ? 1 : 0;
+            boolean happy = !dead && d.state == Hero.NORMAL && d.bounceT < 0.14 && d.shootT >= 0.22;
+            u[73] = dead ? 1 : happy ? 2 : 0;
             u[74] = 0.5f; u[75] = g.by + 7 * sy; u[76] = mode; u[77] = g.shootK;
             u[78] = (float) Math.cos(g.aim) * 1.5f; u[79] = (float) Math.sin(g.aim) * 1.5f;
             u[80] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;

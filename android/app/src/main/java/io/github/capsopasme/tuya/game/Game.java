@@ -55,6 +55,8 @@ public final class Game {
     public double themeT = 99, themeX, themeY;
     /** 这次换场要不要放慢动作：只有正常蹦跳时吃到才慢放，飞行途中顺路收的不打断速度感 */
     private boolean themeSlow;
+    /** 进入岩浆末世后的真实秒数（控制 JOJO 时停慢动作 + 旧日支配者短暂窥探叠层） */
+    public double lavaEnterT = 99;
     double nextOrbAt, themeR;
     private final int[] themeBag = new int[C.THEMES];
     private int themeBagN;
@@ -216,6 +218,7 @@ public final class Game {
         comboT = 99;
         theme = themeFrom = C.TH_PAPER;
         themeT = 99;
+        lavaEnterT = 99;
         themeR = 0;
         themeBagN = 0;
         meteorT = 99;
@@ -693,6 +696,14 @@ public final class Game {
                 s = Math.min(s, lerp(1, C.BLOOD_OUT_SLOW, u * u));
             }
             if (themeSlow && themeT < C.THEME_SLOW_T) s = Math.min(s, lerp(C.THEME_SLOW, 1, smooth(themeT / C.THEME_SLOW_T)));
+            // 进入岩浆末世：JOJO 时停慢动作（骤刹至 0.06x -> 保持时停冻结感 -> 挣脱回常速）
+            if (theme == C.TH_LAVA && lavaEnterT < C.LAVA_ENTER_T) {
+                double lt = lavaEnterT;
+                double k = lt < 0.16 ? lerp(1, 0.06, smooth(lt / 0.16))
+                        : lt < 0.68 ? 0.06
+                        : lerp(0.06, 1, smooth((lt - 0.68) / (C.LAVA_ENTER_T - 0.68)));
+                s = Math.min(s, k);
+            }
             // 奥义起手刹那慢动作蓄力
             if (skillKind == I_LAVA_ULT && skillT < 0.36)
                 s = Math.min(s, skillT < 0.24 ? 0.3 : lerp(0.3, 1, smooth((skillT - 0.24) / 0.12)));
@@ -3005,8 +3016,13 @@ public final class Game {
         }
         d.y = bestY;
         p.dipV += 150;
-        puff(d.x, bestY, 4, 70);
+        puff(d.x, bestY, 5, 86);
         if (theme != C.TH_PAPER) landFlourish(d.x, bestY);
+        else {
+            shockwave(d.x, bestY, 175, 2.2, p.type == P_MOVING ? 0x70d4ff : p.type == P_WHITE ? 0xffe08a : 0x9ee878, 0.25, 0.26, 0);
+            if (fx.size() < 280)
+                burst(d.x, bestY - 3, 3, 0, -PI * 0.88, -PI * 0.12, 55, 145, 240, 2.2, 2.0, 3.2, 0.24, 0.44, 18, SH_STAR_DOT, CUTE_JUMP_COLS);
+        }
         d.glide = 0;
         // 蓄力：倾斜手机越狠，落地时身体压得越扁
         bounce(d.dino ? C.DINO_V : C.JUMP_V, 1 + 0.45 * Math.abs(d.axis));
@@ -3606,8 +3622,19 @@ public final class Game {
         flash = Math.max(flash, 0.22);
         flashCol = 0xffffff;
         sfx(Snd.THEME);
-        if (next == C.TH_LAVA) lavaStart();
-        else if (themeFrom == C.TH_LAVA) lavaEnd();
+        if (next == C.TH_LAVA) {
+            if (themeSlow) {
+                lavaEnterT = 0;
+                shake = Math.max(shake, 11);
+                sfx(Snd.ZA_WARUDO);
+            } else {
+                lavaEnterT = 99;
+            }
+            lavaStart();
+        } else {
+            lavaEnterT = 99;
+            if (themeFrom == C.TH_LAVA) lavaEnd();
+        }
     }
 
     /** 换了场景以后，每次落地带一小撮应景的东西（只是好看，不影响弹跳） */
@@ -3641,6 +3668,10 @@ public final class Game {
     }
 
     private static final int[] SH_DOTS = {Fx.S_DOT}, SH_STARS = {Fx.S_STAR}, SH_PETAL = {Fx.S_LEAF};
+    private static final int[] SH_STAR_DOT = {Fx.S_STAR, Fx.S_DOT};
+    private static final int[] SH_DINO_CUTE = {Fx.S_HEART, Fx.S_STAR, Fx.S_DOT};
+    private static final int[] CUTE_JUMP_COLS = {0xffb8f288, 0xffffea82, 0xffff9ec8, 0xff92ecff};
+    private static final int[] DINO_CUTE_COLS = {0xffa4f878, 0xffffea7a, 0xffff9ac6, 0xffffffff};
 
     private static final int[][] THEME_COLS = {
             {0xffe27a, 0xff9ab8, 0x8fe35a, 0x7be0ff}, // 纸页
@@ -3664,6 +3695,7 @@ public final class Game {
     /** 换场计时走真实时间；光波扫到的平台轻轻弹一下 */
     private void themeStep(double dt) {
         gazeStep(dt);
+        if (theme == C.TH_LAVA && lavaEnterT < C.LAVA_PEEK_T) lavaEnterT += dt;
         if (themeT >= C.THEME_TITLE_T) return;
         boolean sweeping = themeT < C.THEME_T;
         themeT += dt;
@@ -4145,8 +4177,8 @@ public final class Game {
         }
         if (dinoJumps % 4 == 2) popText(x, y - 74, DINO_YELL[(int) (rnd() * DINO_YELL.length)], 19, 0x9cf45e, 0, 0.7);
         puff(x, y, 8, 170);
-        shockwave(x, y, 260, 2.6, 0x8fe35a, 0.26, 0.3, 0);
-        burst(x, y - 4, 6, 0, -PI * 0.9, -PI * 0.1, 90, 260, 500, 1.6, 2.4, 4.2, 0.3, 0.6, 30, SH_STARS, DINO_COLS);
+        shockwave(x, y, 265, 2.8, 0x9ef46a, 0.25, 0.32, 0);
+        burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
         shake = Math.max(shake, 2.2 * power);
     }
 

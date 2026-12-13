@@ -337,6 +337,15 @@ public final class Pen {
         c.drawLine(x0, y0, x1, y1, stroke);
     }
 
+    /** 批量线段：单次 JNI c.drawLines 调用提交多条同色同宽线段，大幅降低速度线/星座/切屏放射线的开销 */
+    public void lines(float[] pts, int floatCount, int argb, float w) {
+        if (floatCount < 4) return;
+        int col = mul(argb, 1);
+        if ((col >>> 24) == 0) return;
+        setStroke(col, w);
+        c.drawLines(pts, 0, floatCount, stroke);
+    }
+
     public void rectFill(float x, float y, float w, float h, int argb) {
         prepFill(mul(argb, 1));
         c.drawRect(x, y, x + w, y + h, fill);
@@ -400,16 +409,23 @@ public final class Pen {
     }
 
     private final Paint.FontMetrics fm = new Paint.FontMetrics();
-    private Typeface midTf;
-    private float midSize = -1, midVal;
+    private static final int MID_CAP = 8;
+    private final Typeface[] midTfs = new Typeface[MID_CAP];
+    private final float[] midSizes = new float[]{-1, -1, -1, -1, -1, -1, -1, -1};
+    private final float[] midVals = new float[MID_CAP];
+    private int midNext;
 
-    /** 让 y 成为文字的垂直中线（Canvas2D 的 textBaseline = middle），按字体+字号缓存避免每帧跨 JNI 取 FontMetrics */
+    /** 让 y 成为文字的垂直中线（Canvas2D 的 textBaseline = middle），8 槽缓存避免 HUD/横幅/飘字跨 JNI 取 FontMetrics */
     private float middle(Typeface tf, float sz, Paint p) {
-        if (tf == midTf && sz == midSize) return midVal;
+        for (int i = 0; i < MID_CAP; i++) {
+            if (midSizes[i] == sz && midTfs[i] == tf) return midVals[i];
+        }
         p.getFontMetrics(fm);
-        midTf = tf;
-        midSize = sz;
-        return midVal = -(fm.ascent + fm.descent) / 2f;
+        int idx = midNext;
+        midNext = (midNext + 1) & (MID_CAP - 1);
+        midTfs[idx] = tf;
+        midSizes[idx] = sz;
+        return midVals[idx] = -(fm.ascent + fm.descent) / 2f;
     }
 
     public static int clamp255(float a) {

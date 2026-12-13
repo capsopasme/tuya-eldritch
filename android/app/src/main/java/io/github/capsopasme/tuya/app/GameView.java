@@ -896,6 +896,12 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 game.debugLava();
                 fastForward(3.2);
                 break;
+            case "lava-timestop":
+                // 进入岩浆末世 JOJO 时停定格 + 旧日支配者暗处窥探瞬间
+                fastForward(6);
+                game.debugLava();
+                steps(0.55);
+                break;
             case "boss-enter":
                 lavaFight(-1.3);
                 break;
