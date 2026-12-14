@@ -32,6 +32,7 @@ public final class Game {
     public double t;
     public int phase;
     public double phaseT, camY, pCam, maxH;
+    private double camFrac = C.CAM_FRAC;
     public int score;
     public final ArrayList<Platform> platforms = new ArrayList<>();
     public final ArrayList<Monster> monsters = new ArrayList<>();
@@ -87,7 +88,7 @@ public final class Game {
     public final Boss boss = new Boss();
     /** 击杀 Boss 等直接加的分（总分 = 爬升高度 / 2 + bonus） */
     public int bonus;
-    private int orbSinceLava;
+    private int orbSinceLava, orbSincePaper;
     private boolean lavaSeen;
     private double nextDinoSc;
     private int dinoJumps;
@@ -252,9 +253,10 @@ public final class Game {
         gazeT = -1;
         gazeFearT = -1;
         gazeCd = 0;
+        camFrac = C.CAM_FRAC;
         boss.reset();
         bonus = 0;
-        orbSinceLava = 0;
+        orbSinceLava = orbSincePaper = 0;
         lavaSeen = false;
         nextDinoSc = 0;
         dinoJumps = 0;
@@ -488,12 +490,22 @@ public final class Game {
         // 道具
         if (lavaRow) {
             if (type == P_NORMAL || type == P_MOVING) lavaItem(p, sc);
-        } else if ((type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
-            // 幻境水晶球：按分数间隔放在主路线上
+        } else if (gazeT < 0 && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
+            // 幻境水晶球：按分数间隔放在主路线上（凝视彩蛋演出期间不刷新；非网格图时定期穿插返回网格图的球）
             nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
             p.item = newItem(I_ORB, 0);
             orbSinceLava++;
-            p.item.arg = orbSinceLava >= (lavaSeen ? C.LAVA_EVERY : C.LAVA_FIRST) ? C.TH_LAVA : peekTheme();
+            int orbArg;
+            if (orbSinceLava >= (lavaSeen ? C.LAVA_EVERY : C.LAVA_FIRST)) {
+                orbArg = C.TH_LAVA;
+            } else if (theme != C.TH_PAPER && ++orbSincePaper >= C.PAPER_EVERY) {
+                orbArg = C.TH_PAPER;
+                orbSincePaper = 0;
+            } else {
+                orbArg = peekTheme();
+                if (orbArg == C.TH_PAPER) orbSincePaper = 0;
+            }
+            p.item.arg = orbArg;
         } else if (type == P_NORMAL || type == P_MOVING) {
             double r2 = rng.next();
             double pdr, pbl, pc, pd, pw, pch, pl, pk, pdm, pj, pp, pt, ps, pme;
@@ -618,6 +630,7 @@ public final class Game {
     private static final double EASE_30 = 1 - Math.exp(-30 * STEP);
     private static final double EASE_CAM = 1 - Math.exp(-C.CAM_K * STEP);
     private static final double EASE_DCAM = 1 - Math.exp(-C.DRAGON_CAM_K * STEP);
+    private static final double EASE_CAM_FRAC = 1 - Math.exp(-2.2 * STEP);
     private static final double EXP_6 = Math.exp(-6 * STEP);
     private static final double EXP_12 = Math.exp(-12 * STEP);
     private static final double EXP_13 = Math.exp(-13 * STEP);
@@ -1036,7 +1049,9 @@ public final class Game {
         boolean alive = d.state == NORMAL || flying(d.state) || d.state == BLINK;
         if (alive) {
             boolean dr = d.state == DRAGON || d.state == BLOOD;
-            double target = d.y - H * (boss.active() ? C.BOSS_CAM_FRAC : dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC);
+            double wantFrac = boss.active() ? C.BOSS_CAM_FRAC : dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC;
+            camFrac += (wantFrac - camFrac) * (dt == STEP ? EASE_CAM_FRAC : (1 - Math.exp(-2.2 * dt)));
+            double target = d.y - H * camFrac;
             if (target < camY) camY += (target - camY) * (dt == STEP ? (dr ? EASE_DCAM : EASE_CAM) : (1 - Math.exp(-(dr ? C.DRAGON_CAM_K : C.CAM_K) * dt)));
             double topLimit = d.y - H * C.CAM_TOP;
             if (topLimit < camY) camY = topLimit;
@@ -3673,6 +3688,7 @@ public final class Game {
         }
         themeFrom = theme;
         theme = next;
+        if (theme == C.TH_PAPER || themeFrom == C.TH_PAPER) orbSincePaper = 0;
         themeT = 0;
         themeR = 0;
         themeX = clamp(x, 0, W);
@@ -3706,6 +3722,7 @@ public final class Game {
         gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
         themeFrom = theme;
         theme = lavaBackTheme;
+        if (theme == C.TH_PAPER) orbSincePaper = 0;
         themeT = 0;
         themeR = 0;
         themeDur = C.BURN_T;

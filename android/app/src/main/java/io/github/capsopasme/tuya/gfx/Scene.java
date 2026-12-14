@@ -181,7 +181,7 @@ public final class Scene {
         BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, true);
         themes.warm(v, t);
         bossArt.warm(t);
-        burn.warm();
+        burn.warm(c, x, y);
         comet.warm(x, y, t);
         tmpMon.kind = Entities.M_OCTO;
         tmpMon.t = t;

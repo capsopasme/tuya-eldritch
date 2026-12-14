@@ -751,7 +751,7 @@ public final class Sim {
         if (g.lives != lives + 1) fails.add("击杀应奖励一条生命");
         if (g.theme != C.TH_PAPER) fails.add("伏诛后应烧回进末世之前的场景：" + g.theme);
 
-        // 飞龙 / 血遁直接处决（降临途中也算）—— 水墨慢动作 + 黑白一闪定格
+        // 飞龙 / 血遁直接处决（降临途中也算）—— 水墨慢动作 + 黑白一闪定格；退场切镜头不跳变
         for (int k = 0; k < 4; k++) {
             boolean bl = (k & 1) == 1, entering = k >= 2;
             g = arena(20 + k, false);
@@ -765,17 +765,34 @@ public final class Sim {
             }
             if (g.boss.phase != Boss.DYING || g.boss.killKind != (bl ? Boss.KILL_BLOOD : Boss.KILL_DRAGON))
                 fails.add((bl ? "血遁" : "飞龙") + (entering ? "（降临途中）" : "") + "应该直接处决 Boss：" + g.boss.phase + "," + g.boss.killKind);
-            double minScale = 1;
-            boolean sawImpact = false;
+            double minScale = 1, prevRel = g.dd.y - g.camY, maxRelJump = 0;
+            boolean sawImpact = false, sawGoneFlight = false;
             for (int i = 0; i < 12 / DT && g.theme == C.TH_LAVA && g.phase != Game.OVER; i++) {
                 g.update(DT, 0);
                 minScale = Math.min(minScale, g.timeScale);
                 if (g.impactT > 0 && g.impactKind == (bl ? 2 : 1)) sawImpact = true;
+                double rel = g.dd.y - g.camY;
+                if (g.dd.state == (bl ? Hero.BLOOD : Hero.DRAGON) && g.dd.stateT > (bl ? C.BLOOD_HOVER : C.DRAGON_HOVER) + 0.1) {
+                    maxRelJump = Math.max(maxRelJump, Math.abs(rel - prevRel));
+                    if (g.boss.phase == Boss.NONE) sawGoneFlight = true;
+                }
+                prevRel = rel;
+                g.nEvents = 0;
+            }
+            // 再多跑几步确认 bossGone 之后（烧纸初段）飞龙/血遁在屏幕上的位置也平滑
+            for (int i = 0; i < 60 && g.phase == Game.PLAY && g.dd.state == (bl ? Hero.BLOOD : Hero.DRAGON); i++) {
+                g.update(DT, 0);
+                double rel = g.dd.y - g.camY;
+                maxRelJump = Math.max(maxRelJump, Math.abs(rel - prevRel));
+                prevRel = rel;
+                sawGoneFlight = true;
                 g.nEvents = 0;
             }
             if (minScale > 0.30) fails.add((bl ? "血遁" : "飞龙") + "处决应进入慢动作：" + minScale);
             if (!sawImpact) fails.add((bl ? "血遁" : "飞龙") + "处决应触发水墨一闪定格");
             if (g.theme == C.TH_LAVA) fails.add("处决演出后应离开末世");
+            if (!sawGoneFlight || maxRelJump > 4.0)
+                fails.add((bl ? "血遁" : "飞龙") + "伏诛烧纸切镜头时屏幕位置跳变过大：" + maxRelJump);
         }
 
         // 四种招式都打得到站着不动的主角
@@ -867,6 +884,17 @@ public final class Sim {
             if ((th != C.TH_NIGHT) != saw || saw != sound) fails.add("凝视彩蛋出现得不对：场景 " + th + " " + saw);
             if (g.gazeT >= 0) fails.add("凝视应该会结束");
         }
+        // 触发凝视彩蛋期间不刷新场景切换水晶球；凝视结束后恢复
+        g = bare(441);
+        g.theme = g.themeFrom = C.TH_SPACE;
+        g.gazeT = 0.5;
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB) p.item = null;
+        double startSc = g.scoreAtY(g.topY);
+        while (g.scoreAtY(g.topY) < startSc + 5000) g.genRow();
+        if (g.hasItem(I_ORB)) fails.add("凝视彩蛋期间不应该刷新场景切换水晶球");
+        g.gazeT = -1;
+        while (g.scoreAtY(g.topY) < startSc + 8000) g.genRow();
+        if (!g.hasItem(I_ORB)) fails.add("凝视彩蛋结束后应该恢复刷新水晶球");
         // 睁开的眼睛看见飞龙 / 血遁：受惊，然后隐去
         for (int item : new int[]{I_DRAGON, I_BLOOD}) {
             g = bare(44);
@@ -1172,6 +1200,62 @@ public final class Sim {
         }
         System.out.println("幻境水晶球：20 局（0~15000 分）每局 " + mn + "~" + mx + " 个");
         if (mn < 6 || mx > 15) fails.add("水晶球出现频率不对：" + mn + "~" + mx);
+
+        // 刚开局第 C.LAVA_FIRST 个球才出末世；经历一次末世并回到非纸页场景后，每隔 C.PAPER_EVERY 个非末世球穿插返回方格纸的球，第 C.LAVA_EVERY 个球再出末世
+        Game gf = new Game(new Rng(94));
+        gf.H = 560;
+        gf.reset();
+        List<Integer> firstArgs = new ArrayList<>();
+        List<Platform> seenFirst = new ArrayList<>();
+        for (Platform p : gf.platforms) {
+            if (p.item != null && p.item.type == I_ORB) {
+                seenFirst.add(p);
+                firstArgs.add(p.item.arg);
+            }
+        }
+        while (firstArgs.size() < C.LAVA_FIRST && gf.scoreAtY(gf.topY) < 40000) {
+            gf.genRow();
+            for (int i = gf.platforms.size() - 1; i >= Math.max(0, gf.platforms.size() - 3); i--) {
+                Platform p = gf.platforms.get(i);
+                if (p.item != null && p.item.type == I_ORB && !seenFirst.contains(p)) {
+                    seenFirst.add(p);
+                    firstArgs.add(p.item.arg);
+                }
+            }
+        }
+        if (firstArgs.size() < C.LAVA_FIRST || firstArgs.get(C.LAVA_FIRST - 1) != C.TH_LAVA)
+            fails.add("开局第 LAVA_FIRST 个水晶球应为末世：" + firstArgs);
+
+        g = new Game(new Rng(94));
+        g.H = 560;
+        g.reset();
+        g.themeT = 99;
+        g.openOrb(160, 300, C.TH_NIGHT);
+        g.themeT = 99;
+        g.openOrb(160, 300, C.TH_LAVA);
+        g.burnAway(160, 300);
+        if (g.theme != C.TH_NIGHT) fails.add("末世消散应回到进入前的场景：" + g.theme);
+        List<Integer> nonPaperArgs = new ArrayList<>();
+        List<Platform> seenOrbs = new ArrayList<>();
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB) seenOrbs.add(p);
+        while (nonPaperArgs.size() < C.LAVA_EVERY && g.scoreAtY(g.topY) < 40000) {
+            g.genRow();
+            for (int i = g.platforms.size() - 1; i >= Math.max(0, g.platforms.size() - 3); i--) {
+                Platform p = g.platforms.get(i);
+                if (p.item != null && p.item.type == I_ORB && !seenOrbs.contains(p)) {
+                    seenOrbs.add(p);
+                    nonPaperArgs.add(p.item.arg);
+                }
+            }
+        }
+        boolean hasPaperWithinCadence = false;
+        for (int i = 0; i < Math.min(C.PAPER_EVERY, nonPaperArgs.size()); i++) {
+            if (nonPaperArgs.get(i) == C.TH_PAPER) hasPaperWithinCadence = true;
+        }
+        if (!hasPaperWithinCadence)
+            fails.add("离开纸页后应在前 " + C.PAPER_EVERY + " 个非末世球内穿插返回网格图的球：" + nonPaperArgs);
+        if (nonPaperArgs.size() < C.LAVA_EVERY || nonPaperArgs.get(C.LAVA_EVERY - 1) != C.TH_LAVA)
+            fails.add("末世之后应隔 " + C.LAVA_EVERY + " 个球再刷末世：" + nonPaperArgs);
     }
 
     /** 化龙转场：进场聚气慢放 -> 破身而出 -> 时间恢复；退场减速收势 -> 小海星聚形，慢动作再持续一小会儿 */

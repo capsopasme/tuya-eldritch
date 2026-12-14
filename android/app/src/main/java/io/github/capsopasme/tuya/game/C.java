@@ -77,8 +77,9 @@ public final class C {
     public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;
 
     // 岩浆末世。水晶球里不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个球装着末世，之后每隔 LAVA_EVERY 个一次
-    //（没吃到就顺延到下一个球，直到进去为止）
-    public static final int LAVA_FIRST = 2, LAVA_EVERY = 4;
+    //（没吃到就顺延到下一个球，直到进去为止）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
+    public static final int LAVA_FIRST = 3, LAVA_EVERY = 6;
+    public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /** 骑恐龙时主角被颠离鞍子的初速 / 重力（飘一点，像蹦床），以及这段时间里“划水 → 亮相”的节奏 */
     public static final double RIDE_HOP_V = 315, RIDE_GRAVITY = 760;

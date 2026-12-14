@@ -100,6 +100,37 @@ final class Burn {
         shaderOk();
     }
 
+    /** 菜单预热：真正跑一遍 saveLayer + 三种混合模式着色器，防止伏诛烧纸第一帧卡顿 */
+    void warm(Canvas c, float x, float y) {
+        if (!shaderOk()) return;
+        try {
+            sx[0] = x; sx[1] = x + 32; sx[2] = x - 32; sx[3] = x;
+            sy[0] = y; sy[1] = y + 32; sy[2] = y - 32; sy[3] = y + 64;
+            sd[0] = 0; sd[1] = 20; sd[2] = 40; sd[3] = 60;
+            uniforms(36, 0.4f);
+            c.saveLayerAlpha(x - 4, y - 4, x + 4, y + 4, 1);
+            c.drawColor(0xffffffff);
+            paint.setBlendMode(BlendMode.SRC_ATOP);
+            uk[2] = 0;
+            shader.setFloatUniform("uK", uk);
+            c.drawRect(x - 4, y - 4, x + 4, y + 4, paint);
+            paint.setBlendMode(BlendMode.DST_OUT);
+            uk[2] = 1;
+            shader.setFloatUniform("uK", uk);
+            c.drawRect(x - 4, y - 4, x + 4, y + 4, paint);
+            c.restore();
+            c.saveLayerAlpha(x - 4, y - 4, x + 4, y + 4, 1);
+            paint.setBlendMode(BlendMode.SRC_OVER);
+            uk[2] = 2;
+            shader.setFloatUniform("uK", uk);
+            c.drawRect(x - 4, y - 4, x + 4, y + 4, paint);
+            c.restore();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "烧纸预热失败", e);
+            failed = true;
+        }
+    }
+
     /** 当前进度（0..1） */
     private static double progress(Game g) {
         return Math.min(1, g.themeT / g.themeDur);

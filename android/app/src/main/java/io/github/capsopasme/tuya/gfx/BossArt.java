@@ -306,6 +306,8 @@ final class BossArt {
         DinoPose pose = DinoPose.of(d);
         float jb = (float) d.dinoBelly, b2 = (float) d.dinoBelly2;
         float k = pose.kick * pose.air, dg = pose.dangle * 1.8f;
+        float bendY = -pose.crouch * 2.2f + pose.push * 2.4f + pose.brace * 1.4f;
+        float braceX = pose.brace * 2.2f - pose.push * 1.6f;
 
         // 尾巴跟着摆（整条绕尾根转一点）
         c.save();
@@ -320,7 +322,7 @@ final class BossArt {
         c.restore();
         spike(-17, -26, -30, 4.4f);
 
-        rexLeg(3.5f + k * 4, -max(-k, 0) * 4 + dg, false);
+        rexLeg(3.5f + k * 4 + braceX, -max(-k, 0) * 4 + dg + bendY, false);
         rexArm(12.5f, -23f, pose.arm * 0.9f - 0.2f, REX_DARK);
         // 躯干：脖子 + 两团叠成梨形，先描边再填色，轮廓就连成一片
         p.line(4, -24, 12.5f, -38, REX_EDGE, 20.4f);
@@ -352,7 +354,7 @@ final class BossArt {
         p.line(-6.5f, -23, -2.5f, -5.5f, REX_EDGE, 5.2f);
         p.line(-6.5f, -23, -2.5f, -5.5f, STRAP, 3.2f);
         p.rrInk(-7.4f, -16.8f, 6.2f, 5, 1.4f, 0xffffcc4d, 1.1f);
-        rexLeg(-8.6f - k * 4, -max(k, 0) * 4 + dg, true);
+        rexLeg(-8.6f - k * 4 + braceX, -max(k, 0) * 4 + dg + bendY, true);
         // 橙边红鞍子，中间一颗小金星
         float sy = jb * 0.7f;
         Path q = p.begin();

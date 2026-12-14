@@ -443,10 +443,10 @@ final class ThemeArt {
         auroraG2 = Grad.linear(0, -1, 0, 1, new int[]{0x00b88cff, 0x60b88cff, 0x0060d8ff}, null);
         rayG = Grad.linear(0, 0, 0, 1, 0x4ce8fffa, 0x00e8fffa);
         sunG = Grad.linear(0, -66, 0, 66, new int[]{0xfffff07a, 0xffffa04c, 0xffff3f9a}, new float[]{0, 0.5f, 1});
-        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff07060f, 0xff150d24, 0xff2b1233, 0xff58182e, 0xff8e2c1e},
+        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff18142c, 0xff2c1c40, 0xff4e2048, 0xff7e283c, 0xffb23c26},
                 new float[]{0, 0.40f, 0.66f, 0.84f, 1});
-        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffffc45c, 0xfff0581c, 0xff7c120c}, new float[]{0, 0.34f, 1});
-        riverG = Grad.linear(0, -170, 0, 0, new int[]{0xfffff0a0, 0xffff9a2a, 0xffd8380e, 0x88801004}, new float[]{0, 0.30f, 0.72f, 1});
+        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffffd270, 0xffff6824, 0xff941c12}, new float[]{0, 0.34f, 1});
+        riverG = Grad.linear(0, -170, 0, 0, new int[]{0xfffff4ad, 0xffffa438, 0xffe44618, 0x99901808}, new float[]{0, 0.30f, 0.72f, 1});
         irisG = Grad.radial(0, 0, 1, new int[]{0xffffd0ff, 0xffff3fc8, 0xff7a14a8, 0xff22003a}, new float[]{0, 0.3f, 0.7f, 1});
     }
 
@@ -907,43 +907,43 @@ final class ThemeArt {
         ashCloud(H * 0.52f, 7.0f, 2520, 0.6f);
         field(2530, 16, 1.5f, 0x3cd8c4d0, 16, 6, 0.07f, 6); // 飘落的灰
         // 地平线上的火光
-        p.glowOval(160, H - 70, 330, 190, Grad.glow(0xd8431c), 0.34f);
+        p.glowOval(160, H - 70, 330, 190, Grad.glow(0xe85224), 0.42f);
 
         // 三层山：越远越偏红、越朦胧
         c.save();
         c.translate(0, H + 2);
-        p.fill(volcanoFar, 0xff3c1630);
-        p.stroke(farRim, 0x70c8503c, 1.3f);
+        p.fill(volcanoFar, 0xff522244);
+        p.stroke(farRim, 0x84df6048, 1.3f);
         c.restore();
-        p.glowOval(160, H - 96, 300, 60, Grad.glow(0xa02c24), 0.30f); // 山间的热霾
+        p.glowOval(160, H - 96, 300, 60, Grad.glow(0xc03a2c), 0.36f); // 山间的热霾
 
         plume(78, H - 170);
         c.save();
         c.translate(0, H + 2);
-        p.fill(volcano, 0xff1c0b1c);
-        p.stroke(volcanoRim, 0x88e0602c, 1.4f);
+        p.fill(volcano, 0xff2b142d);
+        p.stroke(volcanoRim, 0x9ce87238, 1.4f);
         // 熔岩：先铺两层光晕，再画由亮黄渐变到暗红的熔岩带
-        p.stroke(streaks, Pen.rgba(0xff5a1c, 0.10f + 0.05f * pulse), 13);
-        p.stroke(streaks, Pen.rgba(0xff6a22, 0.20f + 0.08f * pulse), 7);
+        p.stroke(streaks, Pen.rgba(0xff6828, 0.14f + 0.06f * pulse), 13);
+        p.stroke(streaks, Pen.rgba(0xff782c, 0.25f + 0.08f * pulse), 7);
         p.fillShader(rivers, riverG, 1);
         c.restore();
-        p.glowCircle(78, H - 170, 34 + 8 * pulse, Grad.glow(0xff8a28), 0.85f);
-        p.glowCircle(285, H - 106, 19 + 4 * (1 - pulse), Grad.glow(0xff7a24), 0.7f);
+        p.glowCircle(78, H - 170, 34 + 8 * pulse, Grad.glow(0xff9432), 0.90f);
+        p.glowCircle(285, H - 106, 19 + 4 * (1 - pulse), Grad.glow(0xff842c), 0.76f);
         erupt(78, H - 170, 2600, 9, 0.66f);
         erupt(285, H - 106, 2660, 4, 0.40f);
 
         // 岩浆海：后浪偏暗，山脚的黑岩插在中间，前浪最亮
         float top = H - 24;
-        wave(top - 9, 0.031f, -1.1, 2.6f, 0xff8c1c10);
+        wave(top - 9, 0.031f, -1.1, 2.6f, 0xffa82414);
         c.save();
         c.translate(0, H + 2);
-        p.fill(crags, 0xff0e0610);
-        p.stroke(cragsRim, 0xa0f06a28, 1.5f);
+        p.fill(crags, 0xff1a0d20);
+        p.stroke(cragsRim, 0xb2f87c34, 1.5f);
         c.restore();
-        field(2700, 12, 1.7f, 0x70ff8c48, -26, 5, 0.18f, 8); // 上升的火星
-        field(2820, 5, 2.2f, 0x60ffd080, -38, -6, 0.25f, 11);
+        field(2700, 12, 1.7f, 0x7cff9854, -26, 5, 0.18f, 8); // 上升的火星
+        field(2820, 5, 2.2f, 0x6cffd88a, -38, -6, 0.25f, 11);
 
-        p.glowOval(160, H - 20, 290, 58, Grad.glow(0xff5a18), 0.40f);
+        p.glowOval(160, H - 20, 290, 58, Grad.glow(0xff6820), 0.45f);
         Path q = work;
         q.rewind();
         q.moveTo(x0, H + 20);
@@ -990,17 +990,17 @@ final class ThemeArt {
 
     /** 天上被烟尘吞掉大半的血月：一圈暗红的光晕、黑色月面和下缘一弯被地火照亮的边 */
     private void bloodMoon(float x, float y) {
-        p.glowCircle(x, y, 128, Grad.glow(0xc8342a), 0.34f);
-        p.glowCircle(x, y, 66, Grad.glow(0xff7a44), 0.55f);
-        p.circle(x, y, 40, 0xff1a0912);
-        p.glowCircle(x - 9, y + 12, 30, Grad.glow(0x7a1c22), 0.55f);
+        p.glowCircle(x, y, 128, Grad.glow(0xe04436), 0.40f);
+        p.glowCircle(x, y, 66, Grad.glow(0xff8e52), 0.60f);
+        p.circle(x, y, 40, 0xff28111e);
+        p.glowCircle(x - 9, y + 12, 30, Grad.glow(0x8e242c), 0.55f);
         p.circle(x + 11, y - 9, 7, 0x2a000000);
         p.circle(x - 14, y - 4, 4.5f, 0x22000000);
         Canvas c = p.c;
         p.rect.set(x - 40, y - 40, x + 40, y + 40);
-        p.setStroke(p.mul(0x55ff8a50, 1), 4.5f);
+        p.setStroke(p.mul(0x66ff965a, 1), 4.5f);
         c.drawArc(p.rect, 20, 160, false, p.stroke);
-        p.setStroke(p.mul(0xffffb070, 1), 1.6f);
+        p.setStroke(p.mul(0xffffba7c, 1), 1.6f);
         c.drawArc(p.rect, 34, 126, false, p.stroke);
     }
 
@@ -1011,10 +1011,10 @@ final class ThemeArt {
             float x = x0 - 150 + wrap(rnd(seed + i) * 60 + i * w / 3 + time * speed, w);
             float yy = y + (rnd(seed + 3 + i) - 0.5f) * 30;
             float rx = 74 + rnd(seed + 6 + i) * 46;
-            p.glowOval(x + 6, yy + 9, rx * 0.86f, 11, Grad.glow(0xff5226), 0.20f * k);
-            p.glowOval(x, yy, rx, 19, Grad.glow(0x0c0614), 0.92f * k);
-            p.glowOval(x - rx * 0.4f, yy - 7, rx * 0.55f, 17, Grad.glow(0x0c0614), 0.8f * k);
-            p.glowOval(x + rx * 0.35f, yy - 4, rx * 0.5f, 14, Grad.glow(0x0c0614), 0.7f * k);
+            p.glowOval(x + 6, yy + 9, rx * 0.86f, 11, Grad.glow(0xff6630), 0.26f * k);
+            p.glowOval(x, yy, rx, 19, Grad.glow(0x1e1129), 0.86f * k);
+            p.glowOval(x - rx * 0.4f, yy - 7, rx * 0.55f, 17, Grad.glow(0x1e1129), 0.74f * k);
+            p.glowOval(x + rx * 0.35f, yy - 4, rx * 0.5f, 14, Grad.glow(0x1e1129), 0.65f * k);
         }
     }
 
@@ -1026,8 +1026,8 @@ final class ThemeArt {
             float x = cx + u * u * 74 + (float) Math.sin(time * 0.8 + i * 2.1) * 7 * u;
             float y = cy - 6 - u * 168;
             float rr = 11 + u * 36;
-            p.glowCircle(x, y, rr, Grad.glow(0x120816), 0.95f * a);
-            if (u < 0.3f) p.glowCircle(x, y + rr * 0.35f, rr * 0.8f, Grad.glow(0xff6020), 0.55f * (1 - u / 0.3f) * Math.min(1, u * 9));
+            p.glowCircle(x, y, rr, Grad.glow(0x22122a), 0.90f * a);
+            if (u < 0.3f) p.glowCircle(x, y + rr * 0.35f, rr * 0.8f, Grad.glow(0xff722c), 0.62f * (1 - u / 0.3f) * Math.min(1, u * 9));
         }
     }
 
@@ -1700,8 +1700,8 @@ final class ThemeArt {
                     {0xff1c5a4a, 0xff0c2e2a, 0xff5cff9a}, {0xff1c3c70, 0xff0c1c40, 0xff4fd4ff},
                     {0xff5a3018, 0xff2e1608, 0xffff9a3c}, {0xffffffff, 0xffe8d8ff, 0xffff6ee0}},
             { // 岩浆末世（黑曜石冷调板材 + 亮边轮廓，一眼分清地形与前景动作）
-                    {0xff514864, 0xff1a1424, 0xffc4b4e0}, {0xff2e8ca0, 0xff0e3446, 0xff7cf0ff},
-                    {0xff98644a, 0xff3c2018, 0xffe0a47c}, {0xfff2f0fc, 0xffaea8c8, 0xff7a719a}},
+                    {0xff665b80, 0xff29203a, 0xffd4c6ee}, {0xff3ba0b6, 0xff16465e, 0xff8ef4ff},
+                    {0xffb0765a, 0xff4c2b21, 0xffebb48c}, {0xfff6f4ff, 0xffbeb8d6, 0xff8c84ac}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
