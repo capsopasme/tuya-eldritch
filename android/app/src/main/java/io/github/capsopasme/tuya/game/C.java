@@ -67,7 +67,7 @@ public final class C {
     public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
     public static final int THEMES = 8;
     public static final double THEME_T = 1.25; // 光波扫过全屏的时间（真实秒）
-    public static final double THEME_TITLE_T = 2.3; // 场景名停留到什么时候
+    public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
     public static final double LAVA_ENTER_T = 1.75; // 进入岩浆末世：JOJO 时停慢动作窗口（真实秒）
@@ -80,10 +80,15 @@ public final class C {
     //（没吃到就顺延到下一个球，直到进去为止）
     public static final int LAVA_FIRST = 2, LAVA_EVERY = 4;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
+    /** 骑恐龙时主角被颠离鞍子的初速 / 重力（飘一点，像蹦床），以及这段时间里“划水 → 亮相”的节奏 */
+    public static final double RIDE_HOP_V = 315, RIDE_GRAVITY = 760;
+    public static final double RIDE_STRETCH = 0.07, RIDE_OPEN = 0.58, RIDE_END = 0.86;
     public static final double DINO_SPRING = 1.15; // 骑恐龙踩弹簧 / 蹦床再乘上去
     public static final double BOSS_DELAY = 6.5; // 进关后多少秒旧日支配者降临
     public static final double BOSS_ENTER_T = 2.6; // 降临演出时长
-    public static final double BOSS_DIE_T = 3.2; // 伏诛演出时长，演完才回到平常的场景
+    public static final double BOSS_DIE_T = 2.4; // 伏诛演出时长（演出时钟的秒数，快慢由 Game.killRate 决定），演完开始烧回原来的场景
+    public static final double SMOKE_T = 2.7; // Boss 化成的烟雾从冒出到散尽
+    public static final double BURN_T = 3.4; // 末世像纸一样烧成灰、露出原来场景的时长
     public static final int BOSS_HP = 200, BOSS_HP_CHILL = 160;
     public static final int BOSS_HEARTS = 3, BOSS_HEARTS_CHILL = 4; // 打 Boss 时主角自己的血量
     public static final double BOSS_INV_T = 1.5; // 挨打后的无敌时间
@@ -96,6 +101,8 @@ public final class C {
     public static final double GAZE_FIRST_MIN = 6, GAZE_FIRST_MAX = 12;
     public static final double GAZE_GAP_MIN = 28, GAZE_GAP_MAX = 50;
     public static final double GAZE_T = 6.5;
+    /** 睁开的眼睛看见飞龙 / 血遁：瞳孔骤缩、发抖，然后闭眼隐去，整段惊恐演出的秒数 */
+    public static final double GAZE_FEAR_T = 2.1, GAZE_SEE_FROM = 1.35;
 
     public static final double WING_V = 1350; // 飞翼：比喷气背包快六成、飞得更久，一路撞碎怪物，无视黑洞和 UFO
     public static final double WING_T = 5.2;
@@ -143,6 +150,10 @@ public final class C {
     public static final double BLINK_CHARGE = 0.14;
     public static final double BLINK_FLY = 0.22;
     public static final double BLINK_SHIELD_T = 1.6;
+    // 隐藏彩蛋：陨石闪现的落点上有小概率正好又悬着一块陨石碎片，撞上接着闪；连同第一次在内最多 METEOR_CHAIN_MAX 次
+    public static final double METEOR_CHAIN_P = 0.15;
+    public static final int METEOR_CHAIN_MAX = 3;
+    public static final double METEOR_CHAIN_CHARGE = 0.34; // 续上的那次蓄力长一点，看得清是又撞上了一块
     // 体操动作：踩弹簧 / 蹦床起跳后，身体按这个时间表做动作（秒，从起跳算起）：
     // [0, T_STRETCH] 伸展蹬地 -> [T_STRETCH, T_OPEN] 团身翻腾（弹簧 1 周、蹦床 2 周）-> [T_OPEN, T_END] 张开成大字“亮相”并停顿 -> 之后手臂舒展着飘下来
     public static final double[] TRICK_STRETCH = {0.12, 0.12};

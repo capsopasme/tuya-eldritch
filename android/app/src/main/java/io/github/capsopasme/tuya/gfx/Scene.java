@@ -8,6 +8,7 @@ import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -43,6 +44,7 @@ public final class Scene {
     final ThemeArt themes = new ThemeArt(pen, eldritch);
     private final BossArt bossArt = new BossArt(pen, eldritch);
     private final Dino3D dino3d = Dino3D.create();
+    private final Burn burn = new Burn();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
 
@@ -90,6 +92,7 @@ public final class Scene {
     /** 生命 / 幸运果实这帧有没有挤到第二行（Boss 血条要往下让） */
     private boolean hudRow2;
     private final Path ripple = new Path();
+    private final Matrix m2 = new Matrix();
     final Hero tmpHero = new Hero();
     private final Monster tmpMon = new Monster();
     private final Fx tmpFx = new Fx();
@@ -178,6 +181,7 @@ public final class Scene {
         BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, true);
         themes.warm(v, t);
         bossArt.warm(t);
+        burn.warm();
         comet.warm(x, y, t);
         tmpMon.kind = Entities.M_OCTO;
         tmpMon.t = t;
@@ -389,12 +393,12 @@ public final class Scene {
             hero.drawAt(d, x, y, v.s);
             return;
         }
-        // 骑着小恐龙：恐龙独自 duangduang 弹跃接住，主角大幅脱离恐龙在空中像踩蹦床般手舞足蹈+拙萌翻腾再落回鞍上
+        // 骑着小恐龙：恐龙 duangduang 弹跃，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再落回鞍上
         boolean d3 = hero.use3d && dino3d != null && dino3d.ok();
         Canvas c = pen.c;
         float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
         float wobbleX = d.hop > 2 ? (float) Math.sin(d.swimPh * 0.72) * 5.2f * clamp((float) d.hop / 45f, 0f, 1f) : 0f;
-        float hx = x + wobbleX;
+        float hx = x - 7.5f * d.facing + wobbleX; // 鞍子在大脑袋后面
         float hy = y - saddle(d);
         c.save();
         c.rotate(tilt, x, y - 14);
@@ -402,10 +406,7 @@ public final class Scene {
         else bossArt.dinoBack(x, y, d);
         c.restore();
 
-        c.save();
-        if (d.dinoSpin != 0) c.rotate(deg((float) d.dinoSpin), hx, hy - 18f * HeroArt.HS);
         hero.drawAt(d, hx, hy, v.s);
-        c.restore();
 
         c.save();
         c.rotate(tilt, x, y - 14);
@@ -421,6 +422,18 @@ public final class Scene {
 
     private float blinkCam;
     private double blinkY0;
+    private float blinkCharge;
+    private int blinkChain;
+
+    /** 以 (x, y) 为中心、按 s 倍大小画一块陨石碎片（连闪彩蛋用） */
+    private void meteorShard(float x, float y, float s) {
+        Canvas c = pen.c;
+        c.save();
+        c.translate(x, y);
+        c.scale(s, s);
+        themes.meteorItem(0, 17, (float) clock);
+        c.restore();
+    }
 
     private double blinkStartY(Hero d) {
         return blinkY0;
@@ -435,9 +448,13 @@ public final class Scene {
             // 闪现：先是蓄力（小海星还在，光环往身上收）；冲出去之后本体化作一道光，只画光带
             float cam = blinkCam;
             float top = cam - 120, bot = cam + v.H + 120;
-            if (d.stateT < C.BLINK_CHARGE) {
+            float charge = blinkCharge;
+            if (d.stateT < charge) {
+                float k = clamp((float) d.stateT / charge, 0, 1);
                 heroAt(d, x, y);
-                BlinkArt.charge(pen, x, y - 24, clamp((float) (d.stateT / C.BLINK_CHARGE), 0, 1), (float) clock, top, d.blinkWhite);
+                BlinkArt.charge(pen, x, y - 24, k, (float) clock, top, d.blinkWhite);
+                // 连闪：刚撞上的那块碎片缩进身体里
+                if (blinkChain > 1 && k < 0.8f) meteorShard(x, y - 24, 1.25f * (1 - k / 0.8f));
             } else {
                 BlinkArt.lane(pen, (float) d.x, (float) (blinkStartY(d) - 24), x, y - 24, 26, 1, 7.3f, (float) clock, top, bot, true, d.blinkWhite);
             }
@@ -577,11 +594,8 @@ public final class Scene {
                     if (f.d.state == Hero.NORMAL || Hero.flying(f.d.state) || f.d.state == Hero.BLINK) {
                         float gal = f.n == 2 ? 0.62f * al : al * (f.d.state == Hero.BLINK ? 0.55f : 0.42f) * (f.r > 0 ? (float) f.r : 1);
                         int gcol = f.n == 2 ? paler(f.col, 1 - al) : f.col;
-                        if (f.d.dino) {
-                            gal *= 0.45f;
-                            bossArt.dinoGhost(fx, fy, f.d, gal, gcol);
-                            hero.ghost(f.d, fx, fy - saddle(f.d), gal, gcol, f.n);
-                        } else hero.ghost(f.d, fx, fy, gal, gcol, f.n);
+                        // 骑恐龙时只留主角的多重残像（和蹦床一样），恐龙本体不拖影
+                        hero.ghost(f.d, fx, f.d.dino ? fy - saddle(f.d) : fy, f.d.dino ? gal * 0.55f : gal, f.d.dino ? paler(gcol, 0.3f) : gcol, f.n);
                     }
                     break;
                 case Fx.FEATHER:
@@ -1038,7 +1052,7 @@ public final class Scene {
         Pen p = pen;
         float bh = BAR_H, cy = bh / 2;
         // 顶栏跟着场景换颜色（换场时渐变过去）
-        float tu = clamp((float) (g.themeT / C.THEME_T), 0, 1);
+        float tu = clamp((float) (g.themeT / g.themeDur), 0, 1);
         int bar = mixHud(ThemeArt.HUD_BAR[g.themeFrom], ThemeArt.HUD_BAR[g.theme], tu);
         p.rectFill(v.x0, v.y0, v.x1 - v.x0, bh - v.y0, bar);
         p.rectFill(v.x0, bh - 1.2f, v.x1 - v.x0, 1.2f, mixHud(ThemeArt.HUD_EDGE[g.themeFrom], ThemeArt.HUD_EDGE[g.theme], tu));
@@ -1214,11 +1228,11 @@ public final class Scene {
     }
 
     // ---------- 血遁连击 ----------
-    private static final char[] COMBO_HEAD = {'湮', '灭', ' ', '×'};
+    private static final char[] COMBO_HEAD = {'×'};
     private final char[] comboBuf = new char[16];
     private int comboLen, comboShown = -1;
 
-    /** 血遁连击数：屏幕上方一个越来越大、越来越亮的“湮灭 ×N”，每加一下弹一下，随画面一起抖 */
+    /** 血遁连击数：屏幕上方一个越来越大、越来越亮的“×N”，每加一下弹一下，随画面一起抖 */
     void combo(Canvas c, Game g, boolean active, float sh) {
         Pen p = pen;
         int n = g.combo;
@@ -1354,13 +1368,15 @@ public final class Scene {
         float cam = ix(g.pCam, g.camY, a);
         blinkCam = cam;
         blinkY0 = g.blinkY0;
+        blinkCharge = (float) g.blinkCharge;
+        blinkChain = g.meteorChain;
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
 
         boolean lavaEnterFocus = g.theme == C.TH_LAVA && g.lavaEnterT < C.LAVA_PEEK_T;
         Boss boss = g.boss;
         boolean animeKill = boss.phase == Boss.DYING && (boss.killKind == Boss.KILL_DRAGON || boss.killKind == Boss.KILL_BLOOD);
-        boolean killFocus = animeKill && boss.t < 1.24;
+        boolean killFocus = animeKill && boss.t < 1.5;
         float focusBlur = 0f, focusSpot = 0f;
         int focusRimCol = 0xff62ecff;
         float sh = frozen ? 0 : (float) g.shake;
@@ -1384,8 +1400,8 @@ public final class Scene {
         } else if (killFocus) {
             float bt = (float) boss.t;
             float inK = clamp(bt / 0.10f, 0.35f, 1f);
-            float outK = clamp((1.24f - bt) / 0.38f, 0f, 1f);
-            focusBlur = bt < 0.10f ? inK : bt < 0.86f ? 1f : outK * outK * (3f - 2f * outK);
+            float outK = clamp((1.5f - bt) / 0.5f, 0f, 1f);
+            focusBlur = bt < 0.10f ? inK : bt < 1.0f ? 1f : outK * outK * (3f - 2f * outK);
             focusSpot = focusBlur;
             focusRimCol = boss.killKind == Boss.KILL_DRAGON ? 0xffffd058 : 0xffff3c5c;
             if (!frozen) {
@@ -1395,7 +1411,7 @@ public final class Scene {
                 else if (bt < 1.14f) {
                     float u = 1f - (bt - 0.82f) / 0.32f;
                     killSh = 12.5f * u * u;
-                } else killSh = 2.0f * clamp((1.24f - bt) / 0.10f, 0f, 1f);
+                } else killSh = 2.0f * clamp((1.5f - bt) / 0.36f, 0f, 1f);
                 if (killSh > sh) sh = killSh;
             }
         }
@@ -1411,8 +1427,13 @@ public final class Scene {
         }
         Hero d = g.dd;
         float top = cam - 90, bot = cam + v.H + 90;
-        boolean sweeping = g.themeT < C.THEME_T;
-        float waveR = sweeping ? (float) g.themeRadius() : 0;
+        boolean sweeping = g.themeT < g.themeDur;
+        boolean burning = sweeping && g.burning;
+        float waveR = sweeping && !burning ? (float) g.themeRadius() : 0;
+        float front = burning ? (float) g.burnFront(g.themeT / g.themeDur) : 0;
+        // 斩杀瞬间的镜头推拉（以 Boss 为中心，只放大不缩小）
+        float zoom = frozen ? 1f : killZoom(boss);
+        float zx = v.ox + (float) boss.x * v.s, zy = v.oy + (float) boss.y * v.s;
 
         float blurPx = focusBlur > 0.02f ? clamp(focusBlur * 4.4f * v.s, 0f, 22f) : 0f;
         Canvas bc = c;
@@ -1430,8 +1451,11 @@ public final class Scene {
 
         try {
             p.c = bc;
-            backdrop(bc, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
-            if (sweeping) {
+            bc.save();
+            if (zoom > 1f) bc.scale(zoom, zoom, zx, zy);
+            if (burning) burnBackdrop(bc, g, cam, shx, shy);
+            else backdrop(bc, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
+            if (sweeping && !burning) {
                 // 换场：光波圈里面已经是新场景
                 ripple.rewind();
                 ripple.addCircle(v.ox + (float) g.themeX * v.s, v.oy + (float) g.themeY * v.s, Math.max(1, waveR * v.s), Path.Direction.CW);
@@ -1443,7 +1467,8 @@ public final class Scene {
             bc.save();
             enterLogical(bc);
             meteorSky(bc, g, cam);
-            if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24);
+            if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
+                    (float) g.gazeFearT);
             bc.save();
             bc.translate(shx, shy);
             bc.clipRect(0, 0, v.W, v.H);
@@ -1461,7 +1486,7 @@ public final class Scene {
                     bc.restore();
                     if (bestShown != g.best) {
                         bestShown = g.best;
-                        bestS = "最高分 " + g.best;
+                        bestS = "★ " + g.best;
                     }
                     p.text(bestS, v.W - 6, ry - 3 - 7, 13, 0xe6d64848, Paint.Align.RIGHT, Pen.BOLD);
                 }
@@ -1482,7 +1507,12 @@ public final class Scene {
                 if (pl.y > top && pl.y < bot) {
                     float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
                     int th = g.theme;
-                    if (sweeping) {
+                    if (burning) {
+                        float f = (float) g.burnField(x, pl.y - cam);
+                        if (f > front) th = g.themeFrom;
+                        if (Math.abs(f - front) < 26) // 正烧到这块台阶
+                            p.glowCircle(x, (float) pl.y + 6, 46, Grad.glow(0xff8a20), 0.8f * (1 - Math.abs(f - front) / 26));
+                    } else if (sweeping) {
                         float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
                         if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
                     }
@@ -1497,6 +1527,9 @@ public final class Scene {
                 }
             }
             effects(bc, g.fx, false, top, bot);
+            // 连闪彩蛋：落点上悬着的下一块碎片，冲上去的时候迎面撞进视野
+            if (d.state == Hero.BLINK && g.meteorNext && g.meteorNextY > top && g.meteorNextY < bot)
+                meteorShard((float) g.meteorNextX, (float) g.meteorNextY, 1.35f);
             float heroLookX = (float) d.x, heroLookY = (float) (d.y - 24 * C.HERO);
             for (int i = 0, n = g.monsters.size(); i < n; i++) {
                 Monster m = g.monsters.get(i);
@@ -1538,6 +1571,7 @@ public final class Scene {
             bc.restore();
             themes.front(g.theme, v, cam, clock);
             bc.restore();
+            bc.restore(); // 镜头推拉
         } finally {
             if (blurBg) {
                 ((Blur31) blur31Obj).endAndDraw(c, blurPx);
@@ -1553,17 +1587,21 @@ public final class Scene {
             eldritch.drawHeroFocus(p, v, hx, hy, focusSpot, focusRimCol, (float) clock);
         }
         c.save();
+        if (zoom > 1f) c.scale(zoom, zoom, (float) boss.x, (float) boss.y);
+        c.save();
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
         c.translate(0, -cam);
+        c.save();
+        c.translate(0, cam);
         if (animeKill) {
-            c.save();
-            c.translate(0, cam);
             bossArt.body(g, (float) clock);
-            c.restore();
             p.setBmpAlpha(255);
             p.ga = 1;
         }
+        bossArt.smoke(g);
+        if (!frozen) killLines(boss);
+        c.restore();
         speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
@@ -1580,12 +1618,10 @@ public final class Scene {
         bossArt.attacks(g, v.H, (float) clock);
         c.restore();
         c.restore();
-        if (g.themeT < C.THEME_TITLE_T) {
-            if (sweeping) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / C.THEME_T), clock);
-            themes.title(g.theme, (float) g.themeT, v.W / 2, v.H * 0.29f);
-        }
-        bossArt.banner(g, v.H, (float) clock);
-        if (g.gazeT >= 0 && !sweeping) themes.gazeWhisper(g.theme, v, clock, (float) g.gazeT);
+        c.restore(); // 镜头推拉
+        if (g.burning) burn.ashes(p, g, v.W, v.H, (float) clock);
+        if (sweeping && !burning) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / g.themeDur), clock);
+        if (g.gazeT >= 0 && !sweeping) themes.gazeShock(g.theme, v, (float) g.gazeFearT, g.gazeFearBlood);
         if (g.combo > 0 && (d.state == Hero.BLOOD || g.comboT < 1.6)) combo(c, g, d.state == Hero.BLOOD, frozen ? 0 : sh);
         if (d.state == Hero.DRAGON) heat(c, (float) d.stateT, (float) (C.DRAGON_T - d.stateT), false);
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);
@@ -1600,6 +1636,74 @@ public final class Scene {
         bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         if (!frozen && perfText != null) perf(c, perfText);
         c.restore();
+    }
+
+    /** 烧纸换场的背景：下面是要回去的场景，上面盖着正在烧的末世 */
+    private void burnBackdrop(Canvas c, Game g, float cam, float shx, float shy) {
+        Path holes = burn.holePath(g);
+        if (holes == null) {
+            backdrop(c, g.theme, cam, shx, shy);
+            c.saveLayer(null, null);
+            backdrop(c, g.themeFrom, cam, shx, shy);
+            c.save();
+            enterLogical(c);
+            burn.cutOldScene(c, g, v.W, v.H, (float) clock);
+            c.restore();
+            c.restore();
+        } else {
+            // 没有着色器：旧场景打底，烧穿的圆里画新场景
+            backdrop(c, g.themeFrom, cam, shx, shy);
+            ripple.rewind();
+            m2.reset();
+            m2.setScale(v.s, v.s);
+            m2.postTranslate(v.ox, v.oy);
+            holes.transform(m2, ripple);
+            c.save();
+            c.clipPath(ripple);
+            backdrop(c, g.theme, cam, shx, shy);
+            c.restore();
+        }
+    }
+
+    /** 斩杀演出的镜头倍率：定格时推近，裂开时弹回，碎裂瞬间再猛推一下 */
+    private static final float[] ZT_ANIME = {0, 0.07f, 0.17f, 0.45f, 0.62f, 0.86f, 0.885f, 0.99f, 1.22f};
+    private static final float[] ZK_ANIME = {1.09f, 1.13f, 1.0f, 1.01f, 1.07f, 1.08f, 1.15f, 1.17f, 1.0f};
+    private static final float[] ZT_SHOT = {1.60f, 1.745f, 1.76f, 1.86f, 2.05f};
+    private static final float[] ZK_SHOT = {1.0f, 1.08f, 1.14f, 1.15f, 1.0f};
+
+    private static float killZoom(Boss b) {
+        if (b.phase != Boss.DYING) return 1f;
+        boolean shot = b.killKind == Boss.KILL_SHOTS;
+        float[] ts = shot ? ZT_SHOT : ZT_ANIME, ks = shot ? ZK_SHOT : ZK_ANIME;
+        float t = (float) b.t;
+        if (t <= ts[0]) return ks[0];
+        for (int i = 1; i < ts.length; i++) {
+            if (t <= ts[i]) return lerp(ks[i - 1], ks[i], (t - ts[i - 1]) / (ts[i] - ts[i - 1]));
+        }
+        return 1f;
+    }
+
+    /** 时间猛地加速的那几下：从 Boss 身上向外放射的速度线 */
+    private void killLines(Boss b) {
+        if (b.phase != Boss.DYING) return;
+        float k = clamp(((float) Game.killRate(b.killKind, b.t) - 1.1f) / 1.2f, 0f, 1f);
+        if (k <= 0.01f) return;
+        float x = (float) b.x, y = (float) b.y;
+        float t = (float) b.t;
+        for (int i = 0; i < 34; i++) {
+            float a = (i + 0.6f * frac(i * 0.6180339f)) / 34f * (float) TAU;
+            float u = frac(i * 0.7548777f + t * 2.4f);
+            float r0 = 74 + 120 * u + 40 * frac(i * 0.5698403f);
+            float len = 36 + 110 * frac(i * 0.4656f) * (0.4f + u);
+            float co = (float) Math.cos(a), sn = (float) Math.sin(a);
+            pen.line(x + co * r0, y + sn * r0, x + co * (r0 + len), y + sn * (r0 + len),
+                    Pen.rgba(i % 4 == 0 ? (b.killKind == Boss.KILL_BLOOD ? 0xff5068 : 0xffd060) : 0xffffff, k * (1 - u) * 0.6f),
+                    1.0f + 2.2f * frac(i * 0.3247f));
+        }
+    }
+
+    private static float frac(float v) {
+        return v - (float) Math.floor(v);
     }
 
     /** 背景：纸页走原来的方格纸（像素坐标），其它场景在逻辑坐标里画。调用时画布在像素坐标下 */

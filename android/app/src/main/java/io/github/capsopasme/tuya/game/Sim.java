@@ -24,7 +24,7 @@ public final class Sim {
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
-            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo"};
+            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -569,6 +569,7 @@ public final class Sim {
         octopusTests(fails);
         blinkTests(fails);
         meteorTests(fails);
+        meteorChainTests(fails);
         themeTests(fails);
         lavaTests(fails);
         bossBalance(fails);
@@ -748,6 +749,7 @@ public final class Sim {
         if (bonus != C.BOSS_SCORE || g.score < C.BOSS_SCORE) fails.add("击杀应奖励分数：" + bonus + " / " + g.score);
         if (g.theme == C.TH_LAVA || g.boss.phase != Boss.NONE || g.dd.dino) fails.add("伏诛后应离开末世、下恐龙：" + g.theme + "," + g.boss.phase);
         if (g.lives != lives + 1) fails.add("击杀应奖励一条生命");
+        if (g.theme != C.TH_PAPER) fails.add("伏诛后应烧回进末世之前的场景：" + g.theme);
 
         // 飞龙 / 血遁直接处决（降临途中也算）—— 水墨慢动作 + 黑白一闪定格
         for (int k = 0; k < 4; k++) {
@@ -864,6 +866,21 @@ public final class Sim {
             }
             if ((th != C.TH_NIGHT) != saw || saw != sound) fails.add("凝视彩蛋出现得不对：场景 " + th + " " + saw);
             if (g.gazeT >= 0) fails.add("凝视应该会结束");
+        }
+        // 睁开的眼睛看见飞龙 / 血遁：受惊，然后隐去
+        for (int item : new int[]{I_DRAGON, I_BLOOD}) {
+            g = bare(44);
+            g.theme = g.themeFrom = C.TH_SPACE;
+            g.gazeT = 1.5;
+            g.debugGive(item);
+            boolean scared = false, sting = false;
+            for (int i = 0; i < 6 * 120; i++) {
+                g.update(DT, 0, false);
+                scared |= g.gazeFearT >= 0;
+                for (int k = 0; k < g.nEvents; k++) sting |= g.events[k] == Snd.GAZE_FEAR;
+                g.nEvents = 0;
+            }
+            if (!scared || !sting || g.gazeT >= 0) fails.add("凝视看见飞龙 / 血遁应该受惊后隐去：" + item + " " + scared + " " + sting + " " + g.gazeT);
         }
 
         // 普通游戏里按住屏幕不会连发
@@ -1005,9 +1022,51 @@ public final class Sim {
         if (hi - lo < 300) fails.add("闪现距离应该是随机的（范围太窄）：" + lo + "~" + hi);
     }
 
+    /** 陨石连闪彩蛋：必出时正好连闪到上限、每次都落在下一块碎片上；不出时只闪一次；正常概率下很少见 */
+    static void meteorChainTests(List<String> fails) {
+        for (int forced = 0; forced < 2; forced++) {
+            Game g = bare(93 + forced);
+            g.meteorChainP = forced;
+            g.dd.x = 160;
+            g.dd.y = g.dd.prevY = 330;
+            g.dd.vx = 90;
+            g.debugGive(I_METEOR);
+            int flashes = 1, links = 1;
+            double from = g.blinkY0, nextY = g.meteorNext ? g.meteorNextY : Double.NaN;
+            for (int i = 0; i < 120 * 6 && g.dd.state == Hero.BLINK; i++) {
+                g.update(DT, 0);
+                g.nEvents = 0;
+                if (g.meteorChain != links) {
+                    links = g.meteorChain;
+                    flashes++;
+                    if (Math.abs(g.dd.y - C.CENTER - nextY) > 2) fails.add("连闪应该正好撞上落点的碎片：" + (g.dd.y - C.CENTER) + " vs " + nextY);
+                    nextY = g.meteorNext ? g.meteorNextY : Double.NaN;
+                }
+            }
+            int want = forced == 0 ? 1 : C.METEOR_CHAIN_MAX;
+            if (flashes != want) fails.add("陨石连闪次数应为 " + want + "，实际 " + flashes);
+            if (g.dd.state == Hero.BLINK || g.meteorNext) fails.add("连闪结束后应回到正常状态");
+            if (!(g.dd.shield > 0 && g.dd.shieldKind == Hero.SHIELD_METEOR && g.dd.vy < 0)) fails.add("连闪结束应照常护盾 + 高跳");
+            double pts = (from - g.dd.y) / 2;
+            if (!(pts >= want * (C.BLINK_MIN - 5) && pts <= want * (C.BLINK_MAX + 5))) fails.add("连闪总距离不对：" + pts + " / " + want);
+        }
+        int chained = 0, n = 4000;
+        Game g = bare(95);
+        for (int i = 0; i < n; i++) {
+            g.startMeteor(160, g.dd.y);
+            if (g.meteorNext) chained++;
+        }
+        double rate = chained / (double) n;
+        System.out.printf(Locale.ROOT, "陨石连闪彩蛋：每次闪现续上的概率实测 %.1f%%%n", rate * 100);
+        if (rate < 0.10 || rate > 0.20) fails.add("陨石连闪应是小概率事件，实测 " + rate);
+        g.startBlink(160, g.dd.y, false);
+        if (g.meteorNext || g.meteorChain != 0) fails.add("踩 UFO 的闪现不参与连闪");
+    }
+
     /** 陨石碎片：踩上去捡到就和踩 UFO 一样闪现，只是白光、白护盾 */
     static void meteorTests(List<String> fails) {
         Game g = bare(91);
+        g.meteorChainP = 0; // 这里只看单次闪现
         Platform pl = g.addPlatform(P_NORMAL, 160, 400);
         pl.item = new Item(I_METEOR, 0);
         g.dd.x = 160;

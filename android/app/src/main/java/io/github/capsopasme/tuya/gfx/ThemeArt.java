@@ -7,6 +7,9 @@ import static io.github.capsopasme.tuya.gfx.Pen.INK;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 
 import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.graphics.Paint;
+import android.graphics.Bitmap;
 import android.graphics.LinearGradient;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -52,7 +55,6 @@ final class ThemeArt {
     static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88};
     /** 场景的强调色：光波、标题、水晶球光晕 */
     static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248};
-    private static final String[] SUB = {"回到涂鸦本子", "月亮睡着了", "下雪啦", "冲出大气层", "潜入海底", "花开满天", "节拍点亮", "大地裂开了"};
 
     // ---------- 通用小工具 ----------
     private static float wrap(double v, double span) {
@@ -61,6 +63,11 @@ final class ThemeArt {
 
     private float rnd(int i) {
         return r[i & 2047];
+    }
+
+    private static float smooth(float u) {
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        return u * u * (3 - 2 * u);
     }
 
     private void begin(View2 v, float camY, double clock) {
@@ -98,7 +105,7 @@ final class ThemeArt {
         p.c.drawPoints(pts, 0, n * 2, p.stroke);
     }
 
-    private final Path work = new Path();
+    private final Path work = new Path(), work2 = new Path();
     /** 不带抗锯齿：相邻的光帘细条之间才不会出现接缝 */
     private final android.graphics.Paint band = new android.graphics.Paint();
 
@@ -114,7 +121,7 @@ final class ThemeArt {
 
     // ---------- 静态路径 ----------
     private static boolean built;
-    private static Path star4, petal, blossom, crescent, flake, fish, jelly, almond, abyss, volcano, volcanoFar, streaks, village, windows, windows2, mountFar, mountNear, capFar,
+    private static Path star4, petal, blossom, crescent, flake, fish, jelly, almond, abyss, volcano, volcanoFar, volcanoRim, farRim, crags, cragsRim, streaks, rivers, village, windows, windows2, mountFar, mountNear, capFar,
             capNear, pines, pineSnow, drift, hills, sakuraHill, fuji, fujiCap, branch, torii, coral, sand, wire, sun, unitCircle, unitTri, unitSquare, orbBase, rock, rockFacet, rockCrack;
 
     private static Path circle(float x, float y, float r) {
@@ -129,9 +136,55 @@ final class ThemeArt {
         path.close();
     }
 
+    /** 把折线控制点细分、抖成嶙峋的山脊：fill 是封到屏幕底下的山体，line 只是山脊线（描亮边用） */
+    private static void ridge(Path fill, Path line, float jag, float... xy) {
+        fill.moveTo(xy[0], 30);
+        fill.lineTo(xy[0], xy[1]);
+        line.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) {
+            float ax = xy[i - 2], ay = xy[i - 1], bx = xy[i], by = xy[i + 1];
+            int n = Math.max(1, (int) (Math.hypot(bx - ax, by - ay) / 11));
+            for (int k = 1; k <= n; k++) {
+                float u = k / (float) n;
+                double h = Math.sin((i * 31 + k) * 127.1) * 43758.5453;
+                float j = k == n ? 0 : (float) (h - Math.floor(h) - 0.5) * 2 * jag;
+                fill.lineTo(ax + (bx - ax) * u + j * 0.5f, ay + (by - ay) * u + j);
+                line.lineTo(ax + (bx - ax) * u + j * 0.5f, ay + (by - ay) * u + j);
+            }
+        }
+        fill.lineTo(xy[xy.length - 2], 30);
+        fill.close();
+    }
+
+    /** 一段熔岩流：沿三次曲线的填充带（宽度从 w0 渐变到 w1），中心线另存一份画光晕 */
+    private static void river(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float w0, float w1) {
+        final int n = 18;
+        float[] lx = new float[n + 1], ly = new float[n + 1], rx = new float[n + 1], ry = new float[n + 1];
+        for (int i = 0; i <= n; i++) {
+            float t = i / (float) n, m = 1 - t;
+            float x = m * m * m * x0 + 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t * x3;
+            float y = m * m * m * y0 + 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t * y3;
+            float dx = 3 * m * m * (x1 - x0) + 6 * m * t * (x2 - x1) + 3 * t * t * (x3 - x2);
+            float dy = 3 * m * m * (y1 - y0) + 6 * m * t * (y2 - y1) + 3 * t * t * (y3 - y2);
+            float len = Math.max(0.01f, (float) Math.hypot(dx, dy));
+            float w = (w0 + (w1 - w0) * t) * 0.5f * (1 + 0.16f * (float) Math.sin(i * 2.3f));
+            lx[i] = x - dy / len * w;
+            ly[i] = y + dx / len * w;
+            rx[i] = x + dy / len * w;
+            ry[i] = y - dx / len * w;
+            if (i == 0) streaks.moveTo(x, y);
+            else streaks.lineTo(x, y);
+        }
+        rivers.moveTo(lx[0], ly[0]);
+        for (int i = 1; i <= n; i++) rivers.lineTo(lx[i], ly[i]);
+        for (int i = n; i >= 0; i--) rivers.lineTo(rx[i], ry[i]);
+        rivers.close();
+    }
+
     private static void build() {
         if (built) return;
         built = true;
+        galaxyBmp = buildGalaxy();
         star4 = new Path();
         poly(star4, 0, -1, 0.22f, -0.22f, 1, 0, 0.22f, 0.22f, 0, 1, -0.22f, 0.22f, -1, 0, -0.22f, -0.22f);
         petal = new Path();
@@ -190,23 +243,25 @@ final class ThemeArt {
         abyss.cubicTo(70, -104, 126, -48, 104, 46);
         abyss.cubicTo(70, 70, -70, 70, -104, 46);
         abyss.close();
-        // 岩浆末世：远处两座小火山、近处两座大火山（y = 0 是屏幕底边）和山上淌下来的熔岩
+        // 岩浆末世：三层山（远处的灰红山脊、中景的两座火山、近处两侧的黑岩）和从火口淌下来的熔岩。y = 0 是屏幕底边
         volcanoFar = new Path();
-        poly(volcanoFar, -220, 20, -220, -60, -96, -96, -30, -186, -2, -186, 70, -84, 150, -70, 232, -150, 256, -150, 330, -66, 430, -110, 540, -58, 540, 20);
+        farRim = new Path();
+        ridge(volcanoFar, farRim, 3.5f, -220, -96, -130, -128, -62, -108, -6, -168, 28, -142, 92, -118, 150, -146, 196, -196,
+                214, -188, 262, -134, 330, -156, 390, -112, 460, -140, 540, -100);
         volcano = new Path();
-        poly(volcano, -220, 20, -220, -26, -80, -52, 30, -134, 46, -130, 58, -138, 74, -132, 150, -48, 210, -36, 258, -84, 276, -80, 288, -88, 360, -34, 540, -50, 540, 20);
+        volcanoRim = new Path();
+        ridge(volcano, volcanoRim, 2.4f, -220, -44, -104, -72, -34, -62, 24, -108, 64, -172, 72, -166, 80, -170, 92, -164,
+                128, -108, 172, -60, 214, -48, 258, -86, 276, -108, 286, -104, 294, -110, 316, -84, 372, -52, 460, -74, 540, -50);
+        crags = new Path();
+        cragsRim = new Path();
+        ridge(crags, cragsRim, 4.5f, -220, -72, -110, -52, -44, -84, -10, -62, 18, -70, 50, -36, 96, -26, 152, -34, 200, -22,
+                250, -32, 290, -54, 306, -78, 322, -58, 352, -66, 420, -38, 540, -70);
+        rivers = new Path();
         streaks = new Path();
-        streaks.moveTo(46, -130);
-        streaks.quadTo(40, -100, 52, -82);
-        streaks.quadTo(62, -68, 54, -40);
-        streaks.moveTo(62, -136);
-        streaks.quadTo(84, -112, 82, -92);
-        streaks.quadTo(80, -76, 100, -58);
-        streaks.moveTo(36, -130);
-        streaks.quadTo(20, -112, 8, -106);
-        streaks.moveTo(276, -80);
-        streaks.quadTo(270, -62, 282, -50);
-        streaks.quadTo(292, -40, 286, -26);
+        river(74, -169, 58, -132, 66, -104, 36, -62, 2.2f, 5.5f);
+        river(84, -167, 100, -136, 94, -110, 126, -72, 1.8f, 4.5f);
+        river(36, -62, 20, -44, 34, -30, 22, -8, 5.5f, 3.0f);
+        river(283, -105, 292, -86, 276, -72, 284, -40, 1.6f, 3.6f);
 
         // 星夜：山坡上的小村子（y = 0 是屏幕底边）
         village = new Path();
@@ -372,7 +427,7 @@ final class ThemeArt {
 
     // ---------- 渐变 ----------
     private static LinearGradient[] skyG;
-    private static LinearGradient auroraG, auroraG2, rayG, sunG, lavaG;
+    private static LinearGradient auroraG, auroraG2, rayG, sunG, lavaG, riverG;
     private static RadialGradient irisG;
 
     private static void grads() {
@@ -388,8 +443,10 @@ final class ThemeArt {
         auroraG2 = Grad.linear(0, -1, 0, 1, new int[]{0x00b88cff, 0x60b88cff, 0x0060d8ff}, null);
         rayG = Grad.linear(0, 0, 0, 1, 0x4ce8fffa, 0x00e8fffa);
         sunG = Grad.linear(0, -66, 0, 66, new int[]{0xfffff07a, 0xffffa04c, 0xffff3f9a}, new float[]{0, 0.5f, 1});
-        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff080a14, 0xff111628, 0xff1c1d32, 0xff361826}, new float[]{0, 0.48f, 0.80f, 1});
-        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffff9848, 0xffc8301e, 0xff460810}, new float[]{0, 0.42f, 1});
+        skyG[C.TH_LAVA] = Grad.linear(0, 0, 0, 1, new int[]{0xff07060f, 0xff150d24, 0xff2b1233, 0xff58182e, 0xff8e2c1e},
+                new float[]{0, 0.40f, 0.66f, 0.84f, 1});
+        lavaG = Grad.linear(0, 0, 0, 1, new int[]{0xffffc45c, 0xfff0581c, 0xff7c120c}, new float[]{0, 0.34f, 1});
+        riverG = Grad.linear(0, -170, 0, 0, new int[]{0xfffff0a0, 0xffff9a2a, 0xffd8380e, 0x88801004}, new float[]{0, 0.30f, 0.72f, 1});
         irisG = Grad.radial(0, 0, 1, new int[]{0xffffd0ff, 0xffff3fc8, 0xff7a14a8, 0xff22003a}, new float[]{0, 0.3f, 0.7f, 1});
     }
 
@@ -577,7 +634,7 @@ final class ThemeArt {
             float y = y0 + wrap(rnd(i + 620) * (H + 60) - cam * 0.22, H + 60);
             shape(star4, x, y, 3 + 5 * tw, 3 + 5 * tw, 0, Pen.rgba(i % 2 == 0 ? 0xbfe8ff : 0xffd8f4, 0.4f + 0.6f * tw));
         }
-        galaxy(248, wrap(H * 0.2 + 100 - cam * 0.03, H + 240) - 100);
+        galaxy(240, wrap(H * 0.2 + 140 - cam * 0.03, H + 280) - 140);
         // 星座一个个亮起又淡下去
         for (int i = 0; i < STARS.length; i++) {
             float a = 0.5f + 0.5f * (float) Math.sin(time * 0.32 + i * 2.1);
@@ -599,22 +656,137 @@ final class ThemeArt {
     }
 
     /** 远处一个慢慢打转的旋涡星系（很小、很淡，不抢眼） */
+    /** 右上角的旋涡星系：一张开局生成的贴图，压扁、斜放、慢慢自转；放大贴出来自带一点虚化 */
     private void galaxy(float cx, float cy) {
-        if (cy < y0 - 40 || cy > y1 + 40) return;
-        p.glowCircle(cx, cy, 30, Grad.glow(0xc8a8ff), 0.42f);
-        int n = 0;
-        for (int arm = 0; arm < 2; arm++) {
-            for (int k = 2; k < 34; k++) {
-                float a = k * 0.2f + arm * PI + (float) time * 0.09f;
-                float r = k * 1.05f;
-                float ex = (float) Math.cos(a) * r, ey = (float) Math.sin(a) * r * 0.5f;
-                pts[n++] = cx + ex * 0.94f - ey * 0.34f;
-                pts[n++] = cy + ex * 0.34f + ey * 0.94f;
+        if (cy < y0 - 130 || cy > y1 + 130) return;
+        Canvas c = p.c;
+        float t = (float) time;
+        p.glowOvalRot(cx, cy, 118, 68, -24, Grad.glow(0x7a5cff), 0.24f);
+        p.glowOvalRot(cx - 12, cy + 6, 84, 40, -24, Grad.glow(0xff6ac8), 0.12f);
+        c.save();
+        c.translate(cx, cy);
+        c.rotate(-24);
+        c.scale(1, 0.56f);
+        c.rotate(t * 3.2f);
+        galaxyDst.set(-98, -98, 98, 98);
+        galaxyPaint.setAlpha(Pen.clamp255(p.ga));
+        c.drawBitmap(galaxyBmp, null, galaxyDst, galaxyPaint);
+        c.restore();
+        p.glowCircle(cx, cy, 26 + 2 * (float) Math.sin(t * 1.3f), Grad.glow(0xffdcae), 0.62f);
+        p.circle(cx, cy, 2.4f, 0xf0fffaf0);
+        for (int i = 0; i < 7; i++) {
+            float tw = 0.5f + 0.5f * (float) Math.sin(t * (1.1f + 0.3f * i) + i * 2.3f);
+            float x = cx + (rnd(i + 3500) - 0.5f) * 156, y = cy + (rnd(i + 3520) - 0.5f) * 86;
+            float sz = 1.4f + 3.2f * tw * (i < 3 ? 1.3f : 0.8f);
+            shape(star4, x, y, sz, sz, 0, Pen.rgba(i % 2 == 0 ? 0xdcecff : 0xffd6f0, 0.25f + 0.65f * tw));
+        }
+    }
+
+    private static Bitmap galaxyBmp;
+    private final RectF galaxyDst = new RectF();
+    private final Paint galaxyPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    private static float vnoise(float x, float y) {
+        int ix = (int) Math.floor(x), iy = (int) Math.floor(y);
+        float fx = x - ix, fy = y - iy;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        float a = lattice(ix, iy), b = lattice(ix + 1, iy), c = lattice(ix, iy + 1), d = lattice(ix + 1, iy + 1);
+        return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+    }
+
+    private static float lattice(int x, int y) {
+        int h = x * 374761393 + y * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        return ((h ^ (h >>> 16)) & 0xffff) / 65535f;
+    }
+
+    /** 两条对数螺旋臂 + 内侧的暗尘带 + 暖黄的核球，颜色从核心往外由金到粉紫再到蓝 */
+    private static Bitmap buildGalaxy() {
+        final int n = 256;
+        float[] r = new float[n * n], g = new float[n * n], b = new float[n * n], al = new float[n * n];
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                float u = (x + 0.5f) / n * 2 - 1, v = (y + 0.5f) / n * 2 - 1;
+                float d = (float) Math.sqrt(u * u + v * v);
+                if (d >= 1) continue;
+                float warp = (vnoise(u * 3.1f + 5, v * 3.1f + 9) - 0.5f) * 1.1f + (vnoise(u * 8f, v * 8f) - 0.5f) * 0.55f;
+                float phi = (float) (Math.atan2(v, u) - 2.7 * Math.log(d + 0.05)) + warp * 0.6f;
+                float arm = 0.5f + 0.5f * (float) Math.cos(2 * phi);
+                float arm2 = 0.5f + 0.5f * (float) Math.cos(2 * phi + 2.6f);
+                float clump = 0.35f + 1.2f * vnoise(u * 9f + 3, v * 9f + 1);
+                float edge = 1 - smooth((d - 0.62f) / 0.38f);
+                float armI = (arm * arm * arm * 1.1f + arm2 * arm2 * arm2 * arm2 * 0.28f) * (float) Math.exp(-d * 1.5f) * smooth(d / 0.16f) * clump;
+                float disk = (float) Math.exp(-d * 2.9f) * 0.5f;
+                float core = (float) Math.exp(-d * d / 0.012f), bulge = (float) Math.exp(-d * d / 0.07f) * 0.55f;
+                float lane = 0.5f + 0.5f * (float) Math.cos(2 * (phi - 0.95f));
+                lane = lane * lane * lane * lane * lane * lane * smooth((d - 0.1f) / 0.15f) * (0.3f + 1.1f * vnoise(u * 13f, v * 13f));
+                float inten = (armI * 1.75f + disk + bulge + core * 1.2f) * edge;
+                float m = smooth((d - 0.12f) / 0.32f), m2 = smooth((d - 0.45f) / 0.3f);
+                float cr = lerpf(lerpf(255, 222, m), 108, m2), cg = lerpf(lerpf(206, 128, m), 158, m2), cb = lerpf(lerpf(160, 255, m), 255, m2);
+                float w = Math.min(1, core * 1.2f + bulge * 0.7f);
+                cr = lerpf(cr, 255, w);
+                cg = lerpf(cg, 240, w);
+                cb = lerpf(cb, 214, w);
+                float dk = Math.min(0.82f, lane);
+                int i = y * n + x;
+                r[i] = lerpf(cr, 58, dk);
+                g[i] = lerpf(cg, 26, dk);
+                b[i] = lerpf(cb, 74, dk);
+                al[i] = Math.min(1, inten) * (1 - 0.45f * dk);
             }
         }
-        p.setStroke(p.mul(0x8cd8ccff, 1), 1.7f);
-        p.c.drawPoints(pts, 0, n, p.stroke);
-        p.circle(cx, cy, 2.6f, 0xccfff0ff);
+        // 沿着旋臂撒的星团：蓝白的年轻恒星和粉色的星云
+        java.util.Random rn = new java.util.Random(20);
+        int made = 0;
+        for (int tries = 0; tries < 6000 && made < 260; tries++) {
+            float u = rn.nextFloat() * 1.7f - 0.85f, v = rn.nextFloat() * 1.7f - 0.85f;
+            float d = (float) Math.sqrt(u * u + v * v);
+            if (d < 0.14f || d > 0.86f) continue;
+            float phi = (float) (Math.atan2(v, u) - 2.7 * Math.log(d + 0.05));
+            if (0.5f + 0.5f * (float) Math.cos(2 * phi) < 0.8f) continue;
+            boolean nebula = made % 13 == 0;
+            int px = (int) ((u + 1) * 0.5f * n), py = (int) ((v + 1) * 0.5f * n), rad = nebula ? 3 : 1;
+            float cr = nebula ? 255 : 224, cg = nebula ? 128 : 236, cb = nebula ? 196 : 255;
+            float peak = nebula ? 0.75f : 0.35f + 0.6f * rn.nextFloat() * (1 - d * 0.5f);
+            for (int dy = -rad; dy <= rad; dy++) {
+                for (int dx = -rad; dx <= rad; dx++) {
+                    int i = (py + dy) * n + px + dx;
+                    float k = peak * Math.max(0, 1 - (float) Math.sqrt(dx * dx + dy * dy) / (rad + 0.6f));
+                    if (k <= 0 || i < 0 || i >= n * n) continue;
+                    r[i] = lerpf(r[i], cr, k);
+                    g[i] = lerpf(g[i], cg, k);
+                    b[i] = lerpf(b[i], cb, k);
+                    al[i] = Math.min(1, al[i] + k * 0.7f);
+                }
+            }
+            made++;
+        }
+        // 轻轻糊一遍
+        int[] pix = new int[n * n];
+        for (int y = 1; y < n - 1; y++) {
+            for (int x = 1; x < n - 1; x++) {
+                float sa = 0, sr = 0, sg = 0, sb = 0;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int i = (y + dy) * n + x + dx;
+                        float wt = (dx == 0 ? 2 : 1) * (dy == 0 ? 2 : 1);
+                        float a = al[i] * wt;
+                        sa += a;
+                        sr += r[i] * a;
+                        sg += g[i] * a;
+                        sb += b[i] * a;
+                    }
+                }
+                if (sa <= 0.02f) continue;
+                pix[y * n + x] = Pen.clamp255(sa / 16) << 24 | (int) (sr / sa) << 16 | (int) (sg / sa) << 8 | (int) (sb / sa);
+            }
+        }
+        return Bitmap.createBitmap(pix, n, n, Bitmap.Config.ARGB_8888);
+    }
+
+    private static float lerpf(float a, float b, float u) {
+        return a + (b - a) * u;
     }
 
     private void constellation(float[] s, int[] links, float x, float y, float a) {
@@ -727,60 +899,135 @@ final class ThemeArt {
     // ---------- 岩浆末世 ----------
     private void lava() {
         Canvas c = p.c;
-        p.glowCircle(64, H * 0.12f, 170, Grad.glow(0x283458), 0.18f);
-        // 沉静幽暗烟云
-        for (int i = 0; i < 6; i++) {
-            float w = x1 - x0 + 220;
-            float x = x0 - 110 + wrap(rnd(i + 2500) * w + time * (4 + i * 1.7), w);
-            float y = y0 + wrap(rnd(i + 2510) * (H * 0.75f) - cam * 0.05, H * 0.75f) - 16;
-            p.ovalFill(x, y, 62, 14, 0x320a0d1a);
-            p.ovalFill(x - 30, y - 6, 30, 17, 0x320a0d1a);
-            p.ovalFill(x + 18, y - 11, 38, 21, 0x260c1020);
-        }
-        field(2520, 22, 1.8f, 0x46b8c4e0, 18, 6, 0.07f, 6); // 稀疏冷灰烬
-        atBottom(volcanoFar, 0xff1b2032);
         float pulse = 0.5f + 0.5f * (float) Math.sin(time * 2.2);
-        p.glowCircle(-16, H - 186, 32 + 5 * pulse, Grad.glow(0xa83226), 0.38f);
-        p.glowCircle(244, H - 150, 26 + 4 * (1 - pulse), Grad.glow(0xa83226), 0.34f);
-        atBottom(volcano, 0xff0e111d);
+        bloodMoon(238, H * 0.17f);
+        // 被地火从下面映红的烟云带
+        ashCloud(H * 0.09f, 5.5f, 2500, 1.0f);
+        ashCloud(H * 0.30f, 3.4f, 2510, 0.85f);
+        ashCloud(H * 0.52f, 7.0f, 2520, 0.6f);
+        field(2530, 16, 1.5f, 0x3cd8c4d0, 16, 6, 0.07f, 6); // 飘落的灰
+        // 地平线上的火光
+        p.glowOval(160, H - 70, 330, 190, Grad.glow(0xd8431c), 0.34f);
+
+        // 三层山：越远越偏红、越朦胧
         c.save();
         c.translate(0, H + 2);
-        p.stroke(streaks, Pen.rgba(0x7a1e18, 0.36f + 0.15f * pulse), 5.5f);
-        p.stroke(streaks, 0xc8eb6e34, 1.8f);
+        p.fill(volcanoFar, 0xff3c1630);
+        p.stroke(farRim, 0x70c8503c, 1.3f);
         c.restore();
-        erupt(52, H - 134, 2600, 10, 0.85f);
-        erupt(276, H - 84, 2660, 6, 0.58f);
-        // 克制的远景火星（不遮挡主角、平台与 Boss 弹幕）
-        field(2700, 14, 1.8f, 0x55e87a44, -26, 5, 0.18f, 8);
-        field(2820, 6, 2.4f, 0x48ffc878, -38, -6, 0.25f, 11);
-        // 底部幽暗岩浆海（锚定末世边界）
+        p.glowOval(160, H - 96, 300, 60, Grad.glow(0xa02c24), 0.30f); // 山间的热霾
+
+        plume(78, H - 170);
+        c.save();
+        c.translate(0, H + 2);
+        p.fill(volcano, 0xff1c0b1c);
+        p.stroke(volcanoRim, 0x88e0602c, 1.4f);
+        // 熔岩：先铺两层光晕，再画由亮黄渐变到暗红的熔岩带
+        p.stroke(streaks, Pen.rgba(0xff5a1c, 0.10f + 0.05f * pulse), 13);
+        p.stroke(streaks, Pen.rgba(0xff6a22, 0.20f + 0.08f * pulse), 7);
+        p.fillShader(rivers, riverG, 1);
+        c.restore();
+        p.glowCircle(78, H - 170, 34 + 8 * pulse, Grad.glow(0xff8a28), 0.85f);
+        p.glowCircle(285, H - 106, 19 + 4 * (1 - pulse), Grad.glow(0xff7a24), 0.7f);
+        erupt(78, H - 170, 2600, 9, 0.66f);
+        erupt(285, H - 106, 2660, 4, 0.40f);
+
+        // 岩浆海：后浪偏暗，山脚的黑岩插在中间，前浪最亮
         float top = H - 24;
+        wave(top - 9, 0.031f, -1.1, 2.6f, 0xff8c1c10);
+        c.save();
+        c.translate(0, H + 2);
+        p.fill(crags, 0xff0e0610);
+        p.stroke(cragsRim, 0xa0f06a28, 1.5f);
+        c.restore();
+        field(2700, 12, 1.7f, 0x70ff8c48, -26, 5, 0.18f, 8); // 上升的火星
+        field(2820, 5, 2.2f, 0x60ffd080, -38, -6, 0.25f, 11);
+
+        p.glowOval(160, H - 20, 290, 58, Grad.glow(0xff5a18), 0.40f);
         Path q = work;
         q.rewind();
         q.moveTo(x0, H + 20);
-        for (float x = x0; x <= x1 + 20; x += 20) {
-            float yy = top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.0f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.6f;
-            q.lineTo(x, yy);
-        }
-        q.lineTo(x1 + 20, H + 20);
+        for (float x = x0; x <= x1 + 14; x += 14) q.lineTo(x, top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.0f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.5f);
+        q.lineTo(x1 + 14, H + 20);
         q.close();
-        p.glowOval(160, H - 16, 260, 64, Grad.glow(0xa62418), 0.26f);
         c.save();
         c.clipPath(q);
         c.translate(0, top - 5);
-        c.scale(1, 44);
+        c.scale(1, 40);
         p.setShade(lavaG, Pen.clamp255(p.ga));
         c.drawRect(x0, 0, x1, 1, p.shade);
         c.restore();
-        p.stroke(q, 0xcceea858, 1.4f);
+        // 浮着的亮斑和几颗鼓起来又瘪下去的岩浆泡
         for (int i = 0; i < 6; i++) {
-            double cyc = time * (0.55 + rnd(i + 2900) * 0.4) + rnd(i + 2910) * 7;
+            float x = x0 - 40 + wrap(rnd(i + 2880) * (x1 - x0 + 80) + time * (5 + i) * (i % 2 == 0 ? 1 : -1), x1 - x0 + 80);
+            p.glowOval(x, top + 9 + rnd(i + 2890) * 10, 26 + rnd(i + 2895) * 22, 5, Grad.glow(0xffd060), 0.55f);
+        }
+        p.stroke(q, 0x66ffd890, 3.6f);
+        p.stroke(q, 0xeeffe0a0, 1.1f);
+        for (int i = 0; i < 4; i++) {
+            double cyc = time * (0.4 + rnd(i + 2900) * 0.3) + rnd(i + 2910) * 7;
             float u = (float) (cyc - Math.floor(cyc));
             int k = (int) Math.floor(cyc);
             float x = x0 + rnd((i * 37 + k * 13 + 2920) & 2047) * (x1 - x0);
-            float y = H - 12 + rnd(i + 2930) * 8;
-            if (u < 0.8f) p.circleInk(x, y - u * 5, 1.4f + u * 5.2f, 0xb8ff883c, 0.8f);
-            else p.circleStroke(x, y - 4, 5 + (u - 0.8f) * 34, Pen.rgba(0xffb858, (1 - u) / 0.2f * 0.7f), 1.3f);
+            float y = top + 6 + rnd(i + 2930) * 9;
+            float rr = 2 + 5 * u, a = u < 0.85f ? 1 : (1 - u) / 0.15f;
+            p.glowCircle(x, y, rr * 2.4f, Grad.glow(0xffb040), 0.5f * a);
+            p.ovalFill(x, y, rr, rr * 0.55f, Pen.rgba(0xffc050, 0.9f * a));
+            p.ovalFill(x - rr * 0.3f, y - rr * 0.18f, rr * 0.34f, rr * 0.16f, Pen.rgba(0xfff4c0, a));
+        }
+    }
+
+    /** 一层起伏的岩浆（后浪） */
+    private void wave(float top, float k, double speed, float amp, int argb) {
+        Path q = work;
+        q.rewind();
+        q.moveTo(x0, H + 20);
+        for (float x = x0; x <= x1 + 16; x += 16) q.lineTo(x, top + (float) Math.sin(x * k + time * speed) * amp + (float) Math.sin(x * k * 2.7 - time * speed * 1.6) * amp * 0.45f);
+        q.lineTo(x1 + 16, H + 20);
+        q.close();
+        p.fill(q, argb);
+    }
+
+    /** 天上被烟尘吞掉大半的血月：一圈暗红的光晕、黑色月面和下缘一弯被地火照亮的边 */
+    private void bloodMoon(float x, float y) {
+        p.glowCircle(x, y, 128, Grad.glow(0xc8342a), 0.34f);
+        p.glowCircle(x, y, 66, Grad.glow(0xff7a44), 0.55f);
+        p.circle(x, y, 40, 0xff1a0912);
+        p.glowCircle(x - 9, y + 12, 30, Grad.glow(0x7a1c22), 0.55f);
+        p.circle(x + 11, y - 9, 7, 0x2a000000);
+        p.circle(x - 14, y - 4, 4.5f, 0x22000000);
+        Canvas c = p.c;
+        p.rect.set(x - 40, y - 40, x + 40, y + 40);
+        p.setStroke(p.mul(0x55ff8a50, 1), 4.5f);
+        c.drawArc(p.rect, 20, 160, false, p.stroke);
+        p.setStroke(p.mul(0xffffb070, 1), 1.6f);
+        c.drawArc(p.rect, 34, 126, false, p.stroke);
+    }
+
+    /** 一条缓慢横移的烟云带：上面是暗的云团，下缘映着地火 */
+    private void ashCloud(float y, float speed, int seed, float k) {
+        float w = x1 - x0 + 300;
+        for (int i = 0; i < 3; i++) {
+            float x = x0 - 150 + wrap(rnd(seed + i) * 60 + i * w / 3 + time * speed, w);
+            float yy = y + (rnd(seed + 3 + i) - 0.5f) * 30;
+            float rx = 74 + rnd(seed + 6 + i) * 46;
+            p.glowOval(x + 6, yy + 9, rx * 0.86f, 11, Grad.glow(0xff5226), 0.20f * k);
+            p.glowOval(x, yy, rx, 19, Grad.glow(0x0c0614), 0.92f * k);
+            p.glowOval(x - rx * 0.4f, yy - 7, rx * 0.55f, 17, Grad.glow(0x0c0614), 0.8f * k);
+            p.glowOval(x + rx * 0.35f, yy - 4, rx * 0.5f, 14, Grad.glow(0x0c0614), 0.7f * k);
+        }
+    }
+
+    /** 火口升起的黑烟柱 */
+    private void plume(float cx, float cy) {
+        for (int i = 9; i >= 0; i--) {
+            float u = wrap(time * 0.065 + i / 10.0, 1);
+            float a = Math.min(1, u * 7) * (1 - u);
+            float x = cx + u * u * 74 + (float) Math.sin(time * 0.8 + i * 2.1) * 7 * u;
+            float y = cy - 6 - u * 168;
+            float rr = 11 + u * 36;
+            p.glowCircle(x, y, rr, Grad.glow(0x120816), 0.95f * a);
+            if (u < 0.3f) p.glowCircle(x, y + rr * 0.35f, rr * 0.8f, Grad.glow(0xff6020), 0.55f * (1 - u / 0.3f) * Math.min(1, u * 9));
         }
     }
 
@@ -796,37 +1043,214 @@ final class ThemeArt {
     }
 
     // ---------- 深空 / 深海彩蛋：有什么睁开眼看着你 ----------
-    /** t = 彩蛋进行的秒数；(hx, hy) 是主角在屏幕上的位置。画在背景之上、游戏画面之下 */
-    void gaze(int th, View2 v, double clock, float t, float hx, float hy) {
+    /** 惊恐演出的进度：秒数（-1 = 没被吓到）、瞪大、瞳孔收缩（带过冲）、紧闭、发抖幅度 */
+    private float fearF = -1, fearWide, fearShrink, fearShut, fearJx, fearJy;
+
+    /** t = 彩蛋进行的秒数；(hx, hy) 是主角在屏幕上的位置；fear = 看见飞龙 / 血遁后的秒数。画在背景之上、游戏画面之下 */
+    void gaze(int th, View2 v, double clock, float t, float hx, float hy, float fear) {
         if (t < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
         build();
         grads();
         begin(v, 0, clock);
         float end = (float) C.GAZE_T;
         float e = clamp(t / 1.2f, 0, 1) * clamp((end - t) / 1.4f, 0, 1);
-        if (e <= 0) return;
         float open = clamp((t - 0.6f) / 1.1f, 0, 1) * clamp((end - 0.5f - t) / 0.9f, 0, 1);
         open = open * open * (3 - 2 * open);
         if (t > 3.6f && t < 3.86f) open *= 1 - 0.93f * (float) Math.sin((t - 3.6f) / 0.26f * PI); // 眨一下
+        fearF = fear;
+        float jolt = 0, gone = 0;
+        if (fear >= 0) {
+            fearWide = smooth(fear / 0.07f);
+            float k = clamp((fear - 0.04f) / 0.22f, 0, 1) - 1;
+            fearShrink = 1 + k * k * (2.9f * k + 1.9f); // 缩过头再弹回来一点
+            fearShut = smooth((fear - 1.15f) / 0.3f);
+            gone = smooth((fear - 1.3f) / 0.75f);
+            float tremble = fearWide * (1 - fearShut);
+            fearJx = (float) Math.sin(fear * 83) * 1.7f * tremble;
+            fearJy = (float) Math.sin(fear * 101 + 1) * 1.1f * tremble;
+            jolt = (float) Math.sin(clamp(fear / 0.22f, 0, 1) * PI);
+            e = 1 - gone;
+            open = open + (1 - open) * fearWide;
+            open *= 1 - fearShut;
+        } else {
+            fearWide = fearShrink = fearShut = fearJx = fearJy = 0;
+        }
+        if (e <= 0) return;
         boolean space = th == C.TH_SPACE;
         p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(space ? 0x04000c : 0x000c14, (space ? 0.55f : 0.45f) * e));
         float cx = 160, cy = H * (space ? 0.29f : 0.34f);
         float lx = clamp((hx - cx) / 150, -1, 1), ly = clamp((hy - cy) / 260, -1, 1);
+        if (fear >= 0) focusLines(cx, cy, fear);
+        Canvas c = p.c;
+        c.save();
+        // 往后一缩；之后整个身子缩回黑暗深处
+        c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
+        c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
         if (space) voidEye(cx, cy, e, open, lx, ly);
-        else cthulhu(cx, cy + (1 - e) * 30, e, open, lx, ly);
+        else cthulhu(cx, cy + (fear >= 0 ? 0 : (1 - e) * 30), e, open, lx, ly);
+        if (fear >= 0) fearMarks(cx, space ? cy : cy + 4, space, fear, e);
+        c.restore();
     }
 
-    /** 彩蛋的低语：单独画在游戏画面之上，不被踏板挡住 */
-    void gazeWhisper(int th, View2 v, double clock, float t) {
-        if (t < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
-        float a = clamp((t - 1.7f) / 0.5f, 0, 1) * clamp(((float) C.GAZE_T - 1.2f - t) / 0.6f, 0, 1);
+    /** 动漫里“大惊失色”的集中线：从四周扎向眼睛 */
+    private void focusLines(float cx, float cy, float f) {
+        float a = smooth(f / 0.05f) * (1 - smooth((f - 0.45f) / 0.5f));
         if (a <= 0) return;
-        boolean space = th == C.TH_SPACE;
-        float ga0 = p.ga;
-        p.ga = ga0 * a;
-        p.inkText(space ? "……虚空之主在看着你" : "……深处有什么睁开了眼", 160 + (float) Math.sin(clock * 31) * 0.7f,
-                v.H * (space ? 0.29f : 0.34f) + (space ? 96 : 116), 14, space ? 0xffffb8f0 : 0xffc8ffb0, 4, Pen.BOLD);
-        p.ga = ga0;
+        int frame = (int) (f * 18);
+        for (int i = 0; i < 44; i++) {
+            float ang = (i + rnd(i * 7 + frame * 53 + 2700)) * TAU / 44;
+            float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
+            float in = 108 + 62 * rnd(i * 13 + frame * 31 + 2760);
+            float wdt = 1.2f + 3.2f * rnd(i + 2820);
+            Path q = work;
+            q.rewind();
+            q.moveTo(cx + ca * in, cy + sa * in * 0.8f);
+            q.lineTo(cx + ca * 430 - sa * wdt * 3, cy + sa * 430 + ca * wdt * 3);
+            q.lineTo(cx + ca * 430 + sa * wdt * 3, cy + sa * 430 - ca * wdt * 3);
+            q.close();
+            p.fill(q, Pen.rgba(0xf4eaff, 0.17f * a));
+        }
+    }
+
+    /** 额头上的阴沉竖线和一大滴冷汗 */
+    private void fearMarks(float cx, float cy, boolean space, float f, float e) {
+        float a = smooth((f - 0.12f) / 0.2f) * e;
+        if (a <= 0) return;
+        float top = cy - (space ? 62 : 54);
+        for (int i = 0; i < 13; i++) {
+            float x = cx - 54 + i * 9 + fearJx * 0.5f;
+            float len = (16 + 26 * rnd(i + 2900)) * smooth((f - 0.12f - i * 0.012f) / 0.3f);
+            if (len > 1) p.line(x, top, x, top + len, Pen.rgba(space ? 0x7a7ae0 : 0x3a8ab0, 0.62f * a), i % 3 == 0 ? 2.6f : 1.5f);
+        }
+        float sx = cx + (space ? 86 : 66), sy = cy - (space ? 34 : 26) + 30 * smooth((f - 0.25f) / 1.0f);
+        sweatDrop(sx, sy, 1.25f * smooth((f - 0.2f) / 0.12f), a);
+    }
+
+    /**
+     * 吓到瞳孔收缩的动漫眼：眼白一下子露出来，虹膜缩成小圈、瞳孔缩成针尖，高光乱颤，眼白爬上血丝。
+     * 画在当前原点上；(rx, ry) 是眼睛半宽半高
+     */
+    private void shockEye(float rx, float ry, float iris, int irisCol, float lx, float ly, float e) {
+        Canvas c = p.c;
+        float f = fearF, s = fearShrink;
+        c.save();
+        c.scale(rx, ry);
+        p.fill(almond, Pen.rgba(0xfbf7ff, e));
+        c.clipPath(almond);
+        p.ovalFill(0, -1.05f, 1.25f, 0.72f, Pen.rgba(0x3a2a6a, 0.34f * e)); // 上眼睑投下的阴影
+        c.scale(1f / rx, 1f / ry);
+        for (int i = 0; i < 9; i++) {
+            float side = i % 2 == 0 ? -1 : 1;
+            float y = (rnd(i + 2950) - 0.5f) * ry * 1.1f;
+            float x = side * rx * 0.94f, xm = side * rx * (0.62f - 0.1f * rnd(i + 2970)), xe = side * rx * (0.46f - 0.14f * rnd(i + 2990));
+            float ym = y * 0.7f + (rnd(i + 3010) - 0.5f) * ry * 0.4f;
+            float va = 0.55f * e * smooth((f - 0.06f) / 0.2f);
+            p.line(x, y, xm, ym, Pen.rgba(0xe0405a, va), 1.3f);
+            p.line(xm, ym, xe, ym + (rnd(i + 3030) - 0.5f) * ry * 0.3f, Pen.rgba(0xe0405a, va * 0.7f), 0.8f);
+        }
+        float ix = lx * rx * 0.2f + fearJx * 1.5f, iy = ly * ry * 0.18f + fearJy * 1.5f;
+        float r = iris * (1.5f - 0.88f * s);
+        p.circle(ix, iy, r, Pen.rgba(irisCol, e));
+        p.circleStroke(ix, iy, r, Pen.rgba(0x14001e, e), 2.0f);
+        p.circleStroke(ix, iy, r * 0.62f, Pen.rgba(0x14001e, 0.45f * e), 1.0f);
+        p.circle(ix, iy, Math.max(1.5f, iris * (0.55f - 0.42f * s)), Pen.rgba(0x0a0010, e)); // 针尖一样的瞳孔
+        float hx = (float) Math.sin(f * 61) * 1.6f, hy = (float) Math.cos(f * 73) * 1.6f;
+        p.circle(ix - r * 0.55f + hx, iy - r * 0.55f + hy, iris * 0.24f, Pen.rgba(0xffffff, e));
+        p.circle(ix + r * 0.6f - hy, iy + r * 0.5f + hx, iris * 0.13f, Pen.rgba(0xffffff, e));
+        c.restore();
+        c.save();
+        c.scale(rx, ry);
+        p.stroke(almond, Pen.rgba(0x14001e, e), 0.085f);
+        c.restore();
+    }
+
+    /** 动漫式的眼神特写：一条斜切的分镜横扫进来，里面是瞪大的眼睛和骤缩的瞳孔。盖在游戏画面之上，不会被巨龙挡住 */
+    private void cutIn(View2 v, float f, boolean space, boolean blood) {
+        float in = smooth(f / 0.13f), out = smooth((f - 1.12f) / 0.24f);
+        if (out >= 1) return;
+        Canvas c = p.c;
+        float left = v.x0 - 14, right = v.x1 + 14, w = right - left;
+        float cy = v.H * 0.23f, half = 47, sl = 9;
+        int edge = blood ? 0xff4058 : space ? 0xff5ad0 : 0x5affd0;
+        c.save();
+        c.translate(-(1 - in) * w + out * out * w, 0);
+        Path q = work;
+        q.rewind();
+        q.moveTo(left, cy - half + sl);
+        q.lineTo(right, cy - half - sl);
+        q.lineTo(right, cy + half - sl);
+        q.lineTo(left, cy + half + sl);
+        q.close();
+        p.fill(q, Pen.rgba(space ? 0x0c0016 : 0x001216, 0.95f));
+        c.save();
+        c.clipPath(q);
+        // 横向速度线
+        int frame = (int) (f * 24);
+        for (int i = 0; i < 30; i++) {
+            float ly = cy - half - sl + (half + sl) * 2 * rnd(i + 3100);
+            float len = 40 + 110 * rnd(i + 3140);
+            float x = left + wrap(rnd(i + 3180) * 900 - f * (700 + 500 * rnd(i + 3220)) + frame * 7, w + len) - len;
+            p.line(x, ly, x + len, ly, Pen.rgba(edge, 0.10f + 0.22f * rnd(i + 3260)), 1f + 2f * rnd(i + 3300));
+        }
+        // 眼睛：闪白一下睁到最大，末尾死死闭上
+        float open = smooth(f / 0.09f) * (1 - smooth((f - 0.98f) / 0.16f));
+        float quiver = 1 + 0.05f * (float) Math.sin(f * 74) * (1 - smooth((f - 0.7f) / 0.4f));
+        float pop = 1 + 0.16f * (1 - smooth((f - 0.05f) / 0.3f)) + 0.05f * f;
+        if (space) {
+            c.save();
+            c.translate(160 + fearJx, cy + fearJy);
+            if (open > 0.06f) shockEye(94 * pop, 33 * pop * quiver * open, 21, 0xff3cc8, 0, 0.3f, 1);
+            else p.line(-94, 0, 94, 0, Pen.rgba(edge, 1), 3.4f);
+            c.restore();
+        } else {
+            for (int s = -1; s <= 1; s += 2) {
+                c.save();
+                c.translate(160 + s * 62 * pop + fearJx * s, cy + fearJy);
+                c.rotate(-s * 9f);
+                if (open > 0.06f) shockEye(47 * pop, 29 * pop * quiver * open, 15, 0x7cc818, 0, 0.3f, 1);
+                else p.line(-47, 0, 47, 0, Pen.rgba(edge, 1), 3.4f);
+                c.restore();
+            }
+        }
+        // 眼上方垂下来的阴沉竖线
+        for (int i = 0; i < 46; i++) {
+            float x = left + w * (i + rnd(i + 3340)) / 46f;
+            float len = (10 + 30 * rnd(i + 3390)) * smooth((f - 0.14f) / 0.35f);
+            float top = cy - half + sl - 2 * sl * (x - left) / w;
+            p.line(x, top, x, top + len, Pen.rgba(space ? 0x6a62d8 : 0x2a8aa8, 0.75f), 1.6f);
+        }
+        c.restore();
+        p.stroke(q, Pen.rgba(edge, 1), 3.2f);
+        p.line(left, cy - half + sl - 6, right, cy - half - sl - 6, Pen.rgba(0xffffff, 0.75f), 1.4f);
+        p.line(left, cy + half + sl + 6, right, cy + half - sl + 6, Pen.rgba(0xffffff, 0.75f), 1.4f);
+        sweatDrop(space ? 280 : 292, cy - 14 + 26 * smooth((f - 0.25f) / 0.9f), 1.2f * smooth((f - 0.18f) / 0.12f), 1);
+        c.restore();
+    }
+
+    private void sweatDrop(float x, float y, float s, float a) {
+        if (s <= 0) return;
+        Canvas c = p.c;
+        c.save();
+        c.translate(x, y);
+        c.scale(s, s);
+        Path q = work2;
+        q.rewind();
+        q.moveTo(0, -16);
+        q.cubicTo(3, -9, 10, -3, 10, 4);
+        q.cubicTo(10, 10, 5.5f, 14, 0, 14);
+        q.cubicTo(-5.5f, 14, -10, 10, -10, 4);
+        q.cubicTo(-10, -3, -3, -9, 0, -16);
+        q.close();
+        p.fill(q, Pen.rgba(0xbfeaff, 0.95f * a));
+        p.stroke(q, Pen.rgba(0x2a5c96, 0.9f * a), 1.8f);
+        p.ovalFill(-4, 3, 2.4f, 4.4f, Pen.rgba(0xffffff, a));
+        c.restore();
+    }
+
+    /** 被吓到时的瞳孔特写：单独画在游戏画面之上，不被踏板挡住 */
+    void gazeShock(int th, View2 v, float fear, boolean blood) {
+        if (fear < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
+        cutIn(v, fear, th == C.TH_SPACE, blood);
     }
 
     private static final float[] SMALL_EYES = {42, -64, 0.9f, 282, -44, 0.7f, 268, 70, 1, 52, 76, 0.6f};
@@ -852,10 +1276,10 @@ final class ThemeArt {
             c.translate(cx, hoverY);
             c.scale(0.8f + 0.2f * e, 0.8f + 0.2f * e);
             for (int s = -1; s <= 1; s += 2) {
-                float flap = (float) Math.sin(t * 1.25f + s * 0.28f);
+                float flap = (float) Math.sin(t * 1.25f + s * 0.28f) * (1 - fearWide);
                 c.save();
                 c.scale(s, 1);
-                c.rotate(flap * 7.5f - (1f - e) * 26f, ax, ay);
+                c.rotate(flap * 7.5f - (fearF >= 0 ? 24f * fearShrink : (1f - e) * 26f), ax, ay);
                 ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh, wA, ea.cfVoidWing, false);
                 c.restore();
             }
@@ -891,6 +1315,12 @@ final class ThemeArt {
 
         // 5) 中央噬魂独目：随主角移动的黑洞竖瞳 + 旋转魔法阵虹膜
         float rx = 64f, ry = Math.max(1.5f, 34f * open);
+        if (fearF >= 0 && open > 0.12f) {
+            c.save();
+            c.translate(cx + fearJx, eyeCy + fearJy);
+            shockEye(rx * (1 + 0.1f * fearWide), ry * (1 + 0.36f * fearWide), 17f, 0xff42d4, lx, ly, e);
+            c.restore();
+        } else {
         c.save();
         c.translate(cx, eyeCy);
         c.scale(rx, ry);
@@ -926,23 +1356,28 @@ final class ThemeArt {
         p.setStroke(p.mul(Pen.rgba(0xff9ae8, 0.88f * e), 1), 1.8f);
         c.drawArc(p.rect, 195, 150, false, p.stroke);
         c.drawArc(p.rect, 15, 150, false, p.stroke);
+        }
 
         // 6) 四周游离眨眼的卫星小邪眼
         float[] small = SMALL_EYES;
         for (int i = 0; i < small.length; i += 3) {
             float s = small[i + 2];
             float o = clamp(open * 1.6f - 0.3f - i * 0.05f, 0, 1) * ((time + i * 0.7) % 3.1 < 0.14 ? 0.1f : 1);
+            if (fearF >= 0) o = 1 - smooth((fearF - 0.45f - i * 0.025f) / 0.14f); // 小眼睛吓得最先闭上
             float x = small[i], y = hoverY + small[i + 1];
             p.glowCircle(x, y, 22 * s, Grad.glow(0xc040ff), 0.55f * e * o);
             p.ovalFill(x, y, 11 * s, 6 * s * o, Pen.rgba(0xff6ad8, 0.9f * e));
-            if (o > 0.4f) p.ovalFill(x + lx * 3, y + ly * 1.6f, 1.6f * s, 5 * s * o, Pen.rgba(0x12001c, e));
+            if (fearF >= 0 && o > 0.4f) {
+                p.ovalFill(x, y, 9 * s, 6.5f * s * o, Pen.rgba(0xffffff, e));
+                p.circle(x + lx * 3 + fearJx, y + ly * 1.6f + fearJy, 1.4f * s, Pen.rgba(0x12001c, e));
+            } else if (o > 0.4f) p.ovalFill(x + lx * 3, y + ly * 1.6f, 1.6f * s, 5 * s * o, Pen.rgba(0x12001c, e));
         }
     }
 
     private void cthulhu(float cx, float cy, float e, float open, float lx, float ly) {
         Canvas c = p.c;
         float t = (float) time;
-        float drift = (float) Math.sin(t * 1.05f) * 5f;
+        float drift = (float) Math.sin(t * 1.05f) * 5f * (1 - fearWide);
         c.save();
         c.translate(cx, cy + drift);
 
@@ -978,6 +1413,7 @@ final class ThemeArt {
             float long_ = 88f + 46f * (float) Math.sin((i + 0.5f) * PI / 6f);
             float w = (float) Math.sin(t * 1.15f + i * 1.35f) * 18f;
             float side = (i - 2.5f) * 11f;
+            long_ *= 1 - 0.3f * fearShrink; // 触须吓得缩起来
             Path q = work;
             q.rewind();
             q.moveTo(bx, 38f);
@@ -1005,6 +1441,14 @@ final class ThemeArt {
             float x = s * ex;
             p.glowCircle(x, ey, 38f, Grad.glow(0xaaff3a), 0.78f * e * open);
             float h = Math.max(1f, 13.5f * open);
+            if (fearF >= 0 && open > 0.12f) {
+                c.save();
+                c.translate(x + s * 3 * fearWide + fearJx, ey + fearJy);
+                c.rotate(-s * 8f);
+                shockEye(22f * (1 + 0.18f * fearWide), h * (1 + 0.5f * fearWide), 7.5f, 0x8ad020, lx, ly, e);
+                c.restore();
+                continue;
+            }
             c.save();
             c.translate(x, ey);
             c.rotate(-s * 12f);
@@ -1025,6 +1469,8 @@ final class ThemeArt {
             float long_ = 54f + 22f * (float) Math.sin((i + 0.5f) * PI / 4f);
             float w = (float) Math.sin(t * 1.45f + i * 1.6f) * 11f;
             float side = (i - 1.5f) * 9f;
+            long_ *= 1 - 0.45f * fearShrink;
+            w += fearJx * 2.5f;
             Path q = work;
             q.rewind();
             q.moveTo(bx, 32f);
@@ -1230,31 +1676,6 @@ final class ThemeArt {
         }
     }
 
-    /** 场景名：弹出来、停一会儿、飘着淡掉。t = 换场后的秒数 */
-    void title(int th, float t, float cx, float cy) {
-        float life = (float) C.THEME_TITLE_T;
-        if (t < 0.12f || t >= life) return;
-        build();
-        float u = (t - 0.12f) / 0.34f;
-        float sc = u >= 1 ? 1 : Ui3.back(u);
-        float a = clamp((life - t) / 0.45f, 0, 1);
-        float ga0 = p.ga;
-        p.ga = ga0 * a;
-        Canvas c = p.c;
-        c.save();
-        c.translate(cx, cy - (1 - a) * 18);
-        c.scale(sc, sc);
-        int acc = ACCENT[th];
-        p.glowOval(0, 4, 120, 46, Grad.glow(dark(th) ? 0x1a1440 : 0xffffff), 0.6f);
-        p.inkText(Game.themeName(th), 0, 0, 44, 0xff000000 | acc, 9, Pen.BLACK);
-        p.inkText(SUB[th], 0, 36, 14, 0xffffffff, 4, Pen.BOLD);
-        float tw = (float) Math.sin(t * 9);
-        shape(star4, -68, -12, 9 + 2 * tw, 9 + 2 * tw, 0, 0xffffffff);
-        shape(star4, 70, 10, 7 - 2 * tw, 7 - 2 * tw, 0, 0xffffffff);
-        shape(star4, 56, -24, 4 + tw, 4 + tw, 0, 0xff000000 | acc);
-        c.restore();
-        p.ga = ga0;
-    }
 
     // ---------- 平台皮肤（只在做贴图时调用；左上角为原点，可画到 x -4..w+4、y -7..h+9） ----------
     /** 每个场景里四种平台的 {上色, 下色, 描边}：颜色的含义不变（绿 = 普通、蓝 = 移动、棕 = 易碎、白 = 一踩就没） */
@@ -1279,8 +1700,8 @@ final class ThemeArt {
                     {0xff1c5a4a, 0xff0c2e2a, 0xff5cff9a}, {0xff1c3c70, 0xff0c1c40, 0xff4fd4ff},
                     {0xff5a3018, 0xff2e1608, 0xffff9a3c}, {0xffffffff, 0xffe8d8ff, 0xffff6ee0}},
             { // 岩浆末世（黑曜石冷调板材 + 亮边轮廓，一眼分清地形与前景动作）
-                    {0xff4b5e7a, 0xff222b3e, 0xff9cb6db}, {0xff489bb0, 0xff1c4d63, 0xff82f0ff},
-                    {0xff9a6e54, 0xff4d3228, 0xffd2a082}, {0xffebf2fc, 0xffa0b2cd, 0xff6b80a2}},
+                    {0xff514864, 0xff1a1424, 0xffc4b4e0}, {0xff2e8ca0, 0xff0e3446, 0xff7cf0ff},
+                    {0xff98644a, 0xff3c2018, 0xffe0a47c}, {0xfff2f0fc, 0xffaea8c8, 0xff7a719a}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
@@ -1392,21 +1813,12 @@ final class ThemeArt {
                 }
                 break;
             }
-            case C.TH_LAVA: { // 雕琢黑曜石砖倒角与克制内敛的微光石纹（干净不糊前景）
-                p.line(6, h - 2.6f, w - 6, h - 2.6f, 0x52090c16, 1.8f);
-                p.line(w * 0.28f, h - 4.4f, w * 0.28f, h - 1.3f, Pen.rgba(line, 0.36f), 1.1f);
-                p.line(w * 0.72f, h - 4.4f, w * 0.72f, h - 1.3f, Pen.rgba(line, 0.36f), 1.1f);
-                Path crack = p.begin();
-                crack.moveTo(8, h * 0.66f);
-                crack.lineTo(15, h * 0.52f);
-                crack.lineTo(22, h * 0.70f);
-                crack.moveTo(w - 22, h * 0.70f);
-                crack.lineTo(w - 15, h * 0.52f);
-                crack.lineTo(w - 8, h * 0.66f);
-                int veinGlow = type == Entities.P_MOVING ? 0x554eeeff : type == Entities.P_WHITE ? 0x48b8d0ee : 0x5eff8840;
-                int veinCore = type == Entities.P_MOVING ? 0x99bffaff : type == Entities.P_WHITE ? 0x78ffffff : 0x98ffd28c;
-                p.stroke(crack, veinGlow, 2.2f);
-                p.stroke(crack, veinCore, 0.95f);
+            case C.TH_LAVA: { // 黑曜石板：底缝里透出一线熔光，两端各一道切面，干净耐看
+                int seam = type == Entities.P_MOVING ? 0x4ee8ff : type == Entities.P_WHITE ? 0xd8e8ff : type == Entities.P_BROWN ? 0xffb060 : 0xff6a28;
+                p.line(9, h - 2.8f, w - 9, h - 2.8f, Pen.rgba(seam, 0.30f), 3.6f);
+                p.line(w * 0.24f, h - 2.8f, w * 0.76f, h - 2.8f, Pen.rgba(seam, 0.95f), 1.3f);
+                p.line(8, 2.4f, 5, h * 0.62f, Pen.rgba(0xffffff, 0.16f), 1.2f);
+                p.line(w - 8, 2.4f, w - 5, h * 0.62f, Pen.rgba(0x000000, 0.28f), 1.2f);
                 break;
             }
             case C.TH_NEON: // 中间一道发光的刻度
@@ -1597,11 +2009,4 @@ final class ThemeArt {
         meteorShower(v, 0, clock, 1);
     }
 
-    /** 弹出动画的缓动 */
-    private static final class Ui3 {
-        static float back(float u) {
-            float c1 = 2.0f, c3 = c1 + 1, q = u - 1;
-            return 1 + c3 * q * q * q + c1 * q * q;
-        }
-    }
 }
