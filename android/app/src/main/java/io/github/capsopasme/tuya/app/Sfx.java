@@ -94,6 +94,8 @@ final class Sfx {
             case Snd.ULT_BOOM:
             case Snd.INK_CLEAVE:
             case Snd.ZA_WARUDO:
+            case Snd.BURN:
+            case Snd.GAZE_FEAR:
                 return true;
             default:
                 return false;

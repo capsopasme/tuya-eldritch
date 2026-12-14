@@ -55,6 +55,20 @@ public final class Game {
     public double themeT = 99, themeX, themeY;
     /** 这次换场要不要放慢动作：只有正常蹦跳时吃到才慢放，飞行途中顺路收的不打断速度感 */
     private boolean themeSlow;
+    /** 这次换场光波 / 燃烧要演多久；burning = 旧场景正像纸一样烧掉 */
+    public double themeDur = C.THEME_T;
+    public boolean burning;
+    /** 进末世之前在哪个场景：打完 Boss 烧回这里 */
+    private int lavaBackTheme = C.TH_PAPER;
+    /** 燃烧的起火点（屏幕坐标）和各自晚几“像素”才着；burnMax = 全屏烧完时的火线位置 */
+    public static final int BURN_SPOTS = 4;
+    public final double[] burnX = new double[BURN_SPOTS], burnY = new double[BURN_SPOTS], burnD = new double[BURN_SPOTS];
+    public double burnMax;
+    /** Boss 化烟：冒出后的秒数（>= SMOKE_T 就散尽了）、位置（屏幕坐标）和死法 */
+    public double smokeT = 99, smokeX, smokeY;
+    public int smokeKind;
+    /** 伏诛演出时钟的快慢（时间切变） */
+    private double killClock = 1;
     /** 进入岩浆末世后的真实秒数（控制 JOJO 时停慢动作 + 旧日支配者短暂窥探叠层） */
     public double lavaEnterT = 99;
     double nextOrbAt, themeR;
@@ -64,6 +78,9 @@ public final class Game {
     public double meteorT = 99;
     /** 深空 / 深海彩蛋：虚空之主 / 克苏鲁睁眼的进行时间（< 0 = 没在看） */
     public double gazeT = -1;
+    /** 凝视的眼睛看见飞龙 / 血遁后的惊恐秒数（-1 = 还没被吓到），以及吓到它的是不是血遁 */
+    public double gazeFearT = -1;
+    public boolean gazeFearBlood;
     private double gazeCd;
 
     // 岩浆末世
@@ -72,8 +89,10 @@ public final class Game {
     public int bonus;
     private int orbSinceLava;
     private boolean lavaSeen;
-    private double nextDinoSc, flipT = -1;
-    private int dinoJumps, flipDir = 1;
+    private double nextDinoSc;
+    private int dinoJumps;
+    /** 骑恐龙时这一跳的“划水”节奏倍率（颠得越高划得越久） */
+    private double rideScale = 1;
     /** 跳下来跑开的小恐龙（画面用，屏幕坐标）：dinoRunT = 跑了多久；scared = 是挨打吓跑的，否则是挥手告别 */
     public double dinoRunT = 99, dinoRunX, dinoRunY;
     public int dinoRunDir = 1;
@@ -195,6 +214,9 @@ public final class Game {
         swimLate = 0;
         trickDir = 1;
         blinkY0 = blinkDist = blinkGhostY = 0;
+        meteorChain = 0;
+        meteorNext = false;
+        blinkCharge = C.BLINK_CHARGE;
         lives = 0;
         reviveT = lifeT = luckT = 99;
         luck = false;
@@ -218,11 +240,17 @@ public final class Game {
         comboT = 99;
         theme = themeFrom = C.TH_PAPER;
         themeT = 99;
+        themeDur = C.THEME_T;
+        burning = false;
+        lavaBackTheme = C.TH_PAPER;
+        smokeT = 99;
+        killClock = 1;
         lavaEnterT = 99;
         themeR = 0;
         themeBagN = 0;
         meteorT = 99;
         gazeT = -1;
+        gazeFearT = -1;
         gazeCd = 0;
         boss.reset();
         bonus = 0;
@@ -230,7 +258,6 @@ public final class Game {
         lavaSeen = false;
         nextDinoSc = 0;
         dinoJumps = 0;
-        flipT = -1;
         dinoRunT = 99;
         holding = false;
         clearLavaSkills();
@@ -653,6 +680,7 @@ public final class Game {
             shake = shake > 0.05 ? shake * (dt == STEP ? EXP_6 : Math.exp(-6 * dt)) : 0;
             return;
         }
+        double realDt = dt;
         dt *= flowRate(dt);
         lastDt = dt;
         t += dt;
@@ -660,11 +688,34 @@ public final class Game {
         double cam0 = camY;
         if (phase == PLAY) stepPlay(dt, axis);
         else stepFalling(dt);
-        boss.step(this, dt);
+        // 伏诛演出走自己的时钟：定格、猛地切开、悬停、爆散……世界的慢放和它一起切变
+        double bossDt = boss.phase == Boss.DYING ? realDt * killClock : dt;
+        boss.step(this, bossDt);
+        if (smokeT < C.SMOKE_T) smokeT += bossDt;
         if (phase == PLAY) stepLavaSkills(dt);
         // Boss 停在屏幕上方跟着镜头走：战斗中子弹也按屏幕坐标飞，镜头上移时不会打空
         if (boss.active() && camY != cam0) for (int i = 0; i < bullets.size(); i++) bullets.get(i).y += camY - cam0;
         stepWorld(dt);
+        // 斩杀的慢放里，白闪还是按真实时间褪掉，不然一直白蒙蒙地盖着碎裂和烟雾
+        if (boss.phase == Boss.DYING && realDt > dt && flash > 0) flash = Math.max(0, flash - (realDt - dt) * 2.4);
+    }
+
+    /** 伏诛演出的速度曲线：{演出时钟, 倍速}，中间线性过渡。极慢 → 骤快 → 悬停 → 再爆开，靠反差出张力 */
+    private static final double[][] KILL_ANIME = {
+            {0, 0.14}, {0.07, 0.14}, {0.10, 2.5}, {0.42, 2.5}, {0.50, 0.16}, {0.60, 0.16}, {0.66, 2.4},
+            {0.85, 2.4}, {0.89, 0.16}, {0.99, 0.16}, {1.04, 2.4}, {1.35, 2.0}, {1.70, 0.8}, {2.40, 1.0}};
+    private static final double[][] KILL_SHOT = {
+            {0, 0.2}, {0.06, 0.2}, {0.12, 0.8}, {1.35, 2.2}, {1.62, 2.2}, {1.66, 0.3}, {1.745, 0.3},
+            {1.76, 0.17}, {1.85, 0.17}, {1.91, 2.2}, {2.15, 1.2}, {2.40, 1.0}};
+
+    /** 伏诛演出进行到 t 时的倍速 */
+    public static double killRate(int kind, double t) {
+        double[][] k = kind == Boss.KILL_SHOTS ? KILL_SHOT : KILL_ANIME;
+        if (t <= k[0][0]) return k[0][1];
+        for (int i = 1; i < k.length; i++) {
+            if (t <= k[i][0]) return lerp(k[i - 1][1], k[i][1], (t - k[i - 1][0]) / (k[i][0] - k[i - 1][0]));
+        }
+        return 1;
     }
 
     private static double smooth(double u) {
@@ -707,16 +758,12 @@ public final class Game {
             // 奥义起手刹那慢动作蓄力
             if (skillKind == I_LAVA_ULT && skillT < 0.36)
                 s = Math.min(s, skillT < 0.24 ? 0.3 : lerp(0.3, 1, smooth((skillT - 0.24) / 0.12)));
-            // 旧日支配者伏诛：飞龙 / 血遁水墨极意慢动作处决
+            // 旧日支配者伏诛：时间切变。世界最多快到 1.35 倍（主角不至于失控），演出时钟可以更快
             if (boss.phase == Boss.DYING) {
-                if (boss.killKind == Boss.KILL_DRAGON || boss.killKind == Boss.KILL_BLOOD) {
-                    double target = boss.t < 0.45 ? 0.24
-                            : boss.t < 1.15 ? lerp(0.24, 0.42, smooth((boss.t - 0.45) / 0.7))
-                            : lerp(0.42, 1, smooth((boss.t - 1.15) / 1.55));
-                    s = Math.min(s, target);
-                } else if (boss.t < 1) {
-                    s = Math.min(s, lerp(0.35, 1, smooth((boss.t - 0.4) / 0.6)));
-                }
+                double r = killRate(boss.killKind, boss.t);
+                killClock = r;
+                if (r < 1) s = Math.min(s, r);
+                else if (s >= 1) s = Math.min(r, 1.35);
             }
         } else slowAfter = 0;
         timeScale = s;
@@ -1310,12 +1357,7 @@ public final class Game {
             f.life = 0.55 + 0.25 * swimLate;
             f.n = 2;
         }
-        if (dd.dino && dd.swim > 0.3) {
-            // 恐龙弹跳：和蹦床一样的层层淡出残影
-            f.col = 0x86d957;
-            f.life = 0.3;
-            f.n = 2;
-        }
+        if (dd.dino) f.life *= 0.34; // 骑恐龙时弹得勤：残影收得快些，别在身后糊成一根柱子
         addFx(f);
     }
 
@@ -1357,7 +1399,6 @@ public final class Game {
             shockwave(x, y, 420, 3, 0xd8ecff, 1, 0.32, 0);
             shockwave(x, y, 300, 6, 0x1b1f3a, 1, 0.4, 0.02);
             burst(x, y, 12, 0, 0, TAU, 140, 400, 300, 1.4, 2.5, 5.5, 0.4, 0.7, 10, SH_SD, MOON_COLS);
-            popText(x, y - 26, "破!", 26, 0x1b1f3a, 0, 0.8);
             shake = Math.max(shake, 5);
             return;
         }
@@ -1371,7 +1412,6 @@ public final class Game {
             shockwave(x, y, 290, 2.5, OCTO_WAVE_B[dd.octoTier], 1, 0.3, 0.04);
             glow(x, y, 48, OCTO_GLOW[dd.octoTier], 0.2, 0);
             burst(x, y, 12, 0, 0, TAU, 120, 360, 450, 1.4, 2.8, 5.8, 0.4, 0.7, 10, SH_DS, octoCols());
-            popText(x, y - 26, "墨!", 24, OCTO_TEXT[dd.octoTier], 0, 0.75);
             shake = Math.max(shake, 4.5);
             return;
         }
@@ -1380,14 +1420,12 @@ public final class Game {
             shockwave(x, y, 340, 2.5, 0x7df0ff, 1, 0.3, 0.04);
             glow(x, y, 56, 0xbe78ff, 0.22, 0);
             burst(x, y, 14, 0, 0, TAU, 140, 420, 600, 1.3, 3.5, 6.5, 0.4, 0.7, 10, SH_SD, FXC11);
-            popText(x, y - 26, "POW!", 24, 0xc77dff, 0, 0.8);
             shake = Math.max(shake, 6);
             return;
         }
         shockwave(x, y, 420, 5, 0xffd65c, 1, 0.36, 0);
         glow(x, y, 50, 0xfff0aa, 0.2, 0);
         burst(x, y, 12, 0, 0, TAU, 120, 380, 700, 1.2, 3.5, 6.5, 0.4, 0.7, 10, SH_SD, FXC12);
-        popText(x, y - 26, "POW!", 24, 0xff8a3d, 0, 0.8);
         shake = Math.max(shake, 5);
     }
 
@@ -1426,7 +1464,6 @@ public final class Game {
             glow(x, y, 70, 0xff8fb0, 0.3, 0);
             rays(x, y, 12, 0, (TAU * 11) / 12, 80, 3.4, 0xff7aa0, 0.36, 0);
             burst(x, y, 14, 0, -PI * 0.95, -PI * 0.05, 120, 340, 260, 1.6, 3.5, 6.5, 0.6, 1.0, 10, SH_HEART, cols);
-            popText(x, y - 46, "生命 +1", 26, 0xff6e96, 0, 0.9);
             flash = Math.max(flash, 0.18);
             flashCol = 0xffc0d4;
             shake = Math.max(shake, 3);
@@ -1442,7 +1479,6 @@ public final class Game {
             rays(x, y, 16, 0, (TAU * 15) / 16, 110, 3.4, 0xffe27a, 0.42, 0);
             burst(x, y, 12, 0, 0, TAU, 120, 380, 220, 1.5, 3.5, 6.5, 0.6, 1.1, 12, SH_LEAF, cols);
             burst(x, y, 14, 0.04, 0, TAU, 140, 420, 220, 1.5, 3, 6, 0.6, 1.1, 12, SH_SSD, cols);
-            popText(x, y - 50, "好运!!", 30, 0x5fd14a, 0, 0.9);
             flash = Math.max(flash, 0.22);
             flashCol = 0xeaffc8;
             shake = Math.max(shake, 4);
@@ -1455,7 +1491,6 @@ public final class Game {
             beam(x, y, 26, 150, 0xffe66e, 0.3, 0);
             rays(x, y - 4, 9, -PI * 0.92, -PI * 0.08, 84, 3.6, 0xffce28, 0.34, 0);
             burst(x, y - 6, 12, 0, -PI * 0.95, -PI * 0.05, 140, 430, 900, 1.2, 4, 7, 0.5, 0.85, 16, SH_SSD, cols);
-            popText(x, y - 40, "BOING!", 24, 0xffd93b, 0, 0.8);
             shake = Math.max(shake, 3.5);
             ghostT = 0.3;
         } else if (type == I_TRAMP) {
@@ -1467,7 +1502,6 @@ public final class Game {
             rays(x, y - 6, 15, -PI * 0.99, -PI * 0.01, 140, 4.4, 0xffffff, 0.42, 0);
             rays(x, y - 6, 11, -PI * 0.95, -PI * 0.05, 100, 6, 0xff5c5c, 0.36, 0);
             burst(x, y - 8, 22, 0, -PI * 0.97, -PI * 0.03, 230, 660, 1000, 1.1, 4.5, 8, 0.6, 1.0, 24, SH_SSD, cols);
-            popText(x, y - 48, "SUPER BOING!!", 28, 0xff6b6b, 0, 0.8);
             shake = Math.max(shake, 8);
             flash = Math.max(flash, 0.3);
             flashCol = 0xffffff;
@@ -1479,7 +1513,6 @@ public final class Game {
             glow(x, y, 54, 0xbeebff, 0.22, 0);
             rays(x, y, 12, 0, (TAU * 11) / 12, 66, 3.2, 0x96deff, 0.34, 0);
             burst(x, y, 16, 0, 0, TAU, 90, 280, 140, 2.2, 3.5, 6.5, 0.5, 0.8, 8, SH_DS, cols);
-            popText(x, y - 48, "WHIRR!", 22, 0x7fd0ff, 0, 0.8);
             shake = Math.max(shake, 2.5);
             flash = Math.max(flash, 0.12);
             flashCol = 0xc8ebff;
@@ -1493,7 +1526,6 @@ public final class Game {
             rays(x, y, 14, 0, (TAU * 13) / 14, 82, 3.6, 0xffb02e, 0.36, 0);
             burst(x, y + 16, 12, 0, PI * 0.12, PI * 0.88, 160, 460, 300, 1.6, 5, 9, 0.35, 0.6, 18, SH_FIRE, cols);
             burst(x, y, 12, 0, 0, TAU, 120, 360, 500, 1.4, 4, 7, 0.5, 0.85, 10, SH_SD, cols);
-            popText(x, y - 52, "BOOM!", 26, 0xff8a3d, 0, 0.8);
             shake = Math.max(shake, 6);
             flash = Math.max(flash, 0.26);
             flashCol = 0xffc878;
@@ -1513,7 +1545,6 @@ public final class Game {
             beam(x, y - 40, 46, 760, 0xcfe6ff, 0.55, D);
             rays(x, y, 16, 0, (TAU * 15) / 16, 150, 2.2, 0xd8ecff, 0.42, D);
             burst(x, y, 22, D, 0, TAU, 160, 520, 160, 1.6, 2.5, 6, 0.6, 1.1, 10, SH_SSD, MOON_COLS);
-            popText(x, y - 58, "夜遁!!", 36, 0x1b1f3a, D, 0.9);
             shake = Math.max(shake, 8);
             flash = Math.max(flash, 0.3);
             flashCol = 0xe8f2ff;
@@ -1545,7 +1576,6 @@ public final class Game {
                 double sp = 140 + rnd() * 280;
                 feather(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 1.2 + rnd() * 0.7, true, D);
             }
-            popText(x, y - 58, "暗翼!!", 36, 0xc77dff, D, 0.9);
             shake = Math.max(shake, 11);
             flash = Math.max(flash, 0.42);
             flashCol = 0x461482;
@@ -1567,7 +1597,6 @@ public final class Game {
                 double sp = 120 + rnd() * 260;
                 feather(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 1.1 + rnd() * 0.7, false, 0);
             }
-            popText(x, y - 56, "飞翼!!", 34, 0xffd84a, 0, 0.8);
             shake = Math.max(shake, 9);
             flash = Math.max(flash, 0.55);
             flashCol = 0xffecaa;
@@ -1615,7 +1644,6 @@ public final class Game {
     private static final int[] OCTO_GLOW = {0x7dffb8, 0xc59bff, 0x5ef2e6};
     private static final int[] OCTO_FLASH = {0xd0ffe8, 0xe6d4ff, 0xc8fff6};
     private static final int[] OCTO_TEXT = {0x1fa87a, 0x7a4cd0, 0x22b8b0};
-    private static final String[] OCTO_NAME = {"青章鱼之力", "紫章鱼之力!", "赤章鱼之力!!"};
 
     private int[] octoInk() {
         return OCTO_INK_T[dd.octoTier];
@@ -1656,7 +1684,6 @@ public final class Game {
         spiral(x, y, 4, 110 * pw, 3.2, rnd() * TAU, 6, OCTO_WAVE_A[tr], 0.56, 0);
         rays(x, y, 16, 0, (TAU * 15) / 16, 130 * pw, 3.8, OCTO_WAVE_B[tr], 0.42, 0);
         burst(x, y, 20, 0, 0, TAU, 140, 440, 260, 1.5, 3, 6.5, 0.55, 1.0, 12, SH_DS, octoCols());
-        popText(x, y - 52, OCTO_NAME[tr], 32, OCTO_TEXT[tr], 0, 0.9);
         shake = Math.max(shake, 7);
         flash = Math.max(flash, 0.3);
         flashCol = OCTO_FLASH[tr];
@@ -1736,7 +1763,7 @@ public final class Game {
             if (d.trick == TRICK_TRAMP && d.swim > 0.3) {
                 // 划水的多重残像按“走过的距离”均匀出层（而不是按时间），这样在最高点慢下来的时候层也不会叠成一团
                 double dist = Math.hypot(d.x - ghostX, d.y - ghostY);
-                if ((ghostCd <= 0 && dist >= CENTER * (1.3 - 0.3 * swimLate)) || ghostCd < -0.14) {
+                if ((ghostCd <= 0 && dist >= CENTER * (1.3 - 0.3 * swimLate) * (d.dino ? 1.9 : 1)) || ghostCd < -0.14) {
                     ghostCd = ghostGap;
                     ghostX = d.x;
                     ghostY = d.y;
@@ -1917,7 +1944,6 @@ public final class Game {
         glow(x, y, 150, 0xff8fb0, 0.45, 0);
         rays(x, y, 20, 0, (TAU * 19) / 20, 160, 4.2, 0xff7aa0, 0.5, 0);
         rays(x, y, 12, 0.15, 0.15 + (TAU * 11) / 12, 110, 2.6, 0xffffff, 0.42, 0.05);
-        popText(x, fell ? y - 70 : y - 56, "复活!!", 36, 0xff5c8a, 0, 1.0);
         shake = Math.max(shake, 9);
         flash = Math.max(flash, 0.55);
         flashCol = 0xffd0de;
@@ -1960,7 +1986,6 @@ public final class Game {
         glow(x, y, 36, 0xfff2b0, 0.18, delay);
         burst(x, y, 12, delay, 0, TAU, 160, 460, 500, 1.4, 4, 8, 0.35, 0.7, 12, SH_FIRE, FIRE_COLS);
         burst(x, y, 8, delay, 0, TAU, 120, 380, 600, 1.3, 2.5, 5, 0.5, 0.9, 10, SH_SD, EMBER);
-        popText(x, y - 26, rnd() < 0.5 ? "BOOM!" : "燃!", 24, 0xff6a2a, delay, 0.75);
         shake = Math.max(shake, 7);
     }
 
@@ -2052,7 +2077,6 @@ public final class Game {
         rays(x, y, 14, 0.11, 0.11 + (TAU * 13) / 14, 160, 3, 0xfff2b0, 0.45, D + 0.03);
         burst(x, y, 34, D, 0, TAU, 240, 760, 260, 1.4, 4, 9, 0.6, 1.3, 16, SH_FD, FIRE_COLS);
         burst(x, y, 16, D, 0, TAU, 160, 520, 300, 1.2, 2.5, 5, 0.9, 1.6, 20, SH_SD, EMBER);
-        popText(x, y - 64, "化龙!!", 44, 0xff5a1e, D, 1.1);
         shake = Math.max(shake, 15);
         flash = Math.max(flash, 0.7);
         flashCol = 0xff6a1e;
@@ -2086,7 +2110,6 @@ public final class Game {
                     0, 0, 2.6 + rnd() * 2.4, 8, EMBER[(int) (rnd() * 4)], life);
         }
         burst(x, y, 24, 0, 0, TAU, 200, 600, 400, 1.4, 4, 8, 0.6, 1.1, 20, SH_FD, FIRE_COLS);
-        popText(x, y - 50, "龙吼!!", 34, 0xff5a1e, 0, 0.9);
         shake = Math.max(shake, 12);
         flash = Math.max(flash, 0.45);
         flashCol = 0xff8a3a;
@@ -2471,7 +2494,6 @@ public final class Game {
         shockwave(x, y, 420, 6, 0x4a0812, 1, 0.34, 0);
         shockwave(x, y, 300, 2, 0xe0405a, 1, 0.28, 0.03);
         glow(x, y, 50, 0x8a1424, 0.2, 0);
-        popText(x, y - 26, rnd() < 0.5 ? "湮!" : "灭!", 26, 0x6a0c1a, 0, 0.7);
         shake = Math.max(shake, 5);
     }
 
@@ -2594,7 +2616,6 @@ public final class Game {
         dust(x, y, 90, 90, 30, true, 2.2, 0, D + 0.03, 1.0, x, y, 0, 0, false);
         burst(x, y, 24, D, 0, TAU, 240, 760, 300, 1.4, 3, 7, 0.6, 1.2, 16, SH_SHARD, BLOOD_SHARD);
         burst(x, y, 12, D, 0, TAU, 160, 520, 260, 1.3, 2, 4.5, 0.7, 1.3, 20, SH_SD, BLOOD_COLS);
-        popText(x, y - 64, "血遁!!", 44, 0x7a0c1c, D, 1.1);
         shake = Math.max(shake, 15);
         flash = Math.max(flash, 0.6);
         flashCol = 0x16020a;
@@ -2649,7 +2670,6 @@ public final class Game {
         dust(x, y, 50, 50, 30, true, 3.4, 0, 0, 1.0, x, y, 0, 0, false);
         dust(x, y, 80, 80, 26, true, 1.8, 0, 0.04, 0.6, x, y, 0, 0, true); // 一小撮粉末聚成小海星
         burst(x, y, 18, 0, 0, TAU, 200, 600, 400, 1.4, 2.5, 6, 0.6, 1.1, 20, SH_SHARD, BLOOD_SHARD);
-        popText(x, y - 50, "雷爆!!", 34, 0x7a0c1c, 0, 0.9);
         shake = Math.max(shake, 12);
         flash = Math.max(flash, 0.4);
         flashCol = 0x8a1424;
@@ -2784,7 +2804,6 @@ public final class Game {
         shockwave(x, y, 300, 2.5, 0xa8e04a, 1, 0.38, 0.05);
         glow(x, y, 90, 0x9a5ac8, 0.35, 0);
         burst(x, y, 16, 0, 0, TAU, 80, 300, -60, 1.6, 2, 4.5, 0.8, 1.4, 14, SH_DS, SPORE_COLS);
-        popText(x, y - 50, "倒霉!!", 32, 0x7a3aa8, 0, 1.0);
         shake = Math.max(shake, 5);
         flash = Math.max(flash, 0.22);
         flashCol = 0xd8c0ff;
@@ -2825,11 +2844,9 @@ public final class Game {
     /** 史诗级道具池（权重）：飞翼、紫黑飞翼、暗夜斗篷、变身药剂、暗红血铠 */
     static final int[] CHEST_POOL = {I_WINGS, I_DARK, I_CLOAK, I_DRAGON, I_BLOOD};
     static final double[] CHEST_W = {0.26, 0.24, 0.2, 0.15, 0.15};
-    static final String[] CHEST_NAME = {"宝箱 · 飞翼", "宝箱 · 紫黑飞翼", "宝箱 · 暗夜斗篷", "宝箱 · 赤焰飞龙", "宝箱 · 暗红血铠"};
     /** 普通道具池（权重）：喷气背包、螺旋桨帽、蹦床、弹簧 */
     static final int[] CHEST_PLAIN_POOL = {I_JET, I_PROP, I_TRAMP, I_SPRING};
     static final double[] CHEST_PLAIN_W = {0.34, 0.30, 0.20, 0.16};
-    static final String[] CHEST_PLAIN_NAME = {"宝箱 · 喷气背包", "宝箱 · 螺旋桨帽", "宝箱 · 蹦床", "宝箱 · 弹簧"};
 
     /** 宝箱开出的结果（调试 / 测试用）：0 = 史诗道具，1 = 普通道具，2 = 生命 -1 */
     public int chestKind;
@@ -2879,29 +2896,28 @@ public final class Game {
             chestKind = 0;
             int k = pickWeighted(CHEST_W, rng.next());
             chestItem = CHEST_POOL[k];
-            chestFx(x, y, CHEST_NAME[k], true);
+            chestFx(x, y, true);
             sfx(Snd.CHEST);
             startFlight(chestItem);
         } else {
             chestKind = 1;
             int k = pickWeighted(CHEST_PLAIN_W, rng.next());
             chestItem = CHEST_PLAIN_POOL[k];
-            chestFx(x, y, CHEST_PLAIN_NAME[k], false);
+            chestFx(x, y, false);
             sfx(Snd.CHEST_PLAIN);
             if (chestItem == I_SPRING || chestItem == I_TRAMP) boost(chestItem);
             else startFlight(chestItem);
         }
     }
 
-    /** 开出好东西：箱子炸开，金币和木屑四溅，金光冲天，头顶亮出开到的道具名 */
-    void chestFx(double x, double y, String name, boolean epic) {
+    /** 开出好东西：箱子炸开，金币和木屑四溅，金光冲天（开到什么看接下来的动效，不再弹字） */
+    void chestFx(double x, double y, boolean epic) {
         if (!epic) {
             // 普通道具：箱子弹开，金币和木屑蹦出来，没有光柱
             shockwave(x, y, 380, 5, 0xffd65c, 1, 0.38, 0);
             glow(x, y, 70, 0xffe27a, 0.28, 0);
             burst(x, y, 9, 0, -PI * 0.95, -PI * 0.05, 160, 400, 900, 1.2, 3, 5, 0.5, 0.9, 16, SH_SSD, CHEST_COLS);
             burst(x, y, 6, 0, -PI, 0, 100, 300, 900, 1.2, 2.4, 4, 0.5, 0.8, 16, SH_SHARD, CHEST_WOOD);
-            popText(x, y - 70, name, 20, 0xb08a3c, 0.05, 1.0);
             shake = Math.max(shake, 3);
             return;
         }
@@ -2912,7 +2928,6 @@ public final class Game {
         rays(x, y, 18, -PI, 0, 120, 3.6, 0xffd65c, 0.45, 0);
         burst(x, y, 14, 0, -PI * 0.95, -PI * 0.05, 200, 520, 900, 1.2, 3.5, 6, 0.6, 1.0, 16, SH_SSD, CHEST_COLS);
         burst(x, y, 8, 0, -PI, 0, 120, 360, 900, 1.2, 2.6, 4.4, 0.5, 0.8, 16, SH_SHARD, CHEST_WOOD);
-        popText(x, y - 92, name, 22, 0xd89a1c, 0.05, 1.2);
     }
 
     private static final int[] CHEST_WOOD = {0xa8683a, 0x7a4622, 0xffd65c};
@@ -2926,7 +2941,6 @@ public final class Game {
         shockwave(x, y, 340, 5, 0x5a1a3a, 1, 0.42, 0);
         burst(x, y, 8, 0, -PI * 0.9, -PI * 0.1, 80, 220, 500, 1.4, 2.5, 4.5, 0.6, 1.0, 12, SH_SHARD, CHEST_WOOD);
         burst(x, y, lost ? 6 : 10, 0.05, -PI * 0.8, -PI * 0.2, 60, 160, 700, 1.2, 4, 6, 0.8, 1.1, 10, SH_HEART, CURSE_COLS);
-        popText(x, y - 50, lost ? "生命 -1" : "致命诅咒!!", lost ? 26 : 32, 0x8a2a4a, 0, 1.0);
         shake = Math.max(shake, lost ? 7 : 11);
         flash = Math.max(flash, lost ? 0.25 : 0.45);
         flashCol = 0x5a1a3a;
@@ -3007,7 +3021,7 @@ public final class Game {
                 sfx(Snd.TRAMP);
             }
             if (d.dino) dinoBounce(d.x, bestY, 1.5);
-            startTrick(bestIt.type == I_SPRING ? TRICK_SPRING : TRICK_TRAMP);
+            else startTrick(bestIt.type == I_SPRING ? TRICK_SPRING : TRICK_TRAMP);
             // 弹簧 / 蹦床也算道具：冲到顶以后慢慢飘下来
             d.glide = C.GLIDE_T * 0.8;
             d.glideCol = bestIt.type == I_SPRING ? GL_GOLD : GL_FIRE;
@@ -3162,7 +3176,8 @@ public final class Game {
 
     void startTrick(int kind) {
         Hero d = dd;
-        if (d.state != NORMAL || d.dino) return;
+        if (d.state != NORMAL) return;
+        if (d.dino) kind = TRICK_TRAMP; // 骑着恐龙永远是蹦床那套划水，不团身翻
         d.trick = kind;
         d.trickT = 0;
         trickRoll = 0;
@@ -3192,13 +3207,16 @@ public final class Game {
     /** 划水结束站稳的一瞬间：一圈淡粉的水墨环 + 几颗粉金色的小星星，不抢戏 */
     private void swimFinishFx() {
         Hero d = dd;
-        double cx = d.x, cy = d.y - CENTER;
-        ring(cx, cy);
-        inkRing(cx, cy, 520, 4, 0xff9ab8, 0.5, 0.5, 0);
-        glow(cx, cy, 70, 0xfff0aa, 0.26, 0);
+        double cx = d.x, cy = d.y - CENTER - (d.dino ? 22 + d.hop : 0);
+        int stars = d.dino ? 4 : 10; // 骑恐龙一跳亮一次相，收着点
+        if (!d.dino) {
+            ring(cx, cy);
+            inkRing(cx, cy, 520, 4, 0xff9ab8, 0.5, 0.5, 0);
+            glow(cx, cy, 70, 0xfff0aa, 0.26, 0);
+        }
         if (fx.size() < 280) {
-            for (int i = 0; i < 10; i++) {
-                double a = i / 10.0 * TAU + rnd() * 0.3, sp = 130 + rnd() * 150;
+            for (int i = 0; i < stars; i++) {
+                double a = i / (double) stars * TAU + rnd() * 0.3, sp = 130 + rnd() * 150;
                 part(i % 3 == 0 ? Fx.S_STAR : Fx.S_DOT, cx + Math.cos(a) * 28, cy + Math.sin(a) * 22, Math.cos(a) * sp, Math.sin(a) * sp * 0.8, 60, 2.4,
                         2.6 + rnd() * 2, (rnd() - 0.5) * 10, i % 2 == 0 ? 0xff9ab8 : 0xffe27a, 0.45 + rnd() * 0.25);
             }
@@ -3213,11 +3231,6 @@ public final class Game {
 
     void trickStep(double dt, int st) {
         Hero d = dd;
-        if (d.dino) { // 骑着恐龙不做体操：四肢和残影由 dinoStep 管
-            d.trick = TRICK_NONE;
-            d.tuck = d.flare = 0;
-            return;
-        }
         if (d.trick == TRICK_NONE || st != NORMAL) {
             d.trick = TRICK_NONE;
             if (d.swim != 0) { // 被打断：四肢很快收回来
@@ -3237,6 +3250,11 @@ public final class Game {
         int k = d.trick - 1;
         d.trickT += dt;
         double t = d.trickT, t0 = C.TRICK_STRETCH[k], t1 = C.TRICK_OPEN[k], t2 = C.TRICK_END[k];
+        if (d.dino) { // 同一套动作，节奏压到一次颠起落回鞍上的时间里
+            t0 = C.RIDE_STRETCH * rideScale;
+            t1 = C.RIDE_OPEN * rideScale;
+            t2 = C.RIDE_END * rideScale;
+        }
         double tuckT, flareT, pose;
         double roll = 0;
         double swimK = 0;
@@ -3302,9 +3320,20 @@ public final class Game {
     double vortexPhase;
     /** 闪现的本次飞行（调试 / 测试用）：从起点到终点的像素距离 */
     public double blinkDist;
+    /** 本次闪现的蓄力时间（彩蛋续上的那几次长一点） */
+    public double blinkCharge = C.BLINK_CHARGE;
+    /** 陨石连闪彩蛋：这一串里的第几次（0 = 不是陨石闪现）、落点上是否正悬着下一块碎片、它的中心位置 */
+    public int meteorChain;
+    public boolean meteorNext;
+    public double meteorNextX, meteorNextY;
+    double meteorChainP = C.METEOR_CHAIN_P; // 测试里可以改成必出 / 不出
+    private double meteorChainPts;
 
     void startBlink(double ux, double uy, boolean white) {
         Hero d = dd;
+        meteorChain = 0;
+        meteorNext = false;
+        blinkCharge = C.BLINK_CHARGE;
         d.blinkWhite = white;
         d.state = BLINK;
         d.stateT = 0;
@@ -3324,6 +3353,33 @@ public final class Game {
     void startMeteor(double x, double y) {
         sfx(Snd.METEOR);
         startBlink(x, y, true);
+        meteorChain = 1;
+        meteorChainPts = 0;
+        rollMeteorChain();
+    }
+
+    /** 落点上正好还有一块：就地接着闪 */
+    private void chainMeteor() {
+        Hero d = dd;
+        int n = meteorChain;
+        blinkLandFx(d.x, d.y);
+        itemFx(I_METEOR, d.x, d.y - CENTER);
+        shake = Math.max(shake, 10 + 3 * n);
+        flash = Math.max(flash, 0.55);
+        sfx(Snd.METEOR);
+        startBlink(d.x, d.y - CENTER, true);
+        meteorChain = n + 1;
+        blinkCharge = C.METEOR_CHAIN_CHARGE;
+        rollMeteorChain();
+    }
+
+    private void rollMeteorChain() {
+        meteorNext = meteorChain < C.METEOR_CHAIN_MAX && rng.next() < meteorChainP;
+        if (!meteorNext) return;
+        Hero d = dd;
+        double x = (d.x + d.vx / 12) % W; // 闪现途中横向速度按 e^(-12t) 衰减，总共再漂 vx / 12
+        meteorNextX = x < 0 ? x + W : x;
+        meteorNextY = blinkY0 - blinkDist - CENTER;
     }
 
     void blinkStep(double dt) {
@@ -3331,14 +3387,14 @@ public final class Game {
         double t = d.stateT;
         d.vx *= dt == STEP ? EXP_12 : Math.exp(-12 * dt);
         d.x += d.vx * dt;
-        if (t < C.BLINK_CHARGE) {
+        if (t < blinkCharge) {
             // 蓄力：轻轻下沉一点点再定住，像弹弓被拉满
             d.vy = 0;
-            d.y = blinkY0 + Math.sin(t / C.BLINK_CHARGE * PI) * 7;
-            blinkChargeFx(dt, t / C.BLINK_CHARGE);
+            d.y = blinkY0 + Math.sin(t / blinkCharge * PI) * 7;
+            blinkChargeFx(dt, t / blinkCharge);
             return;
         }
-        double u = clamp((t - C.BLINK_CHARGE) / C.BLINK_FLY, 0, 1);
+        double u = clamp((t - blinkCharge) / C.BLINK_FLY, 0, 1);
         double e = 1 - (1 - u) * (1 - u) * (1 - u); // 先快后慢
         double prev = d.y;
         d.y = blinkY0 - blinkDist * e;
@@ -3375,6 +3431,10 @@ public final class Game {
 
     void endBlink() {
         Hero d = dd;
+        if (meteorNext) {
+            chainMeteor();
+            return;
+        }
         d.state = NORMAL;
         d.stateT = 0;
         d.shield = C.BLINK_SHIELD_T;
@@ -3490,8 +3550,11 @@ public final class Game {
         f.col = d.blinkWhite ? 2 : 1;
         f.life = 0.55;
         addFx(f);
-        int pts = (int) Math.round(d.blinkPts);
-        popText(x, cy - 80, (d.blinkWhite ? "陨石 +" : "闪现 +") + pts + "分", 26, d.blinkWhite ? 0xffffff : 0x16b8d8, 0.05, 1.1);
+        // 连闪时数字是这一串累计的，一次比一次大
+        double total = d.blinkPts;
+        if (meteorChain > 0) total = meteorChainPts += d.blinkPts;
+        int pts = (int) Math.round(total);
+        popText(x, cy - 80, "+" + pts, 26 + 6 * Math.max(0, meteorChain - 1), d.blinkWhite ? 0xffffff : 0x16b8d8, 0.05, 1.1);
         shake = Math.max(shake, 9);
         flash = Math.max(flash, 0.4);
         flashCol = d.blinkWhite ? 0xffffff : 0xd8fbff;
@@ -3566,12 +3629,6 @@ public final class Game {
     }
 
     // ---------- 幻境水晶球：换场景 ----------
-    private static final String[] THEME_NAME = {"纸页", "星夜", "雪原", "深空", "深海", "樱花", "霓虹", "岩浆末世"};
-
-    public static String themeName(int th) {
-        return THEME_NAME[th];
-    }
-
     /**
      * 下一个要换到的场景：洗牌袋，一轮里每个场景出现一次（错过水晶球不消耗），不会连着抽到现在这个。
      */
@@ -3591,8 +3648,8 @@ public final class Game {
 
     /** 打开水晶球：从它的位置扩开一圈光波，扫过的地方换成新场景。want = 球里装着的场景 */
     void openOrb(double x, double y, int want) {
-        if (themeT < C.THEME_TITLE_T || theme == C.TH_LAVA) {
-            // 末世里打完 Boss 才能出去；上一次换场还没演完（高速飞行时会接连撞上几个）：只冒一下星光，不连着切
+        if (themeT < themeBusyT() || theme == C.TH_LAVA || gazeFearT >= 0) {
+            // 末世里打完 Boss 才能出去；上一次换场还没演完（高速飞行时会接连撞上几个），或者正在演眼睛受惊：只冒一下星光
             burst(x, y, 10, 0, 0, TAU, 120, 320, 120, 2.2, 2.6, 5, 0.4, 0.8, 8, SH_SSD, THEME_COLS[theme]);
             sfx(Snd.PICKUP);
             return;
@@ -3602,8 +3659,12 @@ public final class Game {
 
     /** 从 (x, y) 扩开光波换到 next 场景；进出岩浆末世时顺带开关那一关的规则 */
     void changeTheme(double x, double y, int next) {
+        if (next == C.TH_LAVA && theme != C.TH_LAVA) lavaBackTheme = theme;
+        burning = false;
+        themeDur = C.THEME_T;
         themeSlow = dd.state == NORMAL;
         gazeT = -1;
+        gazeFearT = -1;
         gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
         for (int i = 0; i < themeBagN; i++) {
             if (themeBag[i] != next) continue;
@@ -3635,6 +3696,65 @@ public final class Game {
             lavaEnterT = 99;
             if (themeFrom == C.TH_LAVA) lavaEnd();
         }
+    }
+
+    /** 打完 Boss：末世从几处起火点像纸一样烧成灰，慢慢露出进来之前的那个场景 */
+    public void burnAway(double x, double y) {
+        themeSlow = false;
+        gazeT = -1;
+        gazeFearT = -1;
+        gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
+        themeFrom = theme;
+        theme = lavaBackTheme;
+        themeT = 0;
+        themeR = 0;
+        themeDur = C.BURN_T;
+        burning = true;
+        lavaEnterT = 99;
+        themeX = clamp(x, 0, W);
+        themeY = clamp(y - camY, 0, H);
+        // 第一处火从 Boss 消散的地方烧起来，稍后两侧下角和顶上也卷了边
+        burnX[0] = themeX;
+        burnY[0] = themeY;
+        burnD[0] = 0;
+        boolean left = rnd() < 0.5;
+        burnX[1] = left ? -8 : W + 8;
+        burnY[1] = H * (0.68 + rnd() * 0.2);
+        burnD[1] = 60;
+        burnX[2] = left ? W + 8 : -8;
+        burnY[2] = H * (0.34 + rnd() * 0.2);
+        burnD[2] = 110;
+        burnX[3] = W * (0.25 + rnd() * 0.5);
+        burnY[3] = H + 16;
+        burnD[3] = 90;
+        double max = 0;
+        for (int i = 0; i <= 16; i++) {
+            for (int j = 0; j <= 28; j++) max = Math.max(max, burnField(i * W / 16.0, j * H / 28.0));
+        }
+        burnMax = max + 46;
+        sfx(Snd.BURN);
+        lavaEnd();
+    }
+
+    /** 屏幕上 (x, y) 处纸张的“着火顺序”：小于火线位置的地方已经烧穿（和 Burn 里的着色器同一条公式） */
+    public double burnField(double x, double y) {
+        double v = 1e9;
+        for (int i = 0; i < BURN_SPOTS; i++) {
+            double dx = x - burnX[i], dy = y - burnY[i];
+            v = Math.min(v, Math.sqrt(dx * dx + dy * dy) + burnD[i]);
+        }
+        return v + 17 * Math.sin(x * 0.041 + y * 0.023) + 12 * Math.sin(y * 0.067 - x * 0.031 + 1.7) + 7 * Math.sin((x + y) * 0.113);
+    }
+
+    /** 进度 u（0..1）时火线的位置：开头慢慢引燃，后面越烧越快一点 */
+    public double burnFront(double u) {
+        u = clamp(u, 0, 1);
+        return -50 + (burnMax + 50) * (0.45 * u + 0.55 * u * u);
+    }
+
+    /** 换场整段（光波 / 燃烧 + 一小段缓冲）有多长 */
+    public double themeBusyT() {
+        return themeDur + (C.THEME_TITLE_T - C.THEME_T);
     }
 
     /** 换了场景以后，每次落地带一小撮应景的东西（只是好看，不影响弹跳） */
@@ -3672,6 +3792,7 @@ public final class Game {
     private static final int[] SH_DINO_CUTE = {Fx.S_HEART, Fx.S_STAR, Fx.S_DOT};
     private static final int[] CUTE_JUMP_COLS = {0xffb8f288, 0xffffea82, 0xffff9ec8, 0xff92ecff};
     private static final int[] DINO_CUTE_COLS = {0xffa4f878, 0xffffea7a, 0xffff9ac6, 0xffffffff};
+    private static final int[] GOLD_STAR = {0xffffd84a, 0xffffea7a};
 
     private static final int[][] THEME_COLS = {
             {0xffe27a, 0xff9ab8, 0x8fe35a, 0x7be0ff}, // 纸页
@@ -3687,8 +3808,8 @@ public final class Game {
     /** 光波现在的半径（单位）；换场结束后返回一个盖住全屏的值 */
     public double themeRadius() {
         double max = Math.sqrt(W * W + H * H) + 40;
-        if (themeT >= C.THEME_T) return max;
-        double u = themeT / C.THEME_T;
+        if (themeT >= themeDur) return max;
+        double u = themeT / themeDur;
         return max * u * u * (3 - 2 * u);
     }
 
@@ -3696,10 +3817,23 @@ public final class Game {
     private void themeStep(double dt) {
         gazeStep(dt);
         if (theme == C.TH_LAVA && lavaEnterT < C.LAVA_PEEK_T) lavaEnterT += dt;
-        if (themeT >= C.THEME_TITLE_T) return;
-        boolean sweeping = themeT < C.THEME_T;
+        if (themeT >= themeBusyT()) {
+            burning = false;
+            return;
+        }
+        boolean sweeping = themeT < themeDur;
         themeT += dt;
         if (!sweeping) return;
+        if (burning) { // 火线扫到的平台轻轻弹一下
+            double now = burnFront(themeT / themeDur), last = themeR;
+            themeR = now;
+            for (int i = 0; i < platforms.size(); i++) {
+                Platform p = platforms.get(i);
+                double f = burnField(p.x, p.y - camY);
+                if (f > last && f <= now) p.dipV += 80;
+            }
+            return;
+        }
         double r = themeRadius(), prev = themeR;
         themeR = r;
         for (int i = 0; i < platforms.size(); i++) {
@@ -3713,21 +3847,40 @@ public final class Game {
     private void gazeStep(double dt) {
         if ((theme != C.TH_SPACE && theme != C.TH_SEA) || phase != PLAY) {
             gazeT = -1;
+            gazeFearT = -1;
             return;
         }
-        if (themeT < C.THEME_TITLE_T) return;
+        if (themeT < themeBusyT()) return;
         if (gazeT < 0) {
+            gazeFearT = -1;
             gazeCd -= dt;
             if (gazeCd <= 0) {
                 gazeT = 0;
                 sfx(Snd.GAZE);
             }
+            return;
+        }
+        boolean done;
+        if (gazeFearT >= 0) {
+            gazeFearT += dt;
+            done = gazeFearT >= C.GAZE_FEAR_T;
         } else {
             gazeT += dt;
-            if (gazeT >= C.GAZE_T) {
-                gazeT = -1;
-                gazeCd = C.GAZE_GAP_MIN + rnd() * (C.GAZE_GAP_MAX - C.GAZE_GAP_MIN);
+            done = gazeT >= C.GAZE_T;
+            // 眼睛睁开以后看见化龙破身 / 血铠墨爆出来的主角：吓得瞳孔一缩，躲回黑暗里
+            // 等破身 / 墨爆的强光散开（时间恢复正常）再反应，不然整段演出都糊在光里
+            boolean dragon = dd.state == DRAGON && dd.stateT >= C.DRAGON_BURST + C.DRAGON_RELEASE;
+            boolean blood = dd.state == BLOOD && dd.stateT >= C.BLOOD_BURST + C.BLOOD_RELEASE;
+            if ((dragon || blood) && gazeT >= C.GAZE_SEE_FROM && gazeT < C.GAZE_T - 1.6) {
+                gazeFearT = 0;
+                gazeFearBlood = blood;
+                sfx(Snd.GAZE_FEAR);
             }
+        }
+        if (done) {
+            gazeT = -1;
+            gazeFearT = -1;
+            gazeCd = C.GAZE_GAP_MIN + rnd() * (C.GAZE_GAP_MAX - C.GAZE_GAP_MIN);
         }
     }
 
@@ -3859,7 +4012,6 @@ public final class Game {
             skillMax = 0.72;
             sfx(Snd.LAVA_SPEAR);
             shockwave(wx, wy, 360, 4, 0xff9828, 0.55, 0.36, 0);
-            popText(wx, wy - 22, "炽焰破魔枪!", 26, 0xff9a28, 0, 0.9);
             double[] angs = {-0.62, 0.62, 0.0};
             for (int i = 0; i < 3; i++) {
                 LavaShot s = freeLavaShot();
@@ -3885,7 +4037,6 @@ public final class Game {
             skillMax = 0.68;
             sfx(Snd.LAVA_SLASH);
             inkSlash(wx, wy, -PI * 0.5, 2.2, 54, 11, 0x0e2036, 0x52f2ff, 0.3, 0);
-            popText(wx, wy - 22, "断界月轮斩!", 26, 0x52f2ff, 0, 0.9);
             for (int i = 0; i < 2; i++) {
                 LavaShot s = freeLavaShot();
                 if (s == null) break;
@@ -3911,7 +4062,6 @@ public final class Game {
             skillMax = 0.88;
             sfx(Snd.LAVA_VOLLEY);
             eldritchSealFx(wx, wy, 48, 38, 2.6, 0x4effa0, 0xffe468, 0.72, 0);
-            popText(wx, wy - 22, "苍星万剑阵!", 26, 0x7eff9a, 0, 0.9);
             for (int i = 0; i < 7; i++) {
                 LavaShot s = freeLavaShot();
                 if (s == null) break;
@@ -3939,7 +4089,6 @@ public final class Game {
             shake = Math.max(shake, 8);
             eldritchSealFx(wx, wy, 28, 120, 3.8, 0xffd860, 0x4ceeff, 0.78, 0);
             eldritchSealFx(wx, wy, 68, -28, -2.6, 0xc878ff, 0xffe888, 0.78, 0.04);
-            popText(W / 2, camY + H * 0.42, "奥义·星海湮灭!!", 34, 0xffe478, 0.04, 1.35);
             LavaShot s = freeLavaShot();
             if (s != null) {
                 s.kind = LavaShot.ULT;
@@ -4127,7 +4276,6 @@ public final class Game {
 
     // ---------- 小恐龙 ----------
     private static final int[] DINO_COLS = {0x8fe35a, 0xb6f783, 0xffe27a, 0xff9a3c};
-    private static final String[] DINO_YELL = {"啵嘤~", "哟呵!", "起飞咯", "弹弹弹!", "啾——"};
 
     private void mount() {
         Hero d = dd;
@@ -4137,15 +4285,16 @@ public final class Game {
         d.dinoSqV = 0;
         d.dinoBelly = -0.35;
         d.dinoBellyV = 8.0;
-        d.dinoPh = d.dinoSpin = d.hop = d.hopV = 0;
-        d.trick = TRICK_NONE;
+        d.dinoBelly2 = d.dinoBelly2V = 0;
+        d.dinoPh = d.hop = 0;
+        d.hopV = C.RIDE_HOP_V; // 一屁股坐上去就被颠起来，手忙脚乱
+        rideScale = 1;
         d.tuck = d.flare = 0;
-        flipT = -1;
+        startTrick(TRICK_TRAMP);
         d.glide = d.glideK = d.fallK = 0;
         bounce(C.DINO_V, 1.6);
         shockwave(d.x, d.y - 14, 380, 4, 0x8fe35a, 1, 0.45, 0);
         burst(d.x, d.y - 14, 20, 0, 0, TAU, 120, 380, 260, 1.8, 2.8, 5.6, 0.5, 1, 10, SH_STARS, DINO_COLS);
-        popText(d.x, d.y - 66, "骑上小恐龙!", 25, 0x9cf45e, 0, 1.1);
         sfx(Snd.DINO);
     }
 
@@ -4154,37 +4303,35 @@ public final class Game {
         Hero d = dd;
         if (!d.dino) return;
         d.dino = false;
-        d.hop = d.hopV = d.dinoSpin = 0;
-        d.dinoBelly = d.dinoBellyV = 0;
+        d.hop = d.hopV = 0;
+        d.dinoBelly = d.dinoBellyV = d.dinoBelly2 = d.dinoBelly2V = 0;
+        d.trick = TRICK_NONE;
         d.swim = 0;
-        flipT = -1;
         dinoRunT = 0;
         dinoRunX = d.x;
         dinoRunY = d.y - camY;
         dinoRunDir = d.x < W / 2 ? -1 : 1;
         dinoScared = scared;
-        popText(d.x, d.y - 62, scared ? "嗷呜!!" : "拜拜~", 24, 0x9cf45e, 0, 0.9);
         nextDinoSc = scoreAtY(topY) + (scared ? 80 : 0);
     }
 
-    /** 落地弹起的滑稽劲儿：恐龙软肚皮 duangduang 弹晃，主角被高高颠离恐龙像踩蹦床一样手舞足蹈再跌回鞍子 */
+    /** 落地弹起：恐龙软肚皮 duangduang，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再“亮个相”落回鞍上 */
     private void dinoBounce(double x, double y, double power) {
         Hero d = dd;
         d.dinoSq = Math.min(0.95, 0.58 * power);
         d.dinoSqV = 0;
-        d.dinoBelly = -0.38 * power;
+        d.dinoBelly = -0.42 * power;
         d.dinoBellyV = 10.5 * power;
-        d.hopV = 385 * power;
-        d.swim = Math.max(d.swim, 0.55);
+        double k = Math.min(power, 1.35);
+        d.hopV = C.RIDE_HOP_V * k;
+        rideScale = k;
+        startTrick(TRICK_TRAMP);
         dinoJumps++;
-        if ((dinoJumps % 2 == 0 || power > 1) && flipT < 0) {
-            flipT = 0;
-            flipDir = d.vx < -25 ? -1 : d.vx > 25 ? 1 : d.facing;
-        }
-        if (dinoJumps % 4 == 2) popText(x, y - 82, DINO_YELL[(int) (rnd() * DINO_YELL.length)], 19, 0x9cf45e, 0, 0.7);
+        d.dinoHappy = dinoJumps % 3 == 0;
         puff(x, y, 8, 170);
         shockwave(x, y, 265, 2.8, 0x9ef46a, 0.25, 0.32, 0);
         burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
+        burst(x, y - 8, 3, 0.02, -PI * 0.85, -PI * 0.15, 210, 300, 520, 1.4, 6.0, 7.4, 0.45, 0.6, 46, SH_STARS, GOLD_STAR); // 两边崩出几颗大金星
         shake = Math.max(shake, 2.2 * power);
     }
 
@@ -4193,36 +4340,24 @@ public final class Game {
         d.dinoT += dt;
         d.dinoSqV += (-220 * d.dinoSq - 8.5 * d.dinoSqV) * dt; // 压扁 -> 弹长 -> 晃几下
         d.dinoSq = clamp(d.dinoSq + d.dinoSqV * dt, -0.65, 0.95);
-        d.dinoBellyV += (-160 * d.dinoBelly - 5.0 * d.dinoBellyV) * dt; // 软肚肚低阻尼果冻回弹（duangduang）
-        d.dinoBelly = clamp(d.dinoBelly + d.dinoBellyV * dt, -0.75, 0.95);
+        d.dinoBellyV += (-160 * d.dinoBelly - 3.8 * d.dinoBellyV) * dt; // 软肚肚低阻尼果冻回弹（duangduang）
+        d.dinoBelly = clamp(d.dinoBelly + d.dinoBellyV * dt, -0.85, 0.95);
+        d.dinoBelly2V += (115 * (d.dinoBelly - d.dinoBelly2) - 4.4 * d.dinoBelly2V) * dt; // 慢半拍的余波
+        d.dinoBelly2 = clamp(d.dinoBelly2 + d.dinoBelly2V * dt, -1.0, 1.0);
         d.dinoPh += dt * (5 + 24 * clamp(-d.vy / C.DINO_V, 0, 1)); // 腿在半空蹬个不停
-        d.hopV -= 1050 * dt;
+        if (d.vy >= 0 && d.vy - C.GRAVITY * dt < 0) d.dinoBellyV += 2.6; // 到最高点那一下，肚皮自己又往下坠一坠
+        d.hopV -= C.RIDE_GRAVITY * dt;
         d.hop += d.hopV * dt;
         if (d.hop < 0) {
             d.hop = 0;
-            if (d.hopV < -90) {
+            if (d.hopV < -90) { // 一屁股墩回鞍子上：两边一起 duang
                 d.dinoSq = Math.max(d.dinoSq, 0.36);
                 d.dinoBellyV += 6.8;
-                d.hopV = -d.hopV * 0.28;
+                d.bellyV += 6.0;
+                d.hopV = -d.hopV * 0.2;
             } else {
                 d.hopV = 0;
             }
-        }
-        if (flipT >= 0) {
-            flipT += dt;
-            double u = flipT / 0.68;
-            d.dinoSpin = ease2(u) * TAU * flipDir;
-            if (u >= 1) {
-                flipT = -1;
-                d.dinoSpin = 0;
-            }
-        }
-        boolean flail = st == NORMAL && (d.vy < -160 || d.hop > 2);
-        d.swim += ((flail ? 1 : 0) - d.swim) * ease(22, dt);
-        d.swimPh += dt * TAU * 3.1;
-        if (d.vy < -380) {
-            ghostT = Math.max(ghostT, 0.05);
-            ghostGap = 0.05;
         }
     }
 
@@ -4275,7 +4410,6 @@ public final class Game {
         flashCol = 0xff2a1a;
         double y = camY + boss.y;
         shockwave(boss.x, y, 700, 7, 0xff3a1a, 1, 0.6, 0);
-        popText(boss.x, y + 74, "狂暴!", 34, 0xff3a2a, 0, 1.2);
         pinFrom(n0);
     }
 
@@ -4283,7 +4417,6 @@ public final class Game {
     boolean dropFinisher() {
         if (hasItem(I_DRAGON) || hasItem(I_BLOOD) || flying(dd.state)) return false;
         if (!placeAhead(rng.next() < 0.5 ? I_DRAGON : I_BLOOD)) return false;
-        popText(W / 2, camY + H * 0.34, "天降神兵!", 30, 0xffb020, 0, 1.4);
         sfx(Snd.LUCK);
         return true;
     }
@@ -4305,7 +4438,6 @@ public final class Game {
         }
         boss.hearts--;
         boss.hurtT = 0;
-        popText(d.x, d.y - 60, "呜!", 26, 0xff4a4a, 0, 0.7);
         if (boss.hearts > 0) return;
         if (lives > 0) {
             revive(null, null, false);
@@ -4347,7 +4479,6 @@ public final class Game {
                 inkSlash(x, y, 2.54, 2.9, 188, 20, 0x09050c, 0xffffff, 0.46, 0.025);
                 inkRing(x, y, 760, 5, 0x12060c, 1, 0.46, 0);
             }
-            popText(W / 2, y + 114, dr ? "苍龙 · 断天" : "修罗 · 一闪", 38, main, 0.14, 1.85);
         } else {
             hitStop = 0.14;
             shake = 14;
@@ -4357,7 +4488,6 @@ public final class Game {
             shockwave(x, y, 650, 4, 0xffffff, 1, 0.6, 0.05);
             rays(x, y, 24, 0, (TAU * 23) / 24, 260, 5, main, 0.6, 0);
             glow(x, y, 220, main, 0.7, 0);
-            popText(W / 2, y + 96, "弑神!!", 42, main, 0.1, 2.1);
         }
         pinFrom(n0);
     }
@@ -4373,8 +4503,9 @@ public final class Game {
             if (crossed(prev, now, 0.36) || crossed(prev, now, 0.62)) {
                 burst(x, y, 4, 18, -PI * 0.7, -PI * 0.3, 28, 76, -80, 1.0, 2.0, 4.0, 0.45, 0.75, 16, SH_FD, dr ? EMBER : BLOOD_PETALS);
             }
-            // 第三幕（0.88s）：收刀归鞘·一记干净通透的极意碎裂！
+            // 第三幕（0.88s）：收刀归鞘·一记干净通透的极意碎裂！两半身躯化作黑烟
             if (crossed(prev, now, 0.88)) {
+                startSmoke(kind, 0);
                 impactKind = bl ? 2 : 1;
                 impactT = impactMax = 0.14;
                 hitStop = Math.max(hitStop, 0.07);
@@ -4386,11 +4517,10 @@ public final class Game {
                 inkRing(x, y, 960, 9, dr ? 0x140d06 : 0x12060c, 1, 0.72, 0);
                 shockwave(x, y, 820, 6, dr ? 0xffb830 : 0xff2840, 1, 0.62, 0);
                 shockwave(x, y, 560, 3, 0xffffff, 1, 0.50, 0.04);
-                for (int i = -1; i <= 1; i += 2) dust(x + i * 38, y + (bl ? i * 16 : 0), 78, 92, 160, true, 1.3, -44, 0);
                 burst(x, y, 22, 24, -PI * 0.85, -PI * 0.15, 70, 260, -160, 1.2, 2.2, 5.2, 0.65, 1.35, 22, SH_SSD, dr ? EMBER : BLOOD_PETALS);
             }
             if (crossed(prev, now, 1.38)) {
-                popText(W / 2, y + 132, "+" + C.BOSS_SCORE + "分", 28, 0xffd848, 0.1, 1.45);
+                popText(W / 2, y + 132, "+" + C.BOSS_SCORE, 28, 0xffd848, 0.1, 1.45);
             }
         } else {
             for (int i = 0; i < 12; i++) {
@@ -4404,13 +4534,14 @@ public final class Game {
                 }
             }
             if (crossed(prev, now, 1.75)) {
+                startSmoke(kind, 14 * 1.75 * 1.75);
                 // 最后那一下大爆
                 shockwave(x, y, 1100, 12, 0xffffff, 1, 0.8, 0);
                 shockwave(x, y, 800, 7, 0xffc23a, 1, 0.8, 0.08);
                 shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
                 rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
                 burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
-                popText(W / 2, y + 138, "+" + C.BOSS_SCORE + "分", 28, 0xffd020, 0.15, 1.5);
+                popText(W / 2, y + 138, "+" + C.BOSS_SCORE, 28, 0xffd020, 0.15, 1.5);
                 shake = 15;
                 flash = Math.max(flash, 0.65);
                 flashCol = 0xffffff;
@@ -4418,6 +4549,13 @@ public final class Game {
             }
         }
         pinFrom(n0);
+    }
+
+    private void startSmoke(int kind, double sink) {
+        smokeT = 0;
+        smokeX = boss.x;
+        smokeY = boss.y + sink;
+        smokeKind = kind;
     }
 
     private static boolean crossed(double prev, double now, double at) {
@@ -4434,7 +4572,7 @@ public final class Game {
             d.shield = Math.max(d.shield, 2.6);
             d.shieldKind = SHIELD_LIFE;
         }
-        changeTheme(boss.x, camY + boss.y, peekTheme());
+        burnAway(boss.x, camY + boss.y);
     }
 
     /** 直接给主角一次弹簧 / 蹦床的弹跳（宝箱开出弹簧 / 蹦床、调试时用），和踩上去走同一套效果 */

@@ -36,6 +36,8 @@ public final class Snd {
             LAVA_ULT = 62, // 奥义·星海湮灭启动
             ULT_BOOM = 63, // 奥义终结爆震
             INK_CLEAVE = 64, // 水墨一闪处决斩
-            ZA_WARUDO = 65; // 进入岩浆末世：JOJO 时停重低音 + 时钟刹停
-    public static final int COUNT = 66;
+            ZA_WARUDO = 65, // 进入岩浆末世：JOJO 时停重低音 + 时钟刹停
+            BURN = 66, // 末世像纸一样烧掉：引燃的“呼”声 + 噼啪的纸灰 + 渐渐透亮的暖和弦
+            GAZE_FEAR = 67; // 凝视的眼睛看见飞龙 / 血遁：尖锐的弦乐 + 两下心跳 + 越缩越远的呜咽
+    public static final int COUNT = 68;
 }

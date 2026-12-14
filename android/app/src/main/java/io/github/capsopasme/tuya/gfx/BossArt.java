@@ -6,11 +6,15 @@ import static io.github.capsopasme.tuya.gfx.Art.deg;
 import static io.github.capsopasme.tuya.gfx.Pen.INK;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RuntimeShader;
+import android.os.Build;
+import android.util.Log;
 
 import io.github.capsopasme.tuya.game.Boss;
 import io.github.capsopasme.tuya.game.C;
@@ -24,11 +28,82 @@ import io.github.capsopasme.tuya.game.Hero;
  */
 final class BossArt {
     /** 主角骑在恐龙背上时脚底离平台的高度 */
-    static final float SADDLE = 21;
+    static final float SADDLE = 25.5f;
 
     private final Pen p;
     private final EldritchArt ea;
     private final Path work = new Path();
+    private final Smoke smoke = new Smoke();
+
+    // ---------- 身躯化烟：按噪声从外向里蚀穿，蚀痕带一道发光的边 ----------
+    private static final String DISSOLVE_SRC = String.join("\n",
+            "uniform float4 uK;", // x 进度 y 哪一遍
+            "uniform float4 uEdge;",
+            "float hs(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }",
+            "float ns(float2 p) {",
+            "  float2 i = floor(p), f = fract(p);",
+            "  f = f * f * (3.0 - 2.0 * f);",
+            "  return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);",
+            "}",
+            "half4 main(float2 p) {",
+            "  float2 q = p * 0.040 + float2(0.0, uK.x * 0.9);",
+            "  float v = ns(q) * 0.56 + ns(q * 2.4 + 7.1) * 0.30 + ns(q * 5.3 + 3.3) * 0.14;",
+            "  v = v * 0.82 + 0.26 * clamp(1.0 - length(p) / 150.0, 0.0, 1.0);",
+            "  float th = uK.x * 1.16 - 0.04;",
+            "  if (uK.y > 0.5) return half4(0.0, 0.0, 0.0, 1.0 - smoothstep(th - 0.012, th + 0.012, v));",
+            "  float e = 1.0 - smoothstep(th + 0.012, th + 0.085, v);",
+            "  float core = 1.0 - smoothstep(th, th + 0.030, v);",
+            "  half3 col = half3(mix(uEdge.rgb, float3(1.0, 0.97, 0.90), core));",
+            "  return half4(col * e, e);",
+            "}");
+    private RuntimeShader dissolve;
+    private final Paint dissolvePaint = new Paint();
+    private boolean dissolveFailed;
+    private final float[] dk = new float[4], dEdge = new float[4];
+
+    private boolean dissolveOk() {
+        if (dissolveFailed || Build.VERSION.SDK_INT < 33) return false;
+        if (dissolve == null) {
+            try {
+                dissolve = new RuntimeShader(DISSOLVE_SRC);
+                dissolvePaint.setShader(dissolve);
+            } catch (RuntimeException e) {
+                Log.w("tuya", "化烟着色器不可用，退回淡出", e);
+                dissolveFailed = true;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void erode(Canvas c, float prog, int edge) {
+        try {
+            dEdge[0] = (edge >> 16 & 255) / 255f;
+            dEdge[1] = (edge >> 8 & 255) / 255f;
+            dEdge[2] = (edge & 255) / 255f;
+            dissolve.setFloatUniform("uEdge", dEdge);
+            dk[0] = prog;
+            dissolvePaint.setBlendMode(BlendMode.SRC_ATOP);
+            erodePass(c, 0);
+            dissolvePaint.setBlendMode(BlendMode.DST_OUT);
+            erodePass(c, 1);
+        } catch (RuntimeException e) {
+            Log.w("tuya", "化烟绘制失败", e);
+            dissolveFailed = true;
+        }
+    }
+
+    private void erodePass(Canvas c, int mode) {
+        dk[1] = mode;
+        dissolve.setFloatUniform("uK", dk);
+        c.drawRect(-240, -200, 240, 210, dissolvePaint);
+    }
+
+    /** Boss 化成的烟（屏幕坐标），Boss 本体消失以后还会飘一阵 */
+    void smoke(Game g) {
+        if (g.smokeT >= C.SMOKE_T) return;
+        smoke.draw(p, (float) g.smokeX, (float) g.smokeY, g.smokeKind, (float) g.smokeT, (float) C.SMOKE_T);
+    }
 
     BossArt(Pen pen, EldritchArt ea) {
         this.p = pen;
@@ -37,7 +112,7 @@ final class BossArt {
 
     // ---------- 静态路径 ----------
     private static Path head, wing, wingBones, horn, cracks[], topHalf, bottomHalf, leftHalf, rightHalf;
-    private static Path spearPath, crescentPath, starSwordPath, egg, rock, heart, tail, triangle;
+    private static Path spearPath, crescentPath, starSwordPath, egg, rock, heart, rexTail, rexUnder, rexSkull, rexBelly, rexJaw, triangle;
     private static RadialGradient headG;
     private static LinearGradient hpG, beamG;
     private final float[] cutLinesA = new float[10 * 4], cutLinesB = new float[10 * 4];
@@ -170,11 +245,37 @@ final class BossArt {
         heart.cubicTo(-10, -1, -7, -9, 0, -4);
         heart.cubicTo(7, -9, 10, -1, 0, 6);
         heart.close();
-        tail = new Path();
-        tail.moveTo(-7, -20);
-        tail.cubicTo(-19, -18, -28, -24, -36, -32);
-        tail.cubicTo(-30, -18, -20, -7, -6, -8);
-        tail.close();
+        rexTail = new Path(); // 粗尾巴：根部很厚，尖尖往上翘
+        rexTail.moveTo(-6, -26);
+        rexTail.cubicTo(-18, -22, -29, -17, -36.5f, -34);
+        rexTail.cubicTo(-38.5f, -16, -26, -2.5f, -5, -5);
+        rexTail.close();
+        rexUnder = new Path(); // 尾巴底下的奶油色
+        rexUnder.moveTo(-5, -5);
+        rexUnder.cubicTo(-26, -2.5f, -38.5f, -16, -36.5f, -34);
+        rexUnder.cubicTo(-33.5f, -18, -24, -10, -5, -12.5f);
+        rexUnder.close();
+        rexSkull = new Path(); // 大圆脑袋 + 厚吻；下沿就是上唇
+        rexSkull.moveTo(18.5f, -33);
+        rexSkull.quadTo(27, -31.6f, 34.5f, -34.4f);
+        rexSkull.cubicTo(38.5f, -38, 37.5f, -46.5f, 30.5f, -47);
+        rexSkull.cubicTo(28, -53, 22, -56.2f, 15, -56);
+        rexSkull.cubicTo(5, -55.6f, 1.6f, -47, 2.6f, -40);
+        rexSkull.cubicTo(3.8f, -30.5f, 11, -29, 18.5f, -33);
+        rexSkull.close();
+        rexJaw = new Path(); // 奶油色下巴：后端埋在腮帮子里
+        rexJaw.moveTo(13, -35);
+        rexJaw.lineTo(34.5f, -33.4f);
+        rexJaw.cubicTo(37.5f, -28.5f, 32, -24.6f, 25, -24.8f);
+        rexJaw.cubicTo(18, -25, 13, -28, 13, -35);
+        rexJaw.close();
+        rexBelly = new Path(); // 从脖子到肚子底下的奶油色腹甲
+        rexBelly.moveTo(12, -36);
+        rexBelly.cubicTo(21, -30, 21.5f, -13, 13, -6);
+        rexBelly.cubicTo(7, -1.5f, -2, -2.5f, -8, -5.5f);
+        rexBelly.cubicTo(0, -8.5f, 2.5f, -15, 3.5f, -22);
+        rexBelly.cubicTo(4.5f, -29, 7, -34, 12, -36);
+        rexBelly.close();
         triangle = new Path();
         triangle.moveTo(0, -12);
         triangle.lineTo(11, 8);
@@ -183,68 +284,111 @@ final class BossArt {
     }
 
     // =====================================================================
-    //  Q版小恐龙（头大大 + 肚子 duangduang + 尾巴尖尖）
+    //  Q版小霸王龙（3D 着色器不可用时的 2D 画法，造型和 Dino3D 一致）
     // =====================================================================
-    private static final int DINO = 0xff7ee058, DINO_DARK = 0xff54b636, BELLY = 0xfffff4cf, SPIKE = 0xffffb43b;
+    private static final int REX = 0xff2bbfa8, REX_DARK = 0xff15857f, REX_PALE = 0xff86eac4, REX_EDGE = 0xff0a3b3f,
+            BELLY = 0xffffe8a6, BELLY_LINE = 0xffe2b266, SPIKE = 0xffffc238, TOOTH = 0xfffffbea, MOUTH = 0xff7c1626,
+            TONGUE = 0xffff7896, SADDLE_RED = 0xffee454f, SADDLE_TRIM = 0xffffad3c, STRAP = 0xffad6630;
 
     private void dinoSpace(float x, float y, Hero d, int facing) {
         Canvas c = p.c;
         float sq = (float) d.dinoSq;
         c.translate(x, y);
-        c.scale(facing * (1 + 0.28f * sq), 1 - 0.30f * sq);
+        c.scale(facing * (1 + 0.22f * sq), 1 - 0.24f * sq);
     }
 
-    /** 恐龙在主角身后的部分：紧凑躯干、弹性 duangduang 大圆肚皮、渐尖俏皮尾巴、短腿、小鞍 */
+    /** 恐龙在主角身后的部分：尾巴、远侧腿和小手、躯干、果冻腹甲、近侧腿、红鞍子 */
     void dinoBack(float x, float y, Hero d) {
         build();
         Canvas c = p.c;
         c.save();
         dinoSpace(x, y, d, d.facing);
-        boolean air = d.vy < -90 || d.vy > 160;
-        float ph = (float) d.dinoPh;
-        float kick = air ? (float) Math.sin(ph) * 32 : 0;
-        float jb = (float) d.dinoBelly;
-        // 远侧小短腿
-        leg(-8, -kick, DINO_DARK);
-        leg(8, kick, DINO_DARK);
-        float wag = (float) Math.sin(d.dinoT * 10.5) * (air ? 16 : 7);
+        DinoPose pose = DinoPose.of(d);
+        float jb = (float) d.dinoBelly, b2 = (float) d.dinoBelly2;
+        float k = pose.kick * pose.air, dg = pose.dangle * 1.8f;
+
+        // 尾巴跟着摆（整条绕尾根转一点）
         c.save();
-        c.rotate(wag, -9, -13);
-        p.fill(tail, DINO);
-        p.stroke(tail, INK, 1.6f);
-        spike(-24, -22, -34, 4.0f);
-        spike(-16, -18, -16, 4.6f);
+        c.rotate((float) Math.sin(pose.tailPh) * pose.tailAmp * 6 + b2 * 9, -10, -15);
+        spike(-20.5f, -20, -28, 3.8f);
+        spike(-27, -19.5f, -30, 3.2f);
+        spike(-32.5f, -23.5f, -52, 2.6f);
+        p.fill(rexTail, REX);
+        p.fill(rexUnder, BELLY);
+        for (int i = 0; i < 4; i++) p.line(-13 - i * 5.6f, -6.5f - i * 1.8f, -11.8f - i * 5.6f, -10 - i * 2.6f, BELLY_LINE, 1.1f);
+        p.stroke(rexTail, REX_EDGE, 1.9f);
         c.restore();
-        // 紧凑萌身躯
-        p.ovalInk(-1, -15, 14.8f, 11.8f, DINO, 1.8f);
-        // 独立弹性果冻大肚皮（duangduang 鼓出来！）
-        float bx = 3.8f + jb * 1.4f, by = -9.0f + jb * 2.5f;
-        float brx = 13.0f + jb * 2.8f, bry = Math.max(4.8f, 8.6f - jb * 2.0f);
-        p.ovalInk(bx, by, brx, bry, BELLY, 1.5f);
-        p.ovalFill(bx - 1.5f, by - bry * 0.42f, brx * 0.56f, bry * 0.30f, 0x70ffffff);
-        // 近侧小短腿
-        leg(-4, kick, DINO);
-        leg(10, -kick, DINO);
-        // 草莓红绒布小鞍子
-        p.rr(-11, -28.5f, 18, 8.2f, 4.0f, 0xfff25048);
-        p.rrStroke(-11, -28.5f, 18, 8.2f, 4.0f, INK, 1.5f);
-        p.line(-8, -24.0f, 4, -24.0f, 0xffffe05c, 2.2f);
-        p.circle(-2.0f, -18.8f, 2.6f, 0xffffe05c);
+        spike(-17, -26, -30, 4.4f);
+
+        rexLeg(3.5f + k * 4, -max(-k, 0) * 4 + dg, false);
+        rexArm(12.5f, -23f, pose.arm * 0.9f - 0.2f, REX_DARK);
+        // 躯干：脖子 + 两团叠成梨形，先描边再填色，轮廓就连成一片
+        p.line(4, -24, 12.5f, -38, REX_EDGE, 20.4f);
+        p.ovalStroke(-4, -16.5f, 13, 12.5f, REX_EDGE, 3.4f);
+        p.ovalStroke(3, -22, 10.6f, 11.6f, REX_EDGE, 3.4f);
+        p.line(4, -24, 12.5f, -38, REX, 17);
+        p.ovalFill(-4, -16.5f, 13, 12.5f, REX);
+        p.ovalFill(3, -22, 10.6f, 11.6f, REX);
+        p.ovalFill(-12, -20, 1.8f, 1.5f, REX_PALE);
+        p.ovalFill(-8.5f, -23.5f, 1.2f, 1.0f, REX_PALE);
+        // 果冻腹甲：整片跟着弹簧鼓 / 扁、左右荡
+        c.save();
+        c.translate(7 + b2 * 3.4f, -15 + jb * 3.2f);
+        c.scale(1 + jb * 0.34f, 1 - jb * 0.26f);
+        c.translate(-7, 15);
+        p.fill(rexBelly, BELLY);
+        p.stroke(rexBelly, REX_EDGE, 1.3f);
+        for (int i = 0; i < 6; i++) {
+            float ly = -30 + i * 4.8f + b2 * (i - 2.5f) * 0.5f;
+            float x0 = i < 4 ? 5.2f - i * 0.7f : 1.5f - (i - 4) * 3f, x1 = i == 0 ? 15.5f : i == 5 ? 11f : 18.6f - Math.abs(i - 2.5f) * 1.1f;
+            Path q = p.begin();
+            q.moveTo(x0, ly - 0.6f);
+            q.quadTo((x0 + x1) / 2, ly + 2.2f, x1, ly - 1.4f);
+            p.stroke(q, BELLY_LINE, 1.25f);
+        }
+        p.ovalFill(13.5f, -23, 2.6f, 4.2f, 0x80ffffff);
+        c.restore();
+        // 棕色肚带 + 铜扣
+        p.line(-6.5f, -23, -2.5f, -5.5f, REX_EDGE, 5.2f);
+        p.line(-6.5f, -23, -2.5f, -5.5f, STRAP, 3.2f);
+        p.rrInk(-7.4f, -16.8f, 6.2f, 5, 1.4f, 0xffffcc4d, 1.1f);
+        rexLeg(-8.6f - k * 4, -max(k, 0) * 4 + dg, true);
+        // 橙边红鞍子，中间一颗小金星
+        float sy = jb * 0.7f;
+        Path q = p.begin();
+        q.moveTo(-15.5f, -26.5f + sy);
+        q.cubicTo(-16, -34.5f + sy, 3, -35.5f + sy, 4, -27.5f + sy);
+        q.cubicTo(4.4f, -23 + sy, 0, -21 + sy, -5.5f, -22.8f + sy);
+        q.cubicTo(-11, -21 + sy, -15.2f, -22 + sy, -15.5f, -26.5f + sy);
+        q.close();
+        p.fill(q, SADDLE_RED);
+        p.stroke(q, REX_EDGE, 4.2f);
+        p.stroke(q, SADDLE_TRIM, 2.2f);
+        Path star = p.begin();
+        Pen.star(star, -5.8f, -28.2f + sy, 3.2f);
+        p.fill(star, 0xffffe066);
         c.restore();
     }
 
-    private void leg(float x, float rot, int col) {
-        Canvas c = p.c;
-        c.save();
-        c.rotate(rot, x, -9);
-        p.rr(x - 4.4f, -10, 9.0f, 10.6f, 4.4f, col);
-        p.rrStroke(x - 4.4f, -10, 9.0f, 10.6f, 4.4f, INK, 1.4f);
-        p.circle(x + 3.4f, -0.4f, 1.2f, 0xfffffbe8);
-        p.circle(x + 0.3f, 0.1f, 1.2f, 0xfffffbe8);
-        c.restore();
+    private static float max(float a, float b) {
+        return a > b ? a : b;
     }
 
-    /** 圆润糖豆背鳍 */
+    /** 胖大腿 + 大脚掌 + 三颗白爪；near = 近侧（带浅色斑点） */
+    private void rexLeg(float x, float lift, boolean near) {
+        float y = -12 + lift * 0.5f;
+        int col = near ? REX : REX_DARK;
+        p.ovalInk(x + 4.2f, -3.8f + lift, 7.4f, 3.6f, col, 1.7f);
+        p.ovalInk(x, y, 8.2f, 9, col, 1.7f);
+        for (int i = 0; i < 3; i++) p.circle(x + 11.4f - i * 2.7f, -2.0f + lift + (i == 0 ? -0.9f : 0), 1.35f, TOOTH);
+        if (near) {
+            p.ovalFill(x - 2.2f, y - 3.6f, 2.0f, 1.7f, REX_PALE);
+            p.ovalFill(x + 2, y - 1, 1.3f, 1.1f, REX_PALE);
+            p.ovalFill(x - 3.6f, y + 1.6f, 1.0f, 0.9f, REX_PALE);
+        }
+    }
+
+    /** 黄橙色圆刺 */
     private void spike(float x, float y, float rot, float s) {
         Canvas c = p.c;
         c.save();
@@ -252,94 +396,131 @@ final class BossArt {
         c.rotate(rot);
         Path q = work;
         q.rewind();
-        q.moveTo(-s * 0.88f, 1.2f);
-        q.quadTo(0, -s * 1.95f, s * 0.88f, 1.2f);
+        q.moveTo(-s * 0.9f, 1.4f);
+        q.quadTo(-s * 0.25f, -s * 2.3f, s * 0.15f, -s * 1.9f);
+        q.quadTo(s * 0.7f, -s * 1.2f, s * 0.9f, 1.4f);
         q.close();
         p.fill(q, SPIKE);
-        p.stroke(q, INK, 1.2f);
-        p.circle(-s * 0.18f, -s * 0.65f, Math.max(0.8f, s * 0.22f), 0xfffff2aa);
+        p.stroke(q, REX_EDGE, 1.4f);
         c.restore();
     }
 
-    /** 恐龙挡在主角身前的部分：占 C 位的大圆脑袋和扑腾小肉爪 */
+    /** 恐龙挡在主角身前的部分：大脑袋和近侧的小短手 */
     void dinoFront(float x, float y, Hero d) {
         build();
         Canvas c = p.c;
         c.save();
         dinoSpace(x, y, d, d.facing);
-        float sq = (float) d.dinoSq, vy = (float) d.vy;
-        float nod = sq * 3.8f + clamp(vy / 260, -2.5f, 2.5f);
-        float flap = vy < -90 || vy > 160 ? (float) Math.sin(d.dinoPh * 1.3) * 30 : 8;
+        DinoPose pose = DinoPose.of(d);
         c.save();
-        c.rotate(flap, 11, -15);
-        p.line(11, -15, 18, -12, INK, 6.2f);
-        p.line(11, -15, 18, -12, DINO, 3.8f);
+        c.translate(0, pose.nod);
+        rexHead(pose.mood, pose.jaw, pose.blink);
         c.restore();
-        int mood = sq > 0.22f || d.bounceT < 0.14 ? 1 : vy < -620 ? 2 : vy > 230 ? 3 : 0;
-        dinoHead(18.5f, -29 + nod, mood, (float) d.dinoT);
+        rexArm(11f, -23.5f, pose.arm, REX);
         c.restore();
     }
 
-    /** mood：0 星光大眼 1 欢呼弯眼(^ ^) 2 惊喜瞪眼 3 下落吐舌头 */
-    private void dinoHead(float x, float y, int mood, float t) {
-        spike(x - 11.5f, y - 11.5f, -38, 4.6f);
-        spike(x - 1, y - 16.5f, -6, 5.4f);
-        spike(x + 9.5f, y - 13, 24, 4.3f);
-        if (mood == 3) {
-            float w = (float) Math.sin(t * 22) * 2;
-            p.ovalInk(x + 14.5f + w * 0.3f, y + 13 + w * 0.4f, 3.8f, 6.2f, 0xffff7a9a, 1.2f);
+    /** 三根爪子的小短手 */
+    private void rexArm(float x, float y, float ang, int col) {
+        float s = (float) Math.sin(ang), co = (float) Math.cos(ang);
+        float ex = x + 5.6f * co - 2.6f * s, ey = y + 5.6f * s + 2.6f * co;
+        float s2 = (float) Math.sin(ang * 1.6f), c2 = (float) Math.cos(ang * 1.6f);
+        float dx = 0.97f * c2 + 0.24f * s2, dy = 0.97f * s2 - 0.24f * c2; // 前臂方向
+        float hx = ex + 5.4f * dx, hy = ey + 5.4f * dy;
+        p.line(x, y, ex, ey, REX_EDGE, 8.8f);
+        p.line(ex, ey, hx, hy, REX_EDGE, 7.8f);
+        p.line(x, y, ex, ey, col, 5.8f);
+        p.line(ex, ey, hx, hy, col, 4.8f);
+        for (int i = -1; i <= 1; i++) {
+            float ox = -dy * i * 1.7f, oy = dx * i * 1.7f;
+            p.line(hx + dx * 1.6f + ox, hy + dy * 1.6f + oy, hx + dx * 3.9f + ox * 1.6f, hy + dy * 3.9f + oy * 1.6f, TOOTH, 1.9f);
         }
-        // 大圆脑袋 + 短萌圆吻
-        p.circleInk(x, y, 16.6f, DINO, 1.8f);
-        p.ovalInk(x + 10.2f, y + 4.4f, 9.6f, 7.4f, DINO, 1.7f);
-        p.ovalFill(x + 4.8f, y + 2.8f, 9.6f, 8.2f, DINO);
-        p.ovalFill(x - 3.0f, y - 10.5f, 8.0f, 3.8f, 0x52e2ffaa);
-        p.circle(x + 15.8f, y + 0.6f, 1.2f, INK);
-        p.ovalFill(x + 0.5f, y + 6.0f, 4.6f, 3.0f, 0xb2ff6d8c);
-        if (mood == 1) {
-            Path arc = p.begin();
-            arc.moveTo(x - 2.6f, y - 2.4f);
-            arc.quadTo(x + 3.4f, y - 9.2f, x + 9.2f, y - 2.4f);
-            p.stroke(arc, INK, 2.3f);
+    }
+
+    /** mood：0 大眼 1 眯眼笑 2 嗷呜 3 下落张嘴 4 挤成 > <（脑袋中心约 (17,-43)） */
+    private void rexHead(int mood, float jaw, float blink) {
+        spike(13.6f, -53.6f, -12, 4.6f);
+        spike(5.4f, -49.6f, -46, 4.0f);
+        spike(3.2f, -40.6f, -80, 3.2f);
+        Canvas c = p.c;
+        // 嘴里和舌头
+        if (jaw > 0.9f) p.ovalFill(27, -31.6f + jaw * 0.5f, 8.8f, 1.4f + jaw * 0.75f, MOUTH);
+        c.save();
+        c.rotate(jaw * 5.2f, 18, -31.5f);
+        p.fill(rexJaw, BELLY);
+        p.stroke(rexJaw, REX_EDGE, 1.6f);
+        if (jaw > 1.2f) p.ovalFill(28, -31.6f, 6, 2.1f, TONGUE);
+        rexTooth(32.4f, -31.6f, -2.8f);
+        c.restore();
+        p.fill(rexSkull, REX);
+        p.stroke(rexSkull, REX_EDGE, 1.9f);
+        rexTooth(31.8f, -33.4f, 3.4f);
+        rexTooth(25.4f, -32.4f, 2.9f);
+        p.ovalFill(11.6f, -52.4f, 2.4f, 1.6f, REX_PALE);
+        p.ovalFill(17.4f, -53.6f, 1.4f, 1.0f, REX_PALE);
+        p.ovalFill(7.4f, -48.2f, 1.6f, 1.3f, REX_PALE);
+        p.ovalFill(19.4f, -36, 4.4f, 2.8f, 0xccff6f8c);
+        p.ovalFill(33.8f, -43.4f, 1.1f, 0.9f, INK);
+        // 嘴角往上勾
+        p.line(19, -33, 17.2f, -34.8f, INK, 1.4f);
+        if (mood == 4) {
+            Path a = p.begin();
+            a.moveTo(17.8f, -47.4f);
+            a.lineTo(24.4f, -44.4f);
+            a.lineTo(17.8f, -41.4f);
+            p.stroke(a, INK, 2.2f);
+        } else if (mood == 1) {
+            Path a = p.begin();
+            a.moveTo(17, -43);
+            a.quadTo(21.4f, -49.6f, 25.8f, -43);
+            p.stroke(a, INK, 2.2f);
         } else {
-            float r = mood == 2 ? 7.2f : 6.4f;
-            p.circleInk(x + 3.2f, y - 4.4f, r, 0xffffffff, 1.5f);
-            p.circle(x + 4.8f, y - 4.0f, mood == 2 ? 2.4f : 3.8f, INK);
-            p.circle(x + 5.9f, y - 6.0f, 1.6f, 0xffffffff);
-            p.circle(x + 3.0f, y - 2.2f, 0.9f, 0xffffffff);
+            rexEye(21.2f, -44.6f, 6.6f, mood, blink);
         }
+        // 眉线
+        Path brow = p.begin();
+        brow.moveTo(16.4f, -51.4f);
+        brow.quadTo(20.6f, -54.2f, 25.4f, -51.8f);
+        p.stroke(brow, REX_DARK, 1.6f);
+    }
+
+    private void rexEye(float x, float y, float r, int mood, float blink) {
+        p.circleInk(x, y, r, 0xffffffff, 1.3f);
+        float ir = mood == 2 ? r * 0.60f : r * 0.74f;
+        float ix = x + r * 0.2f, iy = y + (mood == 3 ? r * 0.18f : r * 0.04f);
+        p.circle(ix, iy, ir, 0xff3a2a10);
+        p.ovalFill(ix, iy + ir * 0.42f, ir * 0.7f, ir * 0.42f, 0xffa8741c);
+        p.circle(ix, iy, ir * 0.62f, INK);
+        p.circle(ix - ir * 0.12f, iy - ir * 0.46f, ir * 0.34f, 0xffffffff);
+        p.circle(ix + ir * 0.4f, iy + ir * 0.4f, ir * 0.15f, 0xffffffff);
+        // 上眼睑
+        Path lid = p.begin();
+        p.rect.set(x - r, y - r, x + r, y + r);
+        lid.arcTo(p.rect, 205, 130, true);
+        p.stroke(lid, INK, 2.0f);
+        if (blink > 0.02f) p.ovalFill(x, y - r * (1 - blink), r + 0.8f, r * blink + 0.4f, REX);
+    }
+
+    private void rexTooth(float x, float y, float len) {
         Path q = work;
         q.rewind();
-        q.moveTo(x + 6.5f, y + 8.6f);
-        q.quadTo(x + 12.2f, y + (mood == 2 ? 13.5f : 11.0f), x + 17.5f, y + 7.0f);
-        p.stroke(q, INK, 1.5f);
-        p.circle(x + 12.2f, y + 10.0f, 1.5f, 0xffffffff);
+        q.moveTo(x - 1.6f, y);
+        q.lineTo(x + 0.2f, y + len);
+        q.lineTo(x + 1.6f, y);
+        q.close();
+        p.fill(q, TOOTH);
+        p.stroke(q, INK, 0.8f);
     }
 
-    /** 整只 Q 版小恐龙 */
+    /** 整只 Q 版小霸王龙 */
     private void dinoWhole(float x, float y, Hero d) {
         dinoBack(x, y, d);
         dinoFront(x, y, d);
     }
 
-    /** 弹跳时的层层粉彩残影 */
-    void dinoGhost(float x, float y, Hero d, float alpha, int col) {
-        build();
-        Canvas c = p.c;
-        c.save();
-        dinoSpace(x, y, d, d.facing);
-        int a = Pen.rgba(col, alpha);
-        p.ovalFill(-1, -15, 14.8f, 11.8f, a);
-        p.ovalFill(3.8f, -9.0f, 13.0f, 8.6f, a);
-        p.circle(18.5f, -29, 16.6f, a);
-        p.ovalFill(28.7f, -24.6f, 9.6f, 7.4f, a);
-        p.fill(tail, a);
-        c.restore();
-    }
-
     private final Hero fake = new Hero();
 
-    /** 平台上的道具：Q版斑点蛋里探头的小恐龙。(x, y) 是平台顶边 */
+    /** 平台上的道具：斑点蛋里探头的小霸王龙。(x, y) 是平台顶边 */
     void dinoItem(float x, float y, float t) {
         build();
         Canvas c = p.c;
@@ -350,15 +531,17 @@ final class BossArt {
         c.translate(x, y - 5);
         c.rotate((float) Math.sin(t * 5) * 6);
         c.save();
-        c.translate(-5, -10 + bob);
-        c.scale(0.76f, 0.76f);
-        dinoHead(0, -2, (t % 2.4f) < 0.18f ? 1 : 0, t);
+        c.translate(-1, -17 + bob);
+        c.scale(0.7f, 0.7f);
+        c.translate(-19, 43);
+        boolean happy = (t % 2.4f) < 0.35f;
+        rexHead(happy ? 1 : 0, happy ? 3.0f : 1.6f, 0);
         c.restore();
         p.fill(egg, 0xfffff8e2);
         p.stroke(egg, INK, 1.7f);
-        p.circle(-5.5f, -3, 2.3f, 0xff9ad870);
+        p.circle(-5.5f, -3, 2.3f, 0xff5fd6ac);
         p.circle(5.2f, -6, 1.8f, 0xffff9ac6);
-        p.circle(2.5f, 1.2f, 1.5f, 0xff84dcff);
+        p.circle(2.5f, 1.2f, 1.5f, 0xffffb43b);
         c.restore();
         for (int i = 0; i < 3; i++) {
             float a = t * 2.6f + i * TAU / 3;
@@ -372,19 +555,24 @@ final class BossArt {
         if (t >= 2.2f) return;
         build();
         boolean scared = g.dinoScared;
+        boolean d3 = use3d && dino3d != null && dino3d.ok();
         int dir = g.dinoRunDir;
         float x = (float) g.dinoRunX + dir * (scared ? 170 : 80) * t;
         float y = (float) g.dinoRunY - (scared ? 260 : 210) * t + 420 * t * t;
         float a = clamp((2.2f - t) / 0.9f, 0, 1);
+        float decay = 0.75f * (float) Math.exp(-t * 0.9);
         fake.dino = true;
         fake.facing = dir;
         fake.vy = -260 + 840 * t;
         fake.dinoSq = scared ? 0.3 : t < 0.12f ? 0.5 : 0;
+        fake.dinoBelly = Math.sin(t * 17) * decay;
+        fake.dinoBelly2 = Math.sin(t * 17 - 1.1) * decay;
         fake.dinoPh = t * (scared ? 34 : 20);
         fake.dinoT = t;
+        fake.bounceT = scared ? 9 : t;
         float ga0 = p.ga;
         p.ga = ga0 * a;
-        if (use3d && dino3d != null && dino3d.ok()) {
+        if (d3) {
             dino3d.drawBack(p.c, fake, x, y, viewScale, p.ga);
             dino3d.drawFront(p.c, fake, x, y, viewScale, p.ga);
         } else {
@@ -393,15 +581,15 @@ final class BossArt {
         if (scared) {
             for (int i = 0; i < 3; i++) {
                 float u = (t * 2.4f + i / 3f) % 1;
-                p.ovalFill(x - dir * (6 + 22 * u) + i * 7, y - 44 - 10 * (float) Math.sin(u * PI), 2.2f, 3.4f, 0xff8fd8ff);
+                p.ovalFill(x - dir * (6 + 22 * u) + i * 7, y - 58 - 10 * (float) Math.sin(u * PI), 2.2f, 3.4f, 0xff8fd8ff);
             }
-        } else if (t < 0.9f && !(use3d && dino3d != null && dino3d.ok())) { // 2D 版挥手告别
+        } else if (t < 0.9f && !d3) { // 2D 版挥手告别
             Canvas c = p.c;
             c.save();
             c.translate(x, y);
-            c.rotate((float) Math.sin(t * 24) * 28, -dir * 6, -22);
-            p.line(-dir * 6, -22, -dir * 14, -36, INK, 6);
-            p.line(-dir * 6, -22, -dir * 14, -36, DINO, 3.6f);
+            c.rotate((float) Math.sin(t * 24) * 28, dir * 12, -20);
+            p.line(dir * 12, -20, dir * 18, -33, REX_EDGE, 7.6f);
+            p.line(dir * 12, -20, dir * 18, -33, REX, 4.8f);
             c.restore();
         }
         p.ga = ga0;
@@ -424,12 +612,14 @@ final class BossArt {
         int kind = b.killKind;
         boolean animeKill = dying && (kind == Boss.KILL_BLOOD || kind == Boss.KILL_DRAGON);
         float ga0 = p.ga;
+        float eat = 0; // 身躯化烟的进度
+        boolean eroding = false;
         if (dying) {
-            float fadeAt = animeKill ? 0.88f : 1.75f;
-            float fadeDur = animeKill ? 0.24f : 0.52f;
-            float a = clamp(1 - (t - fadeAt) / fadeDur, 0, 1);
-            if (a <= 0) return;
-            p.ga = ga0 * a;
+            float from = animeKill ? 0.87f : 1.75f;
+            eat = clamp((t - from) / (animeKill ? 0.56f : 0.5f), 0, 1);
+            if (eat >= 1) return;
+            eroding = eat > 0 && dissolveOk();
+            if (!eroding) p.ga = ga0 * (1 - eat);
             if (animeKill) {
                 float sh = t < 0.12f ? 5.5f : 0f;
                 x += (float) Math.sin(clock * 97) * sh;
@@ -453,9 +643,9 @@ final class BossArt {
                     rage ? 0xffff2818 : 0xff781cd8, rage ? 0xffffa030 : 0xffdf68ff, auraA);
             if (!dying) {
                 ea.drawSeal(c, x, y - 6, 122 + 5 * beat, clock * (rage ? 26f : 12f),
-                        Pen.clamp255((rage ? 0.72f : 0.52f) * enterK * p.ga), rage ? ea.cfSealCrimson : null, true);
+                        Pen.clamp255((rage ? 0.60f : 0.38f) * enterK * p.ga), rage ? ea.cfSealCrimson : null, true);
                 ea.drawSeal(c, x, y - 6, 76 + 3 * beat, -clock * (rage ? 42f : 20f),
-                        Pen.clamp255((rage ? 0.56f : 0.36f) * enterK * p.ga), rage ? ea.cfSealGold : ea.cfSealVoid, true);
+                        Pen.clamp255((rage ? 0.46f : 0.26f) * enterK * p.ga), rage ? ea.cfSealGold : ea.cfSealVoid, true);
                 for (int i = 0; i < 8; i++) {
                     float u = ((clock * (0.45f + (i % 3) * 0.14f) + i * 0.13f) % 1f);
                     float ex = x + (i - 3.5f) * 26f + (float) Math.sin(clock * 3.1f + i * 2) * 8f;
@@ -477,6 +667,7 @@ final class BossArt {
         if (dying && kind == Boss.KILL_SHOTS) c.rotate(Math.min(14, t * 9));
         else c.rotate(tilt);
         c.scale(grow * (1 + recSq), grow * (1 - recSq * 0.7f));
+        if (eroding) c.saveLayer(-240, -200, 240, 210, null);
 
         if (dying && kind == Boss.KILL_BLOOD && t >= 0.14f) {
             // 修罗·一闪：黑白对比剪影沿着洁净斜刃缓缓错开，缝隙迸出炽白绯红剑芒
@@ -521,6 +712,10 @@ final class BossArt {
             }
         } else {
             figure(g, b, clock, enterK);
+        }
+        if (eroding) {
+            erode(c, eat, kind == Boss.KILL_BLOOD ? 0xff2846 : kind == Boss.KILL_DRAGON ? 0xffaa20 : 0x50e8c0);
+            c.restore();
         }
         c.restore();
         p.ga = ga0;
@@ -866,7 +1061,18 @@ final class BossArt {
     }
 
     // ---------- 血条、心、提示 ----------
-    private String nameShown = "旧日支配者";
+    /** 开打时的提示：一根手指按住屏幕，圈圈一波波往外荡（按住 = 连续开火） */
+    private void tapHint(float x, float y, float clock) {
+        for (int i = 0; i < 2; i++) {
+            float u = (clock * 1.3f + i * 0.5f) % 1;
+            p.circleStroke(x, y, 8 + 18 * u, Pen.rgba(0xffe27a, 1 - u), 3.2f - 2 * u);
+        }
+        float down = 1.6f * (float) Math.sin(clock * 8.2f);
+        p.line(x + 5, y + 9 + down, x + 14, y + 27 + down, INK, 14);
+        p.line(x + 1.5f, y + 2.5f + down, x + 8, y + 16 + down, INK, 11);
+        p.line(x + 5, y + 9 + down, x + 14, y + 27 + down, 0xffffe0b8, 10.6f);
+        p.line(x + 1.5f, y + 2.5f + down, x + 8, y + 16 + down, 0xffffe0b8, 7.6f);
+    }
 
     /** 屏幕坐标；top = 血条区域的起始高度（顶栏下面） */
     void hud(Game g, float H, float top, float clock) {
@@ -878,7 +1084,6 @@ final class BossArt {
         else if (b.phase == Boss.DYING) p.ga = ga0 * clamp(1 - (float) (b.t - 1.6) / 0.6f, 0, 1);
         if (p.ga > 0) {
             float x = 74, w = 172, y = top + 17;
-            p.inkText(nameShown, 160, top + 8, 12.5f, b.rage ? 0xffff6a5a : 0xffe8c8ff, 4, Pen.BLACK);
             p.rr(x - 2, y - 2, w + 4, 11, 5.5f, 0xf01a0a1e);
             float shown = b.maxHp > 0 ? (float) (b.hpShown / b.maxHp) : 0;
             float now = b.maxHp > 0 ? (float) b.hp / b.maxHp : 0;
@@ -922,7 +1127,7 @@ final class BossArt {
             float a = clamp((float) (5 - b.t), 0, 1) * clamp((float) b.t * 3, 0, 1);
             float ga1 = p.ga;
             p.ga = ga1 * a;
-            p.inkText("按住屏幕连续开火!", 160, H - 52 + (float) Math.sin(clock * 6) * 3, 17, 0xffffe27a, 5, Pen.BLACK);
+            tapHint(160, H - 56, clock);
             p.ga = ga1;
         }
     }
@@ -1130,33 +1335,6 @@ final class BossArt {
         }
     }
 
-    /** 降临时的大字：加入水墨横扫笔触和法阵背纹 */
-    void banner(Game g, float H, float clock) {
-        Boss b = g.boss;
-        if (b.phase != Boss.ENTER) return;
-        build();
-        float t = (float) b.t;
-        float a = clamp((t - 0.35f) / 0.25f, 0, 1) * clamp((float) (C.BOSS_ENTER_T - b.t) / 0.35f, 0, 1);
-        if (a <= 0) return;
-        float ga0 = p.ga;
-        p.ga = ga0 * a;
-        float y = Math.max(250, H * 0.33f);
-        float in = clamp((t - 0.35f) / 0.35f, 0, 1);
-        float sc = 1 + (1 - in) * (1 - in) * 1.2f;
-        p.rectFill(0, y - 44, 320, 80, 0x780d030c);
-        ea.drawSeal(p.c, 160, y - 4, 86, clock * 18f, Pen.clamp255(0.32f * a * ga0), ea.cfSealCrimson, true);
-        p.line(0, y - 44, 320, y - 44, 0xffff4a32, 2.2f);
-        p.line(0, y + 36, 320, y + 36, 0xffff4a32, 2.2f);
-        Canvas c = p.c;
-        c.save();
-        c.translate(160 + (float) Math.sin(clock * 61) * 1.6f, y + (float) Math.cos(clock * 47) * 1.4f);
-        c.scale(sc, sc);
-        p.inkText("旧日支配者", 0, -10, 42, 0xffe2a8ff, 8, Pen.BLACK);
-        p.inkText("—— 降 临 ——", 0, 24, 15, 0xffffd8b0, 4, Pen.BOLD);
-        c.restore();
-        p.ga = ga0;
-    }
-
     /**
      * 进入【岩浆末世】时短暂的【旧日支配者】动态眼睛特写窥探叠层：
      * 极巨黑暗裂隙撕开天穹，活体血管密布的猩红黄金竖瞳特写实时紧盯并骤然缩瞳锁定主角。
@@ -1216,18 +1394,14 @@ final class BossArt {
             p.ovalFill(ox + trackX * 2.8f, oy + trackY * 1.5f, 1.5f, 3.4f * mOpen, 0xff100208);
         }
 
-        // 7. 震撼凝视压迫词条
-        float textA = clamp((t - 0.28f) / 0.30f, 0f, 1f) * clamp(((float) C.LAVA_PEEK_T - t) / 0.55f, 0f, 1f);
-        if (textA > 0.02f) {
-            p.ga = ga0 * textA;
-            p.inkText("旧 日 支 配 者 · 正 在 凝 视 着 你", 160f + tremX * 0.4f, 154f, 13.0f, 0xffffc89c, 4.2f, Pen.BOLD);
-        }
         p.ga = ga0;
     }
 
     /** 菜单预热 */
     void warm(float clock) {
         build();
+        smoke.build();
+        if (dissolveOk()) erode(p.c, 0.3f, 0xffaa20);
         fake.dino = true;
         fake.facing = 1;
         dinoWhole(160, 300, fake);

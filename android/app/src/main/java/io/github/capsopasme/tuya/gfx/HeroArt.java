@@ -585,6 +585,34 @@ public final class HeroArt {
     private RadialGradient bodyGrad;
     private static final float[] DOTS = {0.55f, 2.1f, 0.76f, 1.7f, 0.94f, 1.2f};
 
+    /** 眯眼笑：刚起跳的一瞬间；骑恐龙时改成跳到高处和恐龙一起笑 */
+    static boolean happyFace(Hero d) {
+        if (d.state != Hero.NORMAL || d.shootT < 0.22) return false;
+        if (d.dino) return d.bounceT < 0.14 || d.dinoHappy && Math.abs(d.vy) < 330;
+        return d.bounceT < 0.14;
+    }
+
+    /** 骑恐龙时推到脑门上的飞行员护目镜（两套画法共用，跟着身体转） */
+    private void goggles(Hero d, Geom g) {
+        Canvas c = p.c;
+        c.save();
+        if (hasSpin) c.concat(spin);
+        float f = 3.0f * g.look, y = g.by - 14.2f * g.syB, sx = g.sxB;
+        Path band = p.begin();
+        band.moveTo(-11.5f * sx + f * 0.4f, y + 3.6f);
+        band.quadTo(f, y - 2.6f, 11.5f * sx + f * 0.4f, y + 3.6f);
+        p.stroke(band, INK, 4.2f);
+        p.stroke(band, 0xff8a5a2c, 2.2f);
+        for (int i = -1; i <= 1; i += 2) {
+            float x = (i * 5.3f) * sx + f;
+            p.circleInk(x, y, 4.7f, 0xffc88a3c, 1.5f);
+            p.circle(x, y, 3.0f, 0xff9fd6f5);
+            p.circle(x, y + 0.9f, 1.9f, 0xff6fb4e6);
+            p.circle(x - 1.0f, y - 1.1f, 1.1f, 0xffffffff);
+        }
+        c.restore();
+    }
+
     void body2d(Hero d, Geom g) {
         int st = d.state;
         float sxB = g.sxB, syB = g.syB, by = g.by, b2 = g.b2, look = g.look, pose = g.pose, aim = g.aim, shootK = g.shootK;
@@ -629,7 +657,8 @@ public final class HeroArt {
             px = lerp(px, (float) Math.cos(aim) * 2.2f, shootK);
             py = lerp(py, (float) Math.sin(aim) * 2.2f, shootK);
         }
-        boolean happy = st == Hero.NORMAL && d.bounceT < 0.14 && d.shootT >= 0.22;
+        boolean squint = st == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22; // 跟恐龙一起挤成 > <
+        boolean happy = happyFace(d);
         for (int i = 0; i < 2; i++) {
             float ex = (i == 0 ? -7 + f : 7 + f) * sxB;
             float ey = by - 5 * syB;
@@ -640,6 +669,13 @@ public final class HeroArt {
                 x.moveTo(ex + 3, ey - 3);
                 x.lineTo(ex - 3, ey + 3);
                 p.stroke(x, INK, 2);
+            } else if (squint) {
+                float s = i == 0 ? 1 : -1;
+                Path v = p.begin();
+                v.moveTo(ex - 3.2f * s, ey - 3);
+                v.lineTo(ex + 2.4f * s, ey);
+                v.lineTo(ex - 3.2f * s, ey + 3);
+                p.stroke(v, INK, 2.2f);
             } else if (happy) {
                 Path arc = p.begin();
                 arc.moveTo(ex - re * 0.72f, ey + 1.4f);
@@ -928,6 +964,7 @@ public final class HeroArt {
         } else {
             body2d(d, g);
         }
+        if (d.dino && st == Hero.NORMAL) goggles(d, g);
         if (st == Hero.DARKWINGS) darkFront(d, g);
         if (st == Hero.OCTOPUS) octopusFront(d, g);
         if (pu >= 0) {

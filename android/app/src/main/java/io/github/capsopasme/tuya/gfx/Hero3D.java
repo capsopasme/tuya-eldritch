@@ -193,7 +193,12 @@ final class Hero3D {
             "    half3 e = half3(q - ec);",
             "    half3 en = normalize(e);",
             "    half3 alb = half3(0.98);",
-            "    if (u[73] > 1.5) {",
+            "    if (u[73] > 2.5) {",
+            "      half2 a = half2(e.x * (ec.x < 0.0 ? 1.0 : -1.0), e.y);",
+            "      half va = length(a - half2(-2.9, -2.7) - clamp(dot(a - half2(-2.9, -2.7), half2(5.2, 2.7)) / 34.33, 0.0, 1.0) * half2(5.2, 2.7));",
+            "      half vb = length(a - half2(2.3, 0.0) - clamp(dot(a - half2(2.3, 0.0), half2(-5.2, 2.7)) / 34.33, 0.0, 1.0) * half2(-5.2, 2.7));",
+            "      alb = mix(alb, ink, (1.0 - smoothstep(half(0.75), half(1.2), min(va, vb))) * step(half(0.0), e.z));",
+            "    } else if (u[73] > 1.5) {",
             "      half curveY = (e.x * e.x) * half(0.24) - half(1.5);",
             "      half arch = (1.0 - smoothstep(half(0.65), half(1.08), abs(e.y - curveY))) * (1.0 - smoothstep(half(3.1), half(3.7), abs(e.x)));",
             "      alb = mix(alb, ink, arch * step(half(0.0), e.z));",
@@ -401,8 +406,8 @@ final class Hero3D {
             u[64] = -ex; u[65] = ey; u[66] = ezl;
             u[67] = ex; u[68] = ey; u[69] = ez;
             u[70] = re; u[71] = ppx / re; u[72] = ppy / re;
-            boolean happy = !dead && d.state == Hero.NORMAL && d.bounceT < 0.14 && d.shootT >= 0.22;
-            u[73] = dead ? 1 : happy ? 2 : 0;
+            boolean squint = !dead && d.state == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22;
+            u[73] = dead ? 1 : squint ? 3 : HeroArt.happyFace(d) ? 2 : 0;
             u[74] = 0.5f; u[75] = g.by + 7 * sy; u[76] = mode; u[77] = g.shootK;
             u[78] = (float) Math.cos(g.aim) * 1.5f; u[79] = (float) Math.sin(g.aim) * 1.5f;
             u[80] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;

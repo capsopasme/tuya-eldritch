@@ -949,6 +949,37 @@ final class Synth {
                 reverb(0.32, 1.5);
                 edges(0.002, 0.12);
                 break;
+            case Snd.BURN: {
+                // 纸张引燃“呼”地一下 -> 沙沙的火舌和一连串不规则的噼啪 -> 烧透以后亮出暖和弦
+                swell(0.5, 0.20, 300, 2600, 0, 0.3, 1.2);
+                swell(2.6, 0.085, 1800, 900, 0.3, 0.45, 0.9);
+                tone(SINE, 110, 55, 0.7, 0.18, 0);
+                double at = 0.08;
+                for (int i = 0; i < 46; i++) {
+                    double h = (i * 0.6180339887) % 1, h2 = (i * 0.7548776662) % 1;
+                    noise(0.008 + 0.022 * h2, 0.07 + 0.16 * h * h, 2600 + 6400 * h, at);
+                    at += 0.02 + 0.085 * h2;
+                }
+                double[] chord = {261.63, 329.63, 392, 523.25};
+                for (double f : chord) pad(f, 1.4, 0.06, 1.7, 0.5);
+                bell(BELL_CELESTA, 1567.98, 1.0, 0.07, 2.35);
+                bell(BELL_CELESTA, 2093, 0.9, 0.05, 2.52);
+                reverb(0.26, 1.3);
+                edges(0.002, 0.12);
+                break;
+            }
+            case Snd.GAZE_FEAR: {
+                // 看清了来者：弦乐尖刺“铮——” -> 心跳两下 -> 越缩越远的呜咽
+                for (double f : new double[]{1244.5, 1318.5, 1864.7}) tone(SAW, f * 0.93, f, 0.55, 0.035, 0);
+                noise(0.05, 0.16, 6000, 0);
+                tone(SINE, 96, 42, 0.16, 0.36, 0.22);
+                tone(SINE, 88, 40, 0.19, 0.30, 0.44);
+                growl(170, 46, 0.9, 0.09, 0.8, 11, 4);
+                tone(SINE, 760, 190, 0.85, 0.05, 0.95);
+                reverb(0.4, 1.6);
+                edges(0.002, 0.2);
+                break;
+            }
             case Snd.ZA_WARUDO: {
                 // JOJO 时停骤降：超低潜音爆坠落 + 减速机械钟表擒纵滴答 + 虚空低鸣 + 时间恢复清响
                 tone(SINE, 140, 32, 0.56, 0.48, 0);
@@ -1054,6 +1085,8 @@ final class Synth {
             case Snd.ULT_BOOM:
             case Snd.INK_CLEAVE: return 7000;
             case Snd.ZA_WARUDO: return 6500;
+            case Snd.BURN: return 7500;
+            case Snd.GAZE_FEAR: return 7000;
             case Snd.LAVA_SPEAR:
             case Snd.LAVA_SLASH:
             case Snd.LAVA_VOLLEY: return 8200;
@@ -1107,6 +1140,8 @@ final class Synth {
             case Snd.ULT_BOOM: return 0.84;
             case Snd.INK_CLEAVE: return 0.82;
             case Snd.ZA_WARUDO: return 0.84;
+            case Snd.BURN: return 0.55;
+            case Snd.GAZE_FEAR: return 0.55;
             default: return 0;
         }
     }
