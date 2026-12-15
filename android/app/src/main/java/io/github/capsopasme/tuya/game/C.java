@@ -99,11 +99,17 @@ public final class C {
     public static final double BOSS_INV_T = 1.5; // 挨打后的无敌时间
     public static final double BOSS_CD = 2.3, BOSS_CD_CHILL = 3.0; // 两次出招的间隔（狂暴后缩短三成）
     public static final int BOSS_SCORE = 800; // 击杀奖励（分）
+    // 二阶段：只靠普攻（含恐龙喷火）把它磨死，烟散到一半时它会重新凝结，带着新招式再来一次
+    public static final double BOSS_RISE_AT = 3.0; // 伏诛演出走到这一刻（烟刚好散了一半）开始重新凝结
+    public static final double BOSS_REBORN_T = 2.3; // 凝结 -> 睁眼咆哮 -> 重新开打
+    public static final int BOSS_HP2 = 260, BOSS_HP2_CHILL = 200;
+    public static final double BOSS_CD2 = 0.8; // 二阶段出招间隔再乘以它
     public static final double BOSS_CAM_FRAC = 0.53; // Boss 战时镜头把主角放低一点，给头顶留地方
 
     // 深空 / 深海里偶尔出现的彩蛋：虚空之主 / 克苏鲁的凝视
-    public static final double GAZE_FIRST_MIN = 6, GAZE_FIRST_MAX = 12;
-    public static final double GAZE_GAP_MIN = 28, GAZE_GAP_MAX = 50;
+    // 进图后第一次 / 每次演完以后到下一次的随机等待（秒），不限次数；到点后若场上还有水晶球则等球没了再演
+    public static final double GAZE_FIRST_MIN = 4, GAZE_FIRST_MAX = 14;
+    public static final double GAZE_GAP_MIN = 9, GAZE_GAP_MAX = 45;
     public static final double GAZE_T = 6.5;
     /** 睁开的眼睛看见飞龙 / 血遁：瞳孔骤缩、发抖，然后闭眼隐去，整段惊恐演出的秒数 */
     public static final double GAZE_FEAR_T = 2.1, GAZE_SEE_FROM = 1.35;

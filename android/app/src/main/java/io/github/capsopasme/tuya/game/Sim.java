@@ -587,6 +587,11 @@ public final class Sim {
         return g;
     }
 
+    /** 只靠普攻的人会绕开平台上的末世专属招式：这里直接把它们拿掉 */
+    private static void noSkills(Game g) {
+        for (Platform p : g.platforms) if (p.item != null && Entities.lavaSkill(p.item.type)) p.item = null;
+    }
+
     /** 走到某个 Boss 阶段；期间主角钉在原地，免得掉下去 */
     private static boolean until(Game g, int phase, double seconds) {
         for (int i = 0; i < seconds / DT; i++) {
@@ -714,6 +719,7 @@ public final class Sim {
         g.holdFire(true, 160, 100);
         for (int i = 0; i < 2 * 120; i++) {
             g.boss.clearAttacks();
+            noSkills(g);
             hover(g);
             g.nEvents = 0;
         }
@@ -724,14 +730,16 @@ public final class Sim {
         hp0 = g.boss.hp;
         for (int i = 0; i < 2 * 120; i++) {
             g.boss.clearAttacks();
+            noSkills(g);
             hover(g);
             g.nEvents = 0;
         }
         if (hp0 - g.boss.hp < dealt * 1.6) fails.add("骑恐龙喷火球应该是双倍伤害：" + (hp0 - g.boss.hp) + " vs " + dealt);
-        // 磨到死
+        // 磨到死：只靠普攻磨死第一阶段只是"假死"，烟散到一半它重新凝结成二阶段
         boolean raged = false, won = false;
         for (int i = 0; i < 60 * 120; i++) {
             g.boss.clearAttacks();
+            noSkills(g);
             hover(g);
             g.nEvents = 0;
             raged |= g.boss.rage;
@@ -741,7 +749,42 @@ public final class Sim {
             }
         }
         if (!won || !raged) fails.add("持续开火应该经过狂暴并打死 Boss：" + won + "," + raged);
-        int lives = g.lives, bonus = g.bonus;
+        if (!g.boss.rising || g.bonus != 0) fails.add("只靠普攻磨死第一阶段应该是假死（不发奖励）：" + g.boss.rising + "," + g.bonus);
+        int lives = g.lives;
+        boolean reborn = false, rebSting = false;
+        double smokeAtRise = -1;
+        for (int i = 0; i < 8 * 120 && g.boss.phase != Boss.FIGHT; i++) {
+            hover(g);
+            for (int k = 0; k < g.nEvents; k++) rebSting |= g.events[k] == Snd.GAZE;
+            g.nEvents = 0;
+            if (g.boss.phase == Boss.REBORN && !reborn) {
+                reborn = true;
+                smokeAtRise = g.smokeT;
+            }
+        }
+        if (!reborn || g.boss.phase != Boss.FIGHT || g.boss.stage != 2) fails.add("假死以后应重新凝结并开打二阶段：" + reborn + "," + g.boss.phase + "," + g.boss.stage);
+        if (!rebSting) fails.add("重新凝结应该有一声低鸣");
+        if (smokeAtRise < 1.0 || smokeAtRise > 1.5) fails.add("应在烟散到一半时重新凝结：smokeT=" + smokeAtRise);
+        if (g.smokeT < C.SMOKE_T) fails.add("二阶段开打时烟应已收拢干净：" + g.smokeT);
+        if (g.boss.hp != C.BOSS_HP2 || g.boss.rage || g.theme != C.TH_LAVA) fails.add("二阶段应满血、从头狂暴、仍在末世：" + g.boss.hp);
+        if (g.boss.hearts < C.BOSS_HEARTS - 1 || g.lives != lives || g.bonus != 0) fails.add("凝结期间不该发奖励 / 扣命：" + g.boss.hearts + "," + g.lives + "," + g.bonus);
+        // 二阶段再磨到死：这回是真的
+        boolean raged2 = false;
+        won = false;
+        for (int i = 0; i < 90 * 120; i++) {
+            g.boss.clearAttacks();
+            noSkills(g);
+            hover(g);
+            g.nEvents = 0;
+            raged2 |= g.boss.rage;
+            if (g.boss.phase == Boss.DYING) {
+                won = true;
+                break;
+            }
+        }
+        if (!won || !raged2 || g.boss.rising) fails.add("二阶段应该能被打死，并且这回是真的：" + won + "," + raged2 + "," + g.boss.rising);
+        lives = g.lives;
+        int bonus = g.bonus;
         for (int i = 0; i < (C.BOSS_DIE_T + 2) / DT; i++) {
             hover(g);
             g.nEvents = 0;
@@ -814,6 +857,76 @@ public final class Sim {
             }
             if (!hit) fails.add(atk[type] + "打不到站着不动的主角");
         }
+        // 二阶段新招：横向裂隙射线、眼环都打得到站着不动的主角；缺口里是安全的；孪生射线；双横扫
+        String[] atk2 = {"裂隙射线", "眼环"};
+        for (int k = 0; k < 2; k++) {
+            boolean hit = false;
+            for (int seed = 0; seed < 10 && !hit; seed++) {
+                g = arena(60 + seed, false);
+                until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+                g.boss.stage = 2;
+                g.boss.clearAttacks();
+                g.boss.attack(g, Boss.A_HBEAM + k);
+                int h0 = g.boss.hearts;
+                for (int i = 0; i < 5 * 120 && !hit; i++) {
+                    hover(g);
+                    g.nEvents = 0;
+                    if (g.boss.hearts < h0) hit = true;
+                }
+            }
+            if (!hit) fails.add(atk2[k] + "打不到站着不动的主角");
+        }
+        g = arena(70, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.boss.stage = 2;
+        g.boss.clearAttacks();
+        g.boss.attack(g, Boss.A_HBEAM);
+        Boss.Atk wall = null;
+        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_HBEAM) wall = ak;
+        if (wall == null) fails.add("应刷出一道横向射线");
+        else {
+            // 缺口正中间站着：整个持续期里都不会挨打
+            int h0 = g.boss.hearts;
+            for (int i = 0; i < 4 * 120; i++) {
+                g.dd.x = wall.x;
+                hover(g);
+                g.nEvents = 0;
+            }
+            if (g.boss.hearts < h0) fails.add("站在横向射线的缺口里不应该挨打");
+        }
+        g = arena(71, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.boss.clearAttacks();
+        g.boss.stage = 2;
+        g.boss.attack(g, Boss.A_BEAM);
+        int beams = 0, swipes = 0;
+        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_BEAM) beams++;
+        g.boss.clearAttacks();
+        g.boss.attack(g, Boss.A_SWIPE);
+        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_SWIPE) swipes++;
+        if (beams != 2 || swipes != 2) fails.add("二阶段应有孪生射线和双横扫：" + beams + "," + swipes);
+        g.boss.clearAttacks();
+        g.boss.attack(g, Boss.A_RING);
+        int ring = 0;
+        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_ORB && ak.tag == 1) ring++;
+        if (ring < 12) fails.add("眼环应一次吐出 12 个以上的球：" + ring);
+        // 眼环的球是可以打掉的
+        for (int i = 0; i < 120 && ring > 0; i++) {
+            hover(g);
+            g.nEvents = 0;
+        }
+        Boss.Atk orb0 = null;
+        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_ORB && ak.t >= ak.warn) orb0 = ak;
+        if (orb0 == null) fails.add("眼环的球应该飞出来了");
+        else if (!g.boss.bullet(g, orb0.x, orb0.y, 1) || orb0.on) fails.add("眼环的球应该能被子弹打掉");
+        // 用过末世专属招式就没有二阶段：直接是最后一击
+        g = arena(72, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.boss.usedSkill = true;
+        g.boss.clearAttacks();
+        g.boss.hp = 1;
+        g.boss.damage(g, 5, g.boss.x, g.boss.y);
+        if (g.boss.phase != Boss.DYING || g.boss.rising) fails.add("用过专属招式杀死 Boss 不该有二阶段：" + g.boss.rising);
         // 护盾挡得住；无敌时间里不会连着掉血；恐龙先替主角挨一下
         g = arena(41, false);
         until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
@@ -891,16 +1004,67 @@ public final class Sim {
         for (int th : new int[]{C.TH_SPACE, C.TH_SEA, C.TH_NIGHT}) {
             g = bare(44);
             g.theme = g.themeFrom = th;
-            boolean saw = false, sound = false;
-            for (int i = 0; i < 20 * 120; i++) {
+            boolean saw = false, sound = false, ended = false;
+            for (int i = 0; i < 30 * 120; i++) {
+                boolean was = g.gazeT >= 0;
                 hover(g);
                 saw |= g.gazeT >= 0;
+                ended |= was && g.gazeT < 0;
                 for (int k = 0; k < g.nEvents; k++) sound |= g.events[k] == Snd.GAZE;
                 g.nEvents = 0;
             }
             if ((th != C.TH_NIGHT) != saw || saw != sound) fails.add("凝视彩蛋出现得不对：场景 " + th + " " + saw);
-            if (g.gazeT >= 0) fails.add("凝视应该会结束");
+            if (saw && !ended) fails.add("凝视应该会结束");
         }
+        // 凝视彩蛋不限次数、间隔随机：深空里连续玩 10 分钟，演了很多次，每次间隔不一样
+        g = bare(443);
+        g.theme = g.themeFrom = C.TH_SPACE;
+        int starts = 0;
+        boolean wasOn = false;
+        double lastEnd = -1, gapMin = 1e9, gapMax = 0, tNow = 0;
+        for (int i = 0; i < 600 * 120; i++) {
+            hover(g);
+            tNow += DT;
+            boolean on = g.gazeT >= 0;
+            if (on && !wasOn) {
+                starts++;
+                if (lastEnd >= 0) {
+                    gapMin = Math.min(gapMin, tNow - lastEnd);
+                    gapMax = Math.max(gapMax, tNow - lastEnd);
+                }
+            }
+            if (!on && wasOn) lastEnd = tNow;
+            wasOn = on;
+            g.nEvents = 0;
+        }
+        System.out.printf(Locale.ROOT, "凝视彩蛋 10 分钟演了 %d 次，间隔 %.1f ~ %.1f 秒%n", starts, gapMin, gapMax);
+        if (starts < 10) fails.add("凝视彩蛋应该不限次数地反复出现：10 分钟只有 " + starts + " 次");
+        if (!(gapMax - gapMin > 8)) fails.add("凝视彩蛋的间隔应该是随机的：" + gapMin + " ~ " + gapMax);
+        // 场上摆着水晶球时到点也不演，球没了才演；演的整段期间场上始终没有球
+        g = bare(444);
+        g.theme = g.themeFrom = C.TH_SPACE;
+        boolean early = false;
+        for (int i = 0; i < 90 * 120; i++) {
+            if (!g.hasItem(I_ORB)) {
+                Platform op = g.addPlatform(P_NORMAL, 40, g.camY + 60);
+                op.item = new Item(I_ORB, 0);
+                op.item.arg = C.TH_SNOW;
+            }
+            hover(g);
+            early |= g.gazeT >= 0;
+            g.nEvents = 0;
+        }
+        if (early) fails.add("场上有水晶球时不应该开始凝视彩蛋");
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB) p.item = null;
+        boolean saw = false, orbDuring = false;
+        for (int i = 0; i < 25 * 120; i++) {
+            hover(g);
+            saw |= g.gazeT >= 0;
+            if (g.gazeT >= 0 && g.hasItem(I_ORB)) orbDuring = true;
+            g.nEvents = 0;
+        }
+        if (!saw) fails.add("水晶球没了以后凝视彩蛋应该马上演");
+        if (orbDuring) fails.add("凝视彩蛋期间场上不应该有水晶球");
         // 触发凝视彩蛋期间不刷新场景切换水晶球；凝视结束后恢复
         g = bare(441);
         g.theme = g.themeFrom = C.TH_SPACE;
@@ -983,7 +1147,9 @@ public final class Sim {
     static void bossBalance(List<String> fails) {
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
-            int win = 0, die = 0, fall = 0, n = 40, hitsTaken = 0;
+            int win = 0, die = 0, fall = 0, n = 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
+            double[] stageT = new double[2];
+            int[] stageHits = new int[2];
             double sum = 0;
             for (int s = 0; s < n; s++) {
                 Game g = new Game(new Rng(1000 + s));
@@ -997,22 +1163,36 @@ public final class Sim {
                 if (g.phase != Game.PLAY) continue;
                 g.debugLava();
                 double fight = 0;
+                boolean counted = false, counted2 = false;
                 int shot = 0, lastHearts = -1;
-                for (int i = 0; i < 150 * 120; i++) {
+                for (int i = 0; i < 240 * 120; i++) {
                     double ax = Bot.axis(g);
                     if (dodge) ax = Bot.dodge(g, ax);
+                    g.boss.usedSkill = false; // 机器人会顺手拿专属招式保命；这里强制按"只用普攻"算，好测二阶段的难度
                     if (g.boss.phase == Boss.FIGHT) {
                         fight += DT;
+                        stageT[g.boss.stage - 1] += DT;
                         if (++shot >= 30) { // 每秒点 4 下
                             shot = 0;
                             g.shootUp();
                         }
-                        if (lastHearts >= 0 && g.boss.hearts < lastHearts) hitsTaken++;
+                        if (lastHearts >= 0 && g.boss.hearts < lastHearts) {
+                            hitsTaken++;
+                            stageHits[g.boss.stage - 1]++;
+                        }
                         lastHearts = g.boss.hearts;
                     }
                     g.update(DT, ax);
                     g.nEvents = 0;
-                    if (g.boss.phase == Boss.DYING) {
+                    if (g.boss.stage == 2 && !counted2) {
+                        reached2++;
+                        counted2 = true;
+                    }
+                    if (g.boss.phase == Boss.DYING && g.boss.rising && !counted) {
+                        rebirths++;
+                        counted = true;
+                    }
+                    if (g.boss.phase == Boss.DYING && !g.boss.rising) {
                         win++;
                         sum += fight;
                         break;
@@ -1024,9 +1204,12 @@ public final class Sim {
                     }
                 }
             }
-            System.out.printf(Locale.ROOT, "Boss 战（%s，%s机器人，%d 场）：胜 %d，被打倒 %d，摔下去 %d；胜场平均 %.0f 秒，平均挨打 %.1f 下%n",
-                    chill ? "畅快" : "普通", dodge ? "会躲的" : "不躲的", n, win, die, fall, win > 0 ? sum / win : 0, hitsTaken / (double) n);
-            if (dodge && win < n * 0.6) fails.add("会躲招的机器人也打不过 Boss：胜 " + win + "/" + n);
+            System.out.printf(Locale.ROOT, "Boss 战（%s，%s机器人，%d 场，含二阶段）：胜 %d，被打倒 %d，摔下去 %d；胜场平均 %.0f 秒，平均挨打 %.1f 下，重生 %d 次%n",
+                    chill ? "畅快" : "普通", dodge ? "会躲的" : "不躲的", n, win, die, fall, win > 0 ? sum / win : 0, hitsTaken / (double) n, rebirths);
+            System.out.printf(Locale.ROOT, "  其中一阶段平均 %.0f 秒、二阶段平均 %.0f 秒（%d 场打到了二阶段）；每秒挨打：一阶段 %.3f 下，二阶段 %.3f 下%n",
+                    stageT[0] / n, reached2 > 0 ? stageT[1] / reached2 : 0, reached2, stageHits[0] / Math.max(1, stageT[0]), stageHits[1] / Math.max(1, stageT[1]));
+            // 会躲招的机器人（摔下去是它爬台阶的毛病，战斗拖得越久越容易发生）不该被 Boss 打倒，也得能赢下一大半
+            if (dodge && (win < n * 0.4 || die > n * 0.25)) fails.add("会躲招的机器人也打不过 Boss：胜 " + win + "/" + n + "，被打倒 " + die);
             if (!dodge && !chill && win > n * 0.9) fails.add("站着挨打都能赢，Boss 太弱：" + win + "/" + n);
         }
     }

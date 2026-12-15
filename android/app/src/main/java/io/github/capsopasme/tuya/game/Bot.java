@@ -59,6 +59,9 @@ public final class Bot {
                     if (dx < 30 && a.y < hy + 20) cost += 10;
                 } else if (a.type == Boss.A_BEAM) {
                     if (a.t > a.warn * 0.6 && dx < 36) cost += 10;
+                } else if (a.type == Boss.A_HBEAM) {
+                    // 墙一样的横向射线：别站在缺口外面（人的纵向没法控，只能横着钻缺口）
+                    if (dx > Boss.HBEAM_GAP - 12 && a.t < a.warn + Boss.HBEAM_T) cost += 8;
                 } else if (a.type == Boss.A_ORB) {
                     if (dx < 40 && Math.abs(hy - a.y) < 70) cost += 6;
                 } else if (Math.abs(hy - a.y) < 90) {

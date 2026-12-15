@@ -707,7 +707,14 @@ public final class Game {
         // 伏诛演出走自己的时钟：定格、猛地切开、悬停、爆散……世界的慢放和它一起切变
         double bossDt = boss.phase == Boss.DYING ? realDt * killClock : dt;
         boss.step(this, bossDt);
-        if (smokeT < C.SMOKE_T) smokeT += bossDt;
+        if (boss.phase == Boss.REBORN) {
+            // 二阶段重新凝结：烟的时间倒着走（往里收），中心也慢慢挪回它悬停的位置
+            if (smokeT < C.SMOKE_T) {
+                smokeT -= bossDt;
+                if (smokeT <= 0) smokeT = 99; // 收拢完了，烟没了
+                smokeY += (boss.y - smokeY) * Math.min(1, bossDt * 2.6);
+            }
+        } else if (smokeT < C.SMOKE_T) smokeT += bossDt;
         if (phase == PLAY) stepLavaSkills(dt);
         // Boss 停在屏幕上方跟着镜头走：战斗中子弹也按屏幕坐标飞，镜头上移时不会打空
         if (boss.active() && camY != cam0) for (int i = 0; i < bullets.size(); i++) bullets.get(i).y += camY - cam0;
@@ -3707,7 +3714,7 @@ public final class Game {
         themeSlow = dd.state == NORMAL;
         gazeT = -1;
         gazeFearT = -1;
-        gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
+        gazeCd = gazeNextCd(true);
         for (int i = 0; i < themeBagN; i++) {
             if (themeBag[i] != next) continue;
             themeBag[i] = themeBag[--themeBagN];
@@ -3746,7 +3753,7 @@ public final class Game {
         themeSlow = false;
         gazeT = -1;
         gazeFearT = -1;
-        gazeCd = C.GAZE_FIRST_MIN + rnd() * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN);
+        gazeCd = gazeNextCd(true);
         themeFrom = theme;
         theme = lavaBackTheme;
         if (theme == C.TH_PAPER) orbSincePaper = 0;
@@ -3898,7 +3905,8 @@ public final class Game {
         if (gazeT < 0) {
             gazeFearT = -1;
             gazeCd -= dt;
-            if (gazeCd <= 0) {
+            // 到点了也要等场上没有水晶球（已经摆在前面的球得先被拿走 / 滑出屏幕），彩蛋期间画面里不能有球
+            if (gazeCd <= 0 && !hasItem(I_ORB)) {
                 gazeT = 0;
                 sfx(Snd.GAZE);
             }
@@ -3924,8 +3932,16 @@ public final class Game {
         if (done) {
             gazeT = -1;
             gazeFearT = -1;
-            gazeCd = C.GAZE_GAP_MIN + rnd() * (C.GAZE_GAP_MAX - C.GAZE_GAP_MIN);
+            gazeCd = gazeNextCd(false);
         }
+    }
+
+    /** 下一次凝视彩蛋的等待秒数：不限次数、每次随机；偏短的间隔更常见，偶尔也会隔很久才来 */
+    private static double gazeNextCd(boolean first) {
+        double u = rnd();
+        u = u * Math.sqrt(u); // u^1.5：偏向短的一头
+        return first ? C.GAZE_FIRST_MIN + u * (C.GAZE_FIRST_MAX - C.GAZE_FIRST_MIN)
+                : C.GAZE_GAP_MIN + u * (C.GAZE_GAP_MAX - C.GAZE_GAP_MIN);
     }
 
     // ---------- 岩浆末世：进关 / 出关 ----------
@@ -4048,6 +4064,7 @@ public final class Game {
         Hero d = dd;
         double hx = d.x, hy = d.y - CENTER - camY;
         double tx = boss.active() ? boss.x : W * 0.5, ty = boss.active() ? boss.y : 134;
+        if (boss.active()) boss.usedSkill = true; // 在 Boss 面前用过专属招式：这一场就不再有二阶段
         skillKind = type;
         skillT = 0;
         if (type == I_LAVA_SPEAR) {
@@ -4198,7 +4215,7 @@ public final class Game {
                 double p = 1 - Math.max(0, s.life) / s.max;
                 while (s.ticks > 0 && p >= (6 - s.ticks) * 0.14) {
                     s.ticks--;
-                    if (boss.phase == Boss.FIGHT) boss.damage(this, C.LAVA_ULT_TICK_DMG, tx, ty);
+                    if (boss.phase == Boss.FIGHT) boss.skillDamage(this, C.LAVA_ULT_TICK_DMG, tx, ty);
                     int n0 = fx.size();
                     inkSlash(tx + (rnd() - 0.5) * 40, camY + ty + (rnd() - 0.5) * 28, rnd() * TAU, 2.0,
                             72 + rnd() * 26, 12, 0x161028, 0x52f2ff, 0.24, 0);
@@ -4213,7 +4230,7 @@ public final class Game {
                 if (s.life <= 0.06 && !s.boom) {
                     s.boom = true;
                     s.on = false;
-                    if (boss.phase == Boss.FIGHT) boss.damage(this, C.LAVA_ULT_FIN_DMG, tx, ty);
+                    if (boss.phase == Boss.FIGHT) boss.skillDamage(this, C.LAVA_ULT_FIN_DMG, tx, ty);
                     int n0 = fx.size();
                     sfx(Snd.ULT_BOOM);
                     hitStop = Math.max(hitStop, 0.085);
@@ -4501,8 +4518,10 @@ public final class Game {
     /** 伏诛的那一下 */
     void bossKilled(int kind) {
         int n0 = fx.size();
-        bonus += C.BOSS_SCORE;
-        score = (int) Math.floor(maxH / 2) + bonus;
+        if (!boss.rising) { // 假死不算数：奖励等真正打死的那一下再给
+            bonus += C.BOSS_SCORE;
+            score = (int) Math.floor(maxH / 2) + bonus;
+        }
         double x = boss.x, y = camY + boss.y;
         boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
         int main = bl ? 0xff2840 : dr ? 0xffc038 : 0xffe27a;
@@ -4564,7 +4583,7 @@ public final class Game {
                 shockwave(x, y, 560, 3, 0xffffff, 1, 0.50, 0.04);
                 burst(x, y, 22, 24, -PI * 0.85, -PI * 0.15, 70, 260, -160, 1.2, 2.2, 5.2, 0.65, 1.35, 22, SH_SSD, dr ? EMBER : BLOOD_PETALS);
             }
-            if (crossed(prev, now, 1.38)) {
+            if (crossed(prev, now, 1.38) && !boss.rising) {
                 popText(W / 2, y + 132, "+" + C.BOSS_SCORE, 28, 0xffd848, 0.1, 1.45);
             }
         } else {
@@ -4586,7 +4605,7 @@ public final class Game {
                 shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
                 rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
                 burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
-                popText(W / 2, y + 138, "+" + C.BOSS_SCORE, 28, 0xffd020, 0.15, 1.5);
+                if (!boss.rising) popText(W / 2, y + 138, "+" + C.BOSS_SCORE, 28, 0xffd020, 0.15, 1.5);
                 shake = 15;
                 flash = Math.max(flash, 0.65);
                 flashCol = 0xffffff;
@@ -4595,6 +4614,46 @@ public final class Game {
         }
         pinFrom(n0);
     }
+
+    /** 烟散到一半，它开始重新凝结：一声极低的长鸣，烟的时间倒着走 */
+    void bossReborn() {
+        sfx(Snd.GAZE);
+        smokeT = C.BOSS_RISE_AT - 1.75; // 化烟是演出时钟 1.75 秒那一刻冒出来的
+        shake = Math.max(shake, 3);
+        flash = 0;
+    }
+
+    /** 重新凝结的演出：烟收拢成一点 -> 身躯凝出来 -> 睁眼咆哮 */
+    void bossRebornStep(double dt, double prev, double now) {
+        int n0 = fx.size();
+        double x = boss.x, y = camY + boss.y;
+        // 烟往里收时，零星的光点朝中心飞
+        if (now < 1.2 && fx.size() < 260) {
+            for (int i = 0; i < 2; i++) {
+                if (rnd() > dt * 90) continue;
+                double a = rnd() * TAU, r = 120 + rnd() * 80;
+                burst(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.55, 1, 0, 0, TAU, 0, 0, 0, 1.6, 2, 3.4, 0.35, 0.6, 4, SH_DOTS, REBORN_COLS);
+            }
+        }
+        if (crossed(prev, now, 1.0)) {
+            glow(x, y, 160, 0xb890ff, 0.5, 0);
+            sfx(Snd.BOSS_WARN);
+        }
+        if (crossed(prev, now, 1.45)) {
+            // 睁眼：整个人猛地炸开一圈虚空色的冲击
+            sfx(Snd.BOSS_ROAR);
+            shake = Math.max(shake, 12);
+            flash = Math.max(flash, 0.5);
+            flashCol = 0x7a50ff;
+            shockwave(x, y, 960, 9, 0xb890ff, 1, 0.7, 0);
+            shockwave(x, y, 680, 4, 0xffffff, 1, 0.6, 0.05);
+            rays(x, y, 20, 0, (TAU * 19) / 20, 280, 4, 0xd8c8ff, 0.6, 0);
+            glow(x, y, 230, 0x8a5cff, 0.7, 0);
+        }
+        pinFrom(n0);
+    }
+
+    private static final int[] REBORN_COLS = {0xb890ff, 0xffffff, 0x7a50ff};
 
     private void startSmoke(int kind, double sink) {
         smokeT = 0;

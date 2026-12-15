@@ -592,15 +592,30 @@ final class ThemeArt {
         field(330, 44, 3.8f, 0xf2ffffff, 44, 9, 0.26f, 11);
     }
 
-    /** 三个小星座：北斗、一只猫、一只长脖子恐龙。每个是 {x, y, x, y, ...}，连线用下标对 */
+    /**
+     * 三个小星座：北斗七星（按真实星位）、一只坐着的猫、一只长脖子恐龙。
+     * 每个 {x, y, 星等亮度 0~1, 色温 0 冷白 / 1 暖黄 / 2 蓝白} 四个一组；连线用星的下标对；WASH 是淡淡铺一层底色的轮廓（北斗的勺、猫头、恐龙身子）
+     */
     private static final float[][] STARS = {
-            {0, 0, 18, 7, 33, 9, 48, 18, 53, 36, 77, 38, 80, 18},
-            {0, 0, 9, 13, 23, 13, 32, 0, 36, 25, 27, 38, 6, 38, -4, 25},
-            {0, 34, 12, 27, 26, 24, 40, 27, 46, 13, 50, 2, 61, 0, 15, 42, 37, 42}};
+            // 天枢 天璇 天玑 天权 玉衡 开阳 摇光，勺口朝右上；最后一颗是辅星（小）和北极星（指极星）
+            {98, 0, 0.92f, 1, 99, 23, 0.82f, 0, 68, 34, 0.74f, 0, 55, 20, 0.5f, 0, 32, 24, 0.86f, 0, 14, 29, 0.8f, 0, 0, 53, 0.82f, 2,
+                    21, 23, 0.16f, 0, 92, -88, 0.62f, 2},
+            {2, 0, 0.62f, 0, 20, 2, 0.62f, 0, 11, 9, 0.3f, 0, -2, 19, 0.5f, 0, 11, 29, 0.78f, 0, 24, 19, 0.5f, 0,
+                    37, 27, 0.7f, 0, 53, 43, 0.58f, 0, 47, 57, 0.62f, 0, 16, 57, 0.62f, 0, 69, 51, 0.45f, 0, 75, 33, 0.8f, 1},
+            {0, 0, 0.9f, 1, 6, 17, 0.45f, 0, 17, 31, 0.5f, 0, 31, 41, 0.66f, 0, 51, 33, 0.58f, 0, 71, 38, 0.74f, 0,
+                    88, 49, 0.45f, 0, 105, 41, 0.62f, 2, 28, 66, 0.6f, 0, 69, 66, 0.6f, 0}};
     private static final int[][] LINKS = {
-            {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 3},
-            {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 0},
-            {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 1, 7, 3, 8}};
+            {0, 1, 1, 2, 2, 3, 3, 0, 3, 4, 4, 5, 5, 6},
+            {0, 2, 2, 1, 0, 3, 3, 4, 4, 5, 5, 1, 5, 6, 6, 7, 7, 8, 8, 9, 9, 4, 7, 10, 10, 11},
+            {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 3, 8, 5, 9, 8, 9}};
+    private static final int[][] WASH = {
+            {0, 1, 2, 3},
+            {0, 2, 1, 5, 4, 3},
+            {3, 4, 5, 9, 8}};
+    /** 每个星座的缩放，以及最后一颗星是不是"远处另一颗"（北斗的北极星：用虚线从天枢天璇的延长线指过去） */
+    private static final float[] STAR_SCALE = {1.0f, 1.0f, 0.82f};
+    private static final int[][] STAR_TINT = {{0xfff0dc, 0xdfe9ff, 0xbcd2ff}, {0xfff0dc, 0xfff0dc, 0xbcd2ff}, {0xfff0dc, 0xdfe9ff, 0xbcd2ff}};
+    private static final float[] STAR_PERIOD = {27f, 23f, 31f};
     private static final float BAND_COS = 0.788f, BAND_SIN = -0.616f; // 银河斜着的角度（-38°）
 
     private void space() {
@@ -641,10 +656,10 @@ final class ThemeArt {
         galaxy(240, wrap(H * 0.2 + 140 - cam * 0.03, H + 280) - 140);
         // 星座一个个亮起又淡下去
         for (int i = 0; i < STARS.length; i++) {
-            float a = 0.5f + 0.5f * (float) Math.sin(time * 0.32 + i * 2.1);
-            float x = i == 0 ? 28 : i == 1 ? 236 : 44;
-            float y = wrap((i == 0 ? H * 0.14 : i == 1 ? H * 0.55 : H * 0.8) + 100 - cam * 0.045, H + 240) - 100;
-            constellation(STARS[i], LINKS[i], x, y, a);
+            float u = (float) ((time / STAR_PERIOD[i] + i * 0.37) % 1.0);
+            float x = i == 0 ? 20 : i == 1 ? 226 : 34;
+            float y = wrap((i == 0 ? H * 0.15 : i == 1 ? H * 0.55 : H * 0.8) + 100 - cam * 0.045, H + 240) - 100;
+            constellation(i, x, y, u);
         }
         // 偶尔一颗流星
         double cyc = time / 6.5;
@@ -793,19 +808,95 @@ final class ThemeArt {
         return a + (b - a) * u;
     }
 
-    private void constellation(float[] s, int[] links, float x, float y, float a) {
-        if (y < y0 - 60 || y > y1 + 20) return;
-        int cnt = 0;
-        for (int i = 0; i < links.length && cnt + 4 <= pts.length; i += 2) {
-            int m = links[i] * 2, n = links[i + 1] * 2;
-            pts[cnt++] = x + s[m];
-            pts[cnt++] = y + s[m + 1];
-            pts[cnt++] = x + s[n];
-            pts[cnt++] = y + s[n + 1];
+    private static float smooth01(float v) {
+        v = v < 0 ? 0 : v > 1 ? 1 : v;
+        return v * v * (3 - 2 * v);
+    }
+
+    /**
+     * 一个星座的一个生命周期 u（0~1）：星星先一颗颗"噗"地亮起（带一圈光晕涨落），
+     * 连线跟着从一颗星"画"到下一颗，淡淡的底色铺开，停一阵，再依次褪成暗星。
+     * 星是真有亮暗大小和色温的：亮星带光晕和四芒，暗星只有一个点；线在每颗星前留一小段空隙。
+     */
+    private void constellation(int ci, float x, float y, float u) {
+        float[] st = STARS[ci];
+        int[] links = LINKS[ci];
+        float sc = STAR_SCALE[ci];
+        int n = st.length / 4;
+        if (y < y0 - 150 || y > y1 + 30) return;
+        float fadeOut = 1 - smooth01((u - 0.72f) / 0.2f);   // 褪去
+        float lineK = smooth01((u - 0.05f) / 0.26f) * fadeOut; // 连线整体显现度
+        float wash = smooth01((u - 0.18f) / 0.2f) * fadeOut;
+        Canvas c = p.c;
+        // 1) 淡淡的底色轮廓
+        if (wash > 0.02f) {
+            int[] w = WASH[ci];
+            Path q = work;
+            q.rewind();
+            for (int k = 0; k < w.length; k++) {
+                float px = x + st[w[k] * 4] * sc, py = y + st[w[k] * 4 + 1] * sc;
+                if (k == 0) q.moveTo(px, py);
+                else q.lineTo(px, py);
+            }
+            q.close();
+            p.fill(q, Pen.rgba(0x93a6ff, 0.075f * wash));
         }
-        p.lines(pts, cnt, Pen.rgba(0xa8c0ff, 0.08f + 0.3f * a), 1);
-        for (int i = 0; i < s.length; i += 2) {
-            p.circle(x + s[i], y + s[i + 1], 1.6f + 0.6f * a, Pen.rgba(0xffffff, 0.45f + 0.5f * a));
+        // 2) 连线：沿链条一段段画出来，两头各让开星的光晕
+        int cnt = 0;
+        int segs = links.length / 2;
+        for (int i = 0; i < segs && cnt + 4 <= pts.length; i++) {
+            float prog = clamp((lineK * (segs + 1.5f) - i) / 1.5f, 0, 1);
+            if (prog <= 0.001f) continue;
+            int m = links[i * 2] * 4, k = links[i * 2 + 1] * 4;
+            float ax = x + st[m] * sc, ay = y + st[m + 1] * sc, bx = x + st[k] * sc, by = y + st[k + 1] * sc;
+            float dx = bx - ax, dy = by - ay;
+            float len = (float) Math.sqrt(dx * dx + dy * dy);
+            if (len < 1) continue;
+            float ux = dx / len, uy = dy / len;
+            float ga = 3.2f + 2.4f * st[m + 2], gb = 3.2f + 2.4f * st[k + 2];
+            float end = prog >= 1 ? len - gb : Math.max(ga, (len - gb) * prog);
+            if (end - ga < 1) continue;
+            pts[cnt++] = ax + ux * ga;
+            pts[cnt++] = ay + uy * ga;
+            pts[cnt++] = ax + ux * end;
+            pts[cnt++] = ay + uy * end;
+        }
+        if (cnt > 0) p.lines(pts, cnt, Pen.rgba(0xa8c0ff, 0.5f * lineK), 1);
+        // 3) 北斗的指极星：从天枢往北极星的方向点一串渐淡的小点
+        if (ci == 0) {
+            float k2 = smooth01((u - 0.26f) / 0.2f) * fadeOut;
+            if (k2 > 0.02f) {
+                float ax = x + st[0] * sc, ay = y + st[1] * sc;
+                float bx = x + st[8 * 4] * sc, by = y + st[8 * 4 + 1] * sc;
+                float len = (float) Math.hypot(bx - ax, by - ay);
+                int dots = (int) ((len - 10) / 7);
+                for (int d = 1; d <= dots; d++) {
+                    float f = 7f * d / len;
+                    float show = clamp(k2 * (dots + 2) - d, 0, 1);
+                    p.circle(ax + (bx - ax) * f, ay + (by - ay) * f, 0.75f, Pen.rgba(0xbcd2ff, (0.55f - 0.35f * f) * show));
+                }
+            }
+        }
+        // 4) 星星：亮暗不同、点亮时涨一圈光晕、亮星带四芒
+        for (int i = 0; i < n; i++) {
+            float mag = st[i * 4 + 2];
+            int tint = STAR_TINT[ci][(int) st[i * 4 + 3]];
+            float sx = x + st[i * 4] * sc, sy = y + st[i * 4 + 1] * sc;
+            float t0 = 0.03f + i * 0.026f;                       // 第 i 颗亮起的时刻
+            float on = smooth01((u - t0) / 0.05f) * fadeOut;      // 亮起 → 褪去
+            float pop = u > t0 && u < t0 + 0.07f ? (float) Math.sin((u - t0) / 0.07f * PI) : 0;
+            float tw = 0.86f + 0.14f * (float) Math.sin(time * (1.5 + 1.7 * rnd(ci * 40 + i + 2600)) + i * 1.9);
+            float b = (0.5f + 0.5f * on) * (0.55f + 0.45f * mag) * tw; // 暗的时候也留着个朦胧的星点
+            float r = 0.7f + 1.5f * mag + 0.5f * on + 0.8f * pop;
+            if (mag > 0.1f) p.glowCircle(sx, sy, (4f + 9f * mag) * (0.75f + 0.25f * on) + 5f * pop, Grad.glow(tint), (0.1f + 0.3f * mag) * (0.4f + 0.6f * on) * tw + 0.35f * pop);
+            if (mag > 0.6f && on > 0.05f) {
+                float sp = (4.5f + 7f * mag) * on * tw + 4f * pop;
+                int sa = Pen.rgba(tint, 0.34f + 0.4f * mag);
+                shape(star4, sx, sy, sp, sp * 0.3f, 0, sa); // 细长的十字芒：一横一竖两片瘦菱形
+                shape(star4, sx, sy, sp * 0.3f, sp, 0, sa);
+            }
+            p.circle(sx, sy, r, Pen.rgba(0xffffff, b));
+            if (mag > 0.1f) p.circle(sx, sy, r * 0.62f, Pen.rgba(tint, Math.min(1f, b + 0.15f)));
         }
     }
 
