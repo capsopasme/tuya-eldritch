@@ -27,9 +27,6 @@ import io.github.capsopasme.tuya.game.Hero;
  * 路径、贴图滤镜和渐变只建一次，动画全部由时间直接算出。
  */
 final class BossArt {
-    /** 主角骑在恐龙背上时脚底离平台的高度 */
-    static final float SADDLE = 25.5f;
-
     private final Pen p;
     private final EldritchArt ea;
     private final Path work = new Path();
@@ -112,7 +109,7 @@ final class BossArt {
 
     // ---------- 静态路径 ----------
     private static Path head, wing, wingBones, horn, cracks[], topHalf, bottomHalf, leftHalf, rightHalf;
-    private static Path spearPath, crescentPath, starSwordPath, egg, rock, heart, rexTail, rexUnder, rexSkull, rexBelly, rexJaw, triangle;
+    private static Path spearPath, crescentPath, starSwordPath, egg, rock, heart, rexTail, rexUnder, rexSkull, rexJaw, rexThroat, triangle;
     private static RadialGradient headG;
     private static LinearGradient hpG, beamG;
     private final float[] cutLinesA = new float[10 * 4], cutLinesB = new float[10 * 4];
@@ -246,14 +243,14 @@ final class BossArt {
         heart.cubicTo(7, -9, 10, -1, 0, 6);
         heart.close();
         rexTail = new Path(); // 粗尾巴：根部很厚，尖尖往上翘
-        rexTail.moveTo(-6, -26);
-        rexTail.cubicTo(-18, -22, -29, -17, -36.5f, -34);
-        rexTail.cubicTo(-38.5f, -16, -26, -2.5f, -5, -5);
+        rexTail.moveTo(-7, -33);
+        rexTail.cubicTo(-18, -29, -29, -24, -35.5f, -42);
+        rexTail.cubicTo(-38.5f, -24, -26, -12, -7, -15);
         rexTail.close();
         rexUnder = new Path(); // 尾巴底下的奶油色
-        rexUnder.moveTo(-5, -5);
-        rexUnder.cubicTo(-26, -2.5f, -38.5f, -16, -36.5f, -34);
-        rexUnder.cubicTo(-33.5f, -18, -24, -10, -5, -12.5f);
+        rexUnder.moveTo(-7, -15);
+        rexUnder.cubicTo(-26, -12, -38.5f, -24, -35.5f, -42);
+        rexUnder.cubicTo(-33, -27, -24, -19, -7, -21.5f);
         rexUnder.close();
         rexSkull = new Path(); // 大圆脑袋 + 厚吻；下沿就是上唇
         rexSkull.moveTo(18.5f, -33);
@@ -269,13 +266,12 @@ final class BossArt {
         rexJaw.cubicTo(37.5f, -28.5f, 32, -24.6f, 25, -24.8f);
         rexJaw.cubicTo(18, -25, 13, -28, 13, -35);
         rexJaw.close();
-        rexBelly = new Path(); // 从脖子到肚子底下的奶油色腹甲
-        rexBelly.moveTo(12, -36);
-        rexBelly.cubicTo(21, -30, 21.5f, -13, 13, -6);
-        rexBelly.cubicTo(7, -1.5f, -2, -2.5f, -8, -5.5f);
-        rexBelly.cubicTo(0, -8.5f, 2.5f, -15, 3.5f, -22);
-        rexBelly.cubicTo(4.5f, -29, 7, -34, 12, -36);
-        rexBelly.close();
+        rexThroat = new Path(); // 脖子和胸前一条奶油色
+        rexThroat.moveTo(9.2f, -52);
+        rexThroat.cubicTo(13.4f, -45, 11.2f, -37, 9.2f, -29.5f);
+        rexThroat.lineTo(5.4f, -29.5f);
+        rexThroat.cubicTo(7.4f, -37, 6.6f, -44, 5.8f, -51);
+        rexThroat.close();
         triangle = new Path();
         triangle.moveTo(0, -12);
         triangle.lineTo(11, 8);
@@ -286,18 +282,18 @@ final class BossArt {
     // =====================================================================
     //  Q版小霸王龙（3D 着色器不可用时的 2D 画法，造型和 Dino3D 一致）
     // =====================================================================
-    private static final int REX = 0xff2bbfa8, REX_DARK = 0xff15857f, REX_PALE = 0xff86eac4, REX_EDGE = 0xff0a3b3f,
-            BELLY = 0xffffe8a6, BELLY_LINE = 0xffe2b266, SPIKE = 0xffffc238, TOOTH = 0xfffffbea, MOUTH = 0xff7c1626,
-            TONGUE = 0xffff7896, SADDLE_RED = 0xffee454f, SADDLE_TRIM = 0xffffad3c, STRAP = 0xffad6630;
+    private static final int REX = 0xffffd21f, REX_DARK = 0xffe8a010, REX_PALE = 0xfffff08a, REX_EDGE = 0xff5a3005,
+            BELLY = 0xfffff0b8, BELLY_LINE = 0xfff0b94e, SPIKE = 0xffff9a1a, TOOTH = 0xfffffbea, MOUTH = 0xff7c1626,
+            TONGUE = 0xffff7896;
 
     private void dinoSpace(float x, float y, Hero d, int facing) {
         Canvas c = p.c;
         float sq = (float) d.dinoSq;
         c.translate(x, y);
-        c.scale(facing * (1 + 0.22f * sq), 1 - 0.24f * sq);
+        c.scale(facing * (1 + DinoPose.SQ_X * sq), 1 - DinoPose.SQ_Y * sq);
     }
 
-    /** 恐龙在主角身后的部分：尾巴、远侧腿和小手、躯干、果冻腹甲、近侧腿、红鞍子 */
+    /** 恐龙在主角身后的部分：尾巴、远侧腿和小手、躯干、肥肚皮、近侧腿。腿是骨骼（髋-膝-踝-脚掌），身子随骨盆下沉 */
     void dinoBack(float x, float y, Hero d) {
         build();
         Canvas c = p.c;
@@ -305,70 +301,64 @@ final class BossArt {
         dinoSpace(x, y, d, d.facing);
         DinoPose pose = DinoPose.of(d);
         float jb = (float) d.dinoBelly, b2 = (float) d.dinoBelly2;
-        float k = pose.kick * pose.air, dg = pose.dangle * 1.8f;
-        float bendY = -pose.crouch * 2.2f + pose.push * 2.4f + pose.brace * 1.4f;
-        float braceX = pose.brace * 2.2f - pose.push * 1.6f;
+        float dr = pose.drop, leanDeg = (float) Math.toDegrees(pose.lean);
 
+        c.save();
+        c.translate(0, dr);
         // 尾巴跟着摆（整条绕尾根转一点）
         c.save();
-        c.rotate((float) Math.sin(pose.tailPh) * pose.tailAmp * 6 + b2 * 9, -10, -15);
-        spike(-20.5f, -20, -28, 3.8f);
-        spike(-27, -19.5f, -30, 3.2f);
-        spike(-32.5f, -23.5f, -52, 2.6f);
+        c.rotate((float) Math.sin(pose.tailPh) * pose.tailAmp * 6 + b2 * 9, -11, -24);
+        spike(-17, -30, -22, 3.6f);
+        spike(-25, -29.5f, -34, 3.1f);
+        spike(-31.5f, -36, -52, 2.6f);
         p.fill(rexTail, REX);
         p.fill(rexUnder, BELLY);
-        for (int i = 0; i < 4; i++) p.line(-13 - i * 5.6f, -6.5f - i * 1.8f, -11.8f - i * 5.6f, -10 - i * 2.6f, BELLY_LINE, 1.1f);
+        for (int i = 0; i < 4; i++) p.line(-12 - i * 5.6f, -16.5f - i * 2.2f, -10.8f - i * 5.6f, -20 - i * 2.8f, BELLY_LINE, 1.1f);
         p.stroke(rexTail, REX_EDGE, 1.9f);
         c.restore();
-        spike(-17, -26, -30, 4.4f);
+        spike(-12.5f, -33.5f, -30, 4.2f);
+        c.restore();
 
-        rexLeg(3.5f + k * 4 + braceX, -max(-k, 0) * 4 + dg + bendY, false);
-        rexArm(12.5f, -23f, pose.arm * 0.9f - 0.2f, REX_DARK);
-        // 躯干：脖子 + 两团叠成梨形，先描边再填色，轮廓就连成一片
-        p.line(4, -24, 12.5f, -38, REX_EDGE, 20.4f);
-        p.ovalStroke(-4, -16.5f, 13, 12.5f, REX_EDGE, 3.4f);
-        p.ovalStroke(3, -22, 10.6f, 11.6f, REX_EDGE, 3.4f);
-        p.line(4, -24, 12.5f, -38, REX, 17);
-        p.ovalFill(-4, -16.5f, 13, 12.5f, REX);
-        p.ovalFill(3, -22, 10.6f, 11.6f, REX);
-        p.ovalFill(-12, -20, 1.8f, 1.5f, REX_PALE);
-        p.ovalFill(-8.5f, -23.5f, 1.2f, 1.0f, REX_PALE);
-        // 果冻腹甲：整片跟着弹簧鼓 / 扁、左右荡
+        rexLeg(pose.legF, false);
         c.save();
-        c.translate(7 + b2 * 3.4f, -15 + jb * 3.2f);
-        c.scale(1 + jb * 0.34f, 1 - jb * 0.26f);
-        c.translate(-7, 15);
-        p.fill(rexBelly, BELLY);
-        p.stroke(rexBelly, REX_EDGE, 1.3f);
-        for (int i = 0; i < 6; i++) {
-            float ly = -30 + i * 4.8f + b2 * (i - 2.5f) * 0.5f;
-            float x0 = i < 4 ? 5.2f - i * 0.7f : 1.5f - (i - 4) * 3f, x1 = i == 0 ? 15.5f : i == 5 ? 11f : 18.6f - Math.abs(i - 2.5f) * 1.1f;
+        c.translate(0, dr);
+        c.rotate(leanDeg, -5, -26);
+        rexArm(8.4f, -38f, pose.arm * 0.9f - 0.2f, REX_DARK);
+        // 躯干：脖子 + 骨盆 + 胸腔，先描边再填色，轮廓就连成一片
+        p.line(3.8f, -43, 9.4f, -51.5f, REX_EDGE, 17.2f);
+        p.ovalStroke(2, -37, 8.6f, 10.2f, REX_EDGE, 3.4f);
+        c.restore();
+        c.save();
+        c.translate(0, dr);
+        p.ovalStroke(-5, -26, 10.4f, 11.2f, REX_EDGE, 3.4f);
+        c.save();
+        c.rotate(leanDeg, -5, -26);
+        p.line(3.8f, -43, 9.4f, -51.5f, REX, 13.8f);
+        p.ovalFill(2, -37, 8.6f, 10.2f, REX);
+        p.fill(rexThroat, BELLY);
+        c.restore();
+        p.ovalFill(-5, -26, 10.4f, 11.2f, REX);
+        p.ovalFill(-12, -29, 1.8f, 1.5f, REX_PALE);
+        p.ovalFill(-8.5f, -33, 1.2f, 1.0f, REX_PALE);
+        c.restore();
+        // 肥肚皮：独立一团，体积守恒地鼓 / 扁，被惯性拖着下垂、底部荡得比上部远
+        c.save();
+        c.translate(7.4f + b2 * 1.8f + jb * 0.9f, -21f + dr + jb * 2.4f + b2 * 3.4f);
+        float bw = 9.2f * (1 + 0.44f * jb), bh = 11f * (1 - 0.38f * jb);
+        c.skew(-b2 * 0.12f, 0);
+        p.ovalFill(0, 0, bw, bh, BELLY);
+        p.ovalStroke(0, 0, bw, bh, REX_EDGE, 1.5f);
+        for (int i = 0; i < 4; i++) {
+            float ly = (-0.62f + i * 0.42f) * bh;
+            float hw = bw * (float) Math.sqrt(Math.max(0, 1 - (ly / bh) * (ly / bh))) * 0.86f;
             Path q = p.begin();
-            q.moveTo(x0, ly - 0.6f);
-            q.quadTo((x0 + x1) / 2, ly + 2.2f, x1, ly - 1.4f);
+            q.moveTo(-hw, ly);
+            q.quadTo(0, ly + 2.4f, hw, ly);
             p.stroke(q, BELLY_LINE, 1.25f);
         }
-        p.ovalFill(13.5f, -23, 2.6f, 4.2f, 0x80ffffff);
+        p.ovalFill(bw * 0.34f, -bh * 0.44f, bw * 0.2f, bh * 0.16f, 0xb0ffffff);
         c.restore();
-        // 棕色肚带 + 铜扣
-        p.line(-6.5f, -23, -2.5f, -5.5f, REX_EDGE, 5.2f);
-        p.line(-6.5f, -23, -2.5f, -5.5f, STRAP, 3.2f);
-        p.rrInk(-7.4f, -16.8f, 6.2f, 5, 1.4f, 0xffffcc4d, 1.1f);
-        rexLeg(-8.6f - k * 4 + braceX, -max(k, 0) * 4 + dg + bendY, true);
-        // 橙边红鞍子，中间一颗小金星
-        float sy = jb * 0.7f;
-        Path q = p.begin();
-        q.moveTo(-15.5f, -26.5f + sy);
-        q.cubicTo(-16, -34.5f + sy, 3, -35.5f + sy, 4, -27.5f + sy);
-        q.cubicTo(4.4f, -23 + sy, 0, -21 + sy, -5.5f, -22.8f + sy);
-        q.cubicTo(-11, -21 + sy, -15.2f, -22 + sy, -15.5f, -26.5f + sy);
-        q.close();
-        p.fill(q, SADDLE_RED);
-        p.stroke(q, REX_EDGE, 4.2f);
-        p.stroke(q, SADDLE_TRIM, 2.2f);
-        Path star = p.begin();
-        Pen.star(star, -5.8f, -28.2f + sy, 3.2f);
-        p.fill(star, 0xffffe066);
+        rexLeg(pose.legN, true);
         c.restore();
     }
 
@@ -376,18 +366,24 @@ final class BossArt {
         return a > b ? a : b;
     }
 
-    /** 胖大腿 + 大脚掌 + 三颗白爪；near = 近侧（带浅色斑点） */
-    private void rexLeg(float x, float lift, boolean near) {
-        float y = -12 + lift * 0.5f;
+    /** 骨骼腿：胖大腿 -> 膝盖 -> 小腿 -> 脚后跟 -> 脚掌（按 pitch 仰俯）+ 三颗白爪；g = DinoPose 解好的七个数 */
+    private void rexLeg(float[] g, boolean near) {
+        Canvas c = p.c;
         int col = near ? REX : REX_DARK;
-        p.ovalInk(x + 4.2f, -3.8f + lift, 7.4f, 3.6f, col, 1.7f);
-        p.ovalInk(x, y, 8.2f, 9, col, 1.7f);
-        for (int i = 0; i < 3; i++) p.circle(x + 11.4f - i * 2.7f, -2.0f + lift + (i == 0 ? -0.9f : 0), 1.35f, TOOTH);
-        if (near) {
-            p.ovalFill(x - 2.2f, y - 3.6f, 2.0f, 1.7f, REX_PALE);
-            p.ovalFill(x + 2, y - 1, 1.3f, 1.1f, REX_PALE);
-            p.ovalFill(x - 3.6f, y + 1.6f, 1.0f, 0.9f, REX_PALE);
-        }
+        float hx = g[0], hy = g[1], kx = g[2], ky = g[3], ax = g[4], ay = g[5];
+        p.line(kx, ky, ax, ay, REX_EDGE, 7.6f);
+        p.line(hx, hy, kx, ky, REX_EDGE, 12.4f);
+        p.line(kx, ky, ax, ay, col, 4.9f);
+        p.ovalInk(hx, hy, 7.0f, 7.8f, col, 1.7f);
+        p.line(hx, hy, kx, ky, col, 9.6f);
+        p.circleInk(kx, ky, 4.5f, col, 1.6f);
+        c.save();
+        c.translate(ax, ay);
+        c.rotate((float) Math.toDegrees(g[6]));
+        p.ovalInk(3.3f, 1.5f, 6.4f, 3.0f, col, 1.6f);
+        for (int i = 0; i < 3; i++) p.circle(9.8f - i * 1.5f, 1.5f + i * 1.1f - (i == 0 ? 0.6f : 0), 1.3f, TOOTH);
+        c.restore();
+        if (near) p.ovalFill(hx - 1.6f, hy - 2.6f, 1.9f, 1.6f, REX_PALE);
     }
 
     /** 黄橙色圆刺 */
@@ -407,18 +403,22 @@ final class BossArt {
         c.restore();
     }
 
-    /** 恐龙挡在主角身前的部分：大脑袋和近侧的小短手 */
+    /** 恐龙挡在主角身前的部分：大脑袋和近侧的小短手（跟着骨盆下沉、上身前倾） */
     void dinoFront(float x, float y, Hero d) {
         build();
         Canvas c = p.c;
         c.save();
         dinoSpace(x, y, d, d.facing);
         DinoPose pose = DinoPose.of(d);
+        c.translate(0, pose.drop);
+        c.rotate((float) Math.toDegrees(pose.lean), -5, -26);
         c.save();
-        c.translate(0, pose.nod);
+        c.translate(12.8f, -56.4f + pose.nod); // 脑袋放到细长脖子顶上，整体缩一点
+        c.scale(0.9f, 0.9f);
+        c.translate(-15, 44);
         rexHead(pose.mood, pose.jaw, pose.blink);
         c.restore();
-        rexArm(11f, -23.5f, pose.arm, REX);
+        rexArm(8.8f, -37.2f, pose.arm, REX);
         c.restore();
     }
 
@@ -528,7 +528,7 @@ final class BossArt {
         Canvas c = p.c;
         float bob = (float) Math.sin(t * 3 + x * 0.05f) * 2.2f;
         float pulse = 0.5f + 0.5f * (float) Math.sin(t * 6);
-        p.glowCircle(x, y - 18, 32 + 4 * pulse, Grad.glow(0xc8ff7a), 0.85f);
+        p.glowCircle(x, y - 18, 32 + 4 * pulse, Grad.glow(0xffe27a), 0.85f);
         c.save();
         c.translate(x, y - 5);
         c.rotate((float) Math.sin(t * 5) * 6);

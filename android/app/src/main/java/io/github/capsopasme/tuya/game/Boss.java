@@ -49,7 +49,7 @@ public final class Boss {
     public double hurtT = 99;
     public final Atk[] atks = new Atk[16];
 
-    private double atkCd, finishCd, hitSfxCd;
+    private double atkCd, hitSfxCd;
     private int lastAtk = -1;
 
     Boss() {
@@ -68,7 +68,7 @@ public final class Boss {
         killKind = KILL_SHOTS;
         hearts = maxHearts = 0;
         hurtT = 99;
-        atkCd = finishCd = hitSfxCd = 0;
+        atkCd = hitSfxCd = 0;
         lastAtk = -1;
         clearAttacks();
     }
@@ -140,10 +140,6 @@ public final class Boss {
         if (atkCd <= 0) {
             attack(g, pickAttack(g));
             atkCd = (g.chill ? C.BOSS_CD_CHILL : C.BOSS_CD) * (rage ? 0.7 : 1);
-        }
-        if (hp <= maxHp * C.BOSS_FINISH_HP) {
-            finishCd -= dt;
-            if (finishCd <= 0) finishCd = g.dropFinisher() ? 11 : 0.5;
         }
         stepAttacks(g, dt);
     }

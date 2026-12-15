@@ -33,6 +33,10 @@ final class ThemeArt {
     private final float[] r = new float[2048];
     private final float[] pts = new float[256];
 
+    /** 深空 / 深海彩蛋的 AGSL 画法（API 33+）；为 null 或不可用时走各自的旧画法 */
+    private final VoidEye voidFx = VoidEye.create();
+    private final Tentacles tentFx = Tentacles.create();
+
     ThemeArt(Pen pen, EldritchArt ea) {
         this.p = pen;
         this.ea = ea;
@@ -1080,16 +1084,69 @@ final class ThemeArt {
         p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(space ? 0x04000c : 0x000c14, (space ? 0.55f : 0.45f) * e));
         float cx = 160, cy = H * (space ? 0.29f : 0.34f);
         float lx = clamp((hx - cx) / 150, -1, 1), ly = clamp((hy - cy) / 260, -1, 1);
-        if (fear >= 0) focusLines(cx, cy, fear);
         Canvas c = p.c;
         c.save();
-        // 往后一缩；之后整个身子缩回黑暗深处
-        c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
-        c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
-        if (space) voidEye(cx, cy, e, open, lx, ly);
-        else cthulhu(cx, cy + (fear >= 0 ? 0 : (1 - e) * 30), e, open, lx, ly);
-        if (fear >= 0) fearMarks(cx, space ? cy : cy + 4, space, fear, e);
+        if (space) {
+            if (fear >= 0) focusLines(cx, cy, fear);
+            // 往后一缩；之后整个身子缩回黑暗深处
+            c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
+            c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
+            if (voidFx.ok()) voidEyeFx(v, cx, cy, t, end, lx, ly, gone, jolt);
+            else voidEye(cx, cy, e, open, lx, ly);
+            if (fear >= 0) fearMarks(cx, cy, fear, e);
+        } else {
+            c.translate(fearJx * 0.6f, 0);
+            c.scale(1 - 0.12f * gone, 1 - 0.12f * gone, cx, H * 0.5f);
+            tentacles(v, t, end, hx, hy, fear, gone);
+        }
         c.restore();
+    }
+
+    /** 虚空之眼（新）：整段运镜在 {@link VoidEye#timeline} 里，被吓到时把瞳孔缩成针、露出眼白、眼皮合上 */
+    private void voidEyeFx(View2 v, float cx, float cy, float t, float end, float lx, float ly, float gone, float jolt) {
+        VoidEye f = voidFx;
+        f.timeline(t, end);
+        if (fearF >= 0) {
+            float shrink = clamp(fearShrink, 0, 1);
+            f.focus = 0;
+            f.pan = 0;
+            f.open = (f.open + (1 - f.open) * fearWide) * (1 + 0.14f * fearWide) * (1 - fearShut);
+            f.pupil = Math.max(0.14f, 1 - 0.86f * shrink);
+            f.sclera = fearWide * (1 - 0.35f * fearShut);
+            f.glow = 0.9f + 0.55f * jolt;
+            f.flare *= 1 - fearWide;
+            f.burst = 0.6f * jolt;
+            f.alpha = 1 - gone;
+        }
+        float ex = cx + fearJx, ey = cy + (float) Math.sin(time * 1.45) * 3f * (1 - fearWide) + fearJy;
+        float bottom = Math.min(y1, ey + VoidEye.EYE_S * 1.95f);
+        f.draw(p.c, x0 - 4, y0 - 4, x1 + 4, bottom, ex, ey, 1f / Math.max(0.25f, v.s), (float) (time % 1000), lx, ly);
+    }
+
+    /** 深海：巨大触手（新）。被吓到时缩回去、卷起来，再整个退回黑暗里 */
+    private void tentacles(View2 v, float t, float end, float hx, float hy, float fear, float gone) {
+        Canvas c = p.c;
+        float e = clamp(t / 1.2f, 0, 1) * clamp((end - t) / 1.4f, 0, 1);
+        if (fear >= 0) e = 1 - gone;
+        float glow = 0.25f + 0.6f * smooth((t - 1.2f) / 1.6f) + (fear >= 0 ? 0.5f * (float) Math.sin(clamp(fear / 0.3f, 0, 1) * PI) : 0f);
+        // 1) 深海幽光体积光柱 + 潮汐生物荧光的雾
+        for (int i = -2; i <= 2; i++) {
+            float rx = 160 + i * 54f + (float) Math.sin(time * 0.4f + i) * 14f;
+            p.line(rx - 40f, y0, rx + 50f, H * 0.8f, Pen.rgba(0x36d8c8, 0.06f * e), 30f);
+        }
+        ea.drawAura(p, 160, H * 0.40f, 200f, (float) time * 0.7f, 0xff044e60, 0xff42ffd4, 0.34f * e);
+        // 2) 触手
+        float retract = fear >= 0 ? clamp(fearShrink, 0, 1.12f) : 0;
+        tentFx.update(t, end, H, hx, hy, retract, gone, Math.abs(fearJx) * 1.4f);
+        if (tentFx.shaderOk()) tentFx.draw(c, x0 - 4, y0 - 4, x1 + 4, y1 + 4, 1f / Math.max(0.25f, v.s), (float) (time % 1000), glow, fear >= 0 ? 1f - gone : 0f, clamp(e * 1.6f, 0, 1));
+        else tentFx.drawFallback(p, glow, e);
+        // 3) 上浮的海雪
+        for (int i = 0; i < 26; i++) {
+            float sp = 6 + 14 * rnd(i + 3500);
+            float x = 4 + 312 * rnd(i + 3540) + (float) Math.sin(time * 0.7 + i) * 6f;
+            float y = y0 + wrap(rnd(i + 3580) * (y1 - y0) - time * sp, y1 - y0);
+            p.circle(x, y, 0.8f + 1.6f * rnd(i + 3620), Pen.rgba(0x9ff6e6, (0.14f + 0.3f * rnd(i + 3660)) * e));
+        }
     }
 
     /** 动漫里“大惊失色”的集中线：从四周扎向眼睛 */
@@ -1112,17 +1169,17 @@ final class ThemeArt {
         }
     }
 
-    /** 额头上的阴沉竖线和一大滴冷汗 */
-    private void fearMarks(float cx, float cy, boolean space, float f, float e) {
+    /** 额头上的阴沉竖线和一大滴冷汗（只有深空那只眼才有额头） */
+    private void fearMarks(float cx, float cy, float f, float e) {
         float a = smooth((f - 0.12f) / 0.2f) * e;
         if (a <= 0) return;
-        float top = cy - (space ? 62 : 54);
-        for (int i = 0; i < 13; i++) {
-            float x = cx - 54 + i * 9 + fearJx * 0.5f;
+        float top = cy - 96;
+        for (int i = 0; i < 15; i++) {
+            float x = cx - 84 + i * 12 + fearJx * 0.5f;
             float len = (16 + 26 * rnd(i + 2900)) * smooth((f - 0.12f - i * 0.012f) / 0.3f);
-            if (len > 1) p.line(x, top, x, top + len, Pen.rgba(space ? 0x7a7ae0 : 0x3a8ab0, 0.62f * a), i % 3 == 0 ? 2.6f : 1.5f);
+            if (len > 1) p.line(x, top, x, top + len, Pen.rgba(0x8a6cf0, 0.62f * a), i % 3 == 0 ? 2.6f : 1.5f);
         }
-        float sx = cx + (space ? 86 : 66), sy = cy - (space ? 34 : 26) + 30 * smooth((f - 0.25f) / 1.0f);
+        float sx = cx + 112, sy = cy - 50 + 30 * smooth((f - 0.25f) / 1.0f);
         sweatDrop(sx, sy, 1.25f * smooth((f - 0.2f) / 0.12f), a);
     }
 
@@ -1171,7 +1228,7 @@ final class ThemeArt {
         Canvas c = p.c;
         float left = v.x0 - 14, right = v.x1 + 14, w = right - left;
         float cy = v.H * 0.23f, half = 47, sl = 9;
-        int edge = blood ? 0xff4058 : space ? 0xff5ad0 : 0x5affd0;
+        int edge = blood ? 0xff4058 : space ? 0xc79bff : 0x5affd0;
         c.save();
         c.translate(-(1 - in) * w + out * out * w, 0);
         Path q = work;
@@ -1181,7 +1238,7 @@ final class ThemeArt {
         q.lineTo(right, cy + half - sl);
         q.lineTo(left, cy + half + sl);
         q.close();
-        p.fill(q, Pen.rgba(space ? 0x0c0016 : 0x001216, 0.95f));
+        p.fill(q, Pen.rgba(space ? 0x08031c : 0x001216, 0.95f));
         c.save();
         c.clipPath(q);
         // 横向速度线
@@ -1199,7 +1256,7 @@ final class ThemeArt {
         if (space) {
             c.save();
             c.translate(160 + fearJx, cy + fearJy);
-            if (open > 0.06f) shockEye(94 * pop, 33 * pop * quiver * open, 21, 0xff3cc8, 0, 0.3f, 1);
+            if (open > 0.06f) shockEye(94 * pop, 33 * pop * quiver * open, 21, 0x8a5cff, 0, 0.3f, 1);
             else p.line(-94, 0, 94, 0, Pen.rgba(edge, 1), 3.4f);
             c.restore();
         } else {
@@ -1247,10 +1304,26 @@ final class ThemeArt {
         c.restore();
     }
 
-    /** 被吓到时的瞳孔特写：单独画在游戏画面之上，不被踏板挡住 */
-    void gazeShock(int th, View2 v, float fear, boolean blood) {
-        if (fear < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
-        cutIn(v, fear, th == C.TH_SPACE, blood);
+    /**
+     * 盖在游戏画面之上的部分，不被踏板挡住：深空里，眼睛爆闪时镜头前划过一道变形宽银幕的横向拉丝光；
+     * 被吓到时是动漫式的眼神特写。深海的触手没有眼睛，只在背景里缩回去，这里什么都不画
+     */
+    void gazeShock(int th, View2 v, float t, float fear, boolean blood) {
+        if (th != C.TH_SPACE) return;
+        if (fear >= 0) {
+            cutIn(v, fear, true, blood);
+            return;
+        }
+        if (t < 0 || !voidFx.ok()) return;
+        voidFx.timeline(t, (float) C.GAZE_T);
+        float f = voidFx.flare * voidFx.alpha;
+        if (f <= 0.01f) return;
+        begin(v, 0, time);
+        float cx = 160, cy = H * 0.29f;
+        float len = 150 + 190 * f;
+        p.glowOval(cx, cy, len, 3.6f + 5f * voidFx.burst, Grad.glow(0xc79bff), 0.50f * f);
+        p.glowOval(cx, cy, len * 0.42f, 1.5f, Grad.glow(0xffffff), 0.45f * f);
+        p.glowCircle(cx, cy, 20 + 26 * voidFx.burst, Grad.glow(0xf2d8ff), 0.42f * voidFx.burst);
     }
 
     private static final float[] SMALL_EYES = {42, -64, 0.9f, 282, -44, 0.7f, 268, 70, 1, 52, 76, 0.6f};
@@ -1372,114 +1445,6 @@ final class ThemeArt {
                 p.circle(x + lx * 3 + fearJx, y + ly * 1.6f + fearJy, 1.4f * s, Pen.rgba(0x12001c, e));
             } else if (o > 0.4f) p.ovalFill(x + lx * 3, y + ly * 1.6f, 1.6f * s, 5 * s * o, Pen.rgba(0x12001c, e));
         }
-    }
-
-    private void cthulhu(float cx, float cy, float e, float open, float lx, float ly) {
-        Canvas c = p.c;
-        float t = (float) time;
-        float drift = (float) Math.sin(t * 1.05f) * 5f * (1 - fearWide);
-        c.save();
-        c.translate(cx, cy + drift);
-
-        // 1) 深海幽光体积光柱 + AGSL 潮汐生物荧光晕
-        for (int i = -2; i <= 2; i++) {
-            float rx = i * 44f + (float) Math.sin(t * 0.4f + i) * 14f;
-            p.line(rx - 40f, -220f, rx + 50f, 190f, Pen.rgba(0x36d8c8, 0.08f * e), 26f);
-        }
-        ea.drawAura(p, 0, 10, 186f, t * 0.7f, 0xff044e60, 0xff42ffd4, 0.54f * e);
-
-        // 2) 深海水雾与缓慢拍打的海龙巨翼
-        if (ea.bossWing != null && !ea.bossWing.isRecycled()) {
-            float ww = 148f, wh = ww * EldritchArt.WING_ASPECT;
-            float ax = 48f, ay = 14f;
-            float px = ww * EldritchArt.WING_PIVOT_NX, py = wh * EldritchArt.WING_PIVOT_NY;
-            int wA = Pen.clamp255(0.72f * e * p.ga);
-            for (int s = -1; s <= 1; s += 2) {
-                float sw = (float) Math.sin(t * 0.9f + s * 0.25f);
-                c.save();
-                c.scale(s, 1);
-                c.rotate(sw * 6.5f - (1f - e) * 20f, ax, ay);
-                ea.drawBitmapRect(c, ea.bossWing, ax - px, ay - py, ax - px + ww, ay - py + wh, wA, ea.cfSeaWing, false);
-                c.restore();
-            }
-        } else {
-            p.fill(abyss, Pen.rgba(0x02181c, 0.82f * e));
-            p.stroke(abyss, Pen.rgba(0x2a8a78, 0.35f * e), 2.5f);
-        }
-
-        // 3) 后层粗壮深海触须群
-        for (int i = 0; i < 6; i++) {
-            float bx = -72f + i * 28.8f;
-            float long_ = 88f + 46f * (float) Math.sin((i + 0.5f) * PI / 6f);
-            float w = (float) Math.sin(t * 1.15f + i * 1.35f) * 18f;
-            float side = (i - 2.5f) * 11f;
-            long_ *= 1 - 0.3f * fearShrink; // 触须吓得缩起来
-            Path q = work;
-            q.rewind();
-            q.moveTo(bx, 38f);
-            q.cubicTo(bx + w * 0.4f, 38f + long_ * 0.45f, bx + side + w, 38f + long_ * 0.72f, bx + side - w * 0.5f, 38f + long_);
-            p.stroke(q, Pen.rgba(0x02161c, 0.82f * e), 16f);
-            p.stroke(q, Pen.rgba(0x2c988a, 0.28f * e), 2.0f);
-        }
-
-        // 4) Gemini 深海幽光克苏鲁主体半身像
-        float cw = 236f, ch = cw * EldritchArt.CTHULHU_ASPECT;
-        if (ea.cthulhu != null && !ea.cthulhu.isRecycled()) {
-            c.save();
-            c.rotate((float) Math.cos(t * 0.65f) * 1.8f);
-            float sc = 0.84f + 0.16f * e;
-            c.scale(sc, sc);
-            ea.drawBitmapRect(c, ea.cthulhu, -cw * 0.5f, -ch * 0.5f, cw * 0.5f, ch * 0.5f,
-                    Pen.clamp255(0.92f * e * p.ga), null, false);
-            c.restore();
-        }
-
-        // 5) 精准嵌入深眼眶的炽热琥珀翡翠克苏鲁巨眼（追踪主角 + 生物荧光溢光）
-        float ex = cw * EldritchArt.CTHULHU_EYE_NX; // 约 ±30.56
-        float ey = ch * EldritchArt.CTHULHU_EYE_NY; // 约 +9.5
-        for (int s = -1; s <= 1; s += 2) {
-            float x = s * ex;
-            p.glowCircle(x, ey, 38f, Grad.glow(0xaaff3a), 0.78f * e * open);
-            float h = Math.max(1f, 13.5f * open);
-            if (fearF >= 0 && open > 0.12f) {
-                c.save();
-                c.translate(x + s * 3 * fearWide + fearJx, ey + fearJy);
-                c.rotate(-s * 8f);
-                shockEye(22f * (1 + 0.18f * fearWide), h * (1 + 0.5f * fearWide), 7.5f, 0x8ad020, lx, ly, e);
-                c.restore();
-                continue;
-            }
-            c.save();
-            c.translate(x, ey);
-            c.rotate(-s * 12f);
-            c.save();
-            c.scale(22f, h);
-            p.fill(almond, Pen.rgba(0xd8ff5a, e));
-            c.restore();
-            if (open > 0.2f) {
-                p.ovalFill(lx * 6.5f, ly * 2.5f, 3.0f, h * 0.84f, Pen.rgba(0x061602, e));
-                p.circle(lx * 6.5f - 4.5f, ly * 2.5f - h * 0.28f, 2.0f, Pen.rgba(0xffffff, 0.85f * e));
-            }
-            c.restore();
-        }
-
-        // 6) 前景动态蜿蜒的胡须触手 + 上浮深海生物磷光孢子
-        for (int i = 0; i < 4; i++) {
-            float bx = -24f + i * 16f;
-            float long_ = 54f + 22f * (float) Math.sin((i + 0.5f) * PI / 4f);
-            float w = (float) Math.sin(t * 1.45f + i * 1.6f) * 11f;
-            float side = (i - 1.5f) * 9f;
-            long_ *= 1 - 0.45f * fearShrink;
-            w += fearJx * 2.5f;
-            Path q = work;
-            q.rewind();
-            q.moveTo(bx, 32f);
-            q.cubicTo(bx + w * 0.35f, 32f + long_ * 0.45f, bx + side + w, 32f + long_ * 0.72f, bx + side - w * 0.4f, 32f + long_);
-            p.stroke(q, Pen.rgba(0x03262e, 0.88f * e), 9.5f);
-            p.stroke(q, Pen.rgba(0x46e0b8, 0.38f * e), 2.2f);
-            p.circle(bx + side - w * 0.4f, 32f + long_, 2.2f, Pen.rgba(0x98ffe2, 0.72f * e));
-        }
-        c.restore();
     }
 
     private void sakura() {

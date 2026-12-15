@@ -35,27 +35,24 @@ import io.github.capsopasme.tuya.game.Game;
  * 所有 Paint / Matrix / Path / ColorFilter / Shader 均预分配，绘制阶段零 GC。
  */
 public final class EldritchArt {
-    /** 由高精切片测量出的精确归一化坐标（对应 boss_old_one_head / wing / cthulhu / void_crown） */
+    /** 由高精切片测量出的精确归一化坐标（对应 boss_old_one_head / wing / void_crown） */
     static final float HEAD_ASPECT = 528f / 512f;
     static final float HEAD_EYE_NX = 0.1045f; // 左右眼距中心水平比例 (0.5 - 0.3955)
     static final float HEAD_EYE_NY = -0.0345f; // 眼眶相对中心竖直比例 (0.4655 - 0.5)
     static final float WING_ASPECT = 432f / 512f;
     static final float WING_PIVOT_NX = 0.1091f;
     static final float WING_PIVOT_NY = 0.8547f;
-    static final float CTHULHU_ASPECT = 498f / 448f;
-    static final float CTHULHU_EYE_NX = 0.1295f;
-    static final float CTHULHU_EYE_NY = 0.0362f;
     static final float VOID_ASPECT = 495f / 480f;
     static final float VOID_PORTAL_NY = -0.0261f;
 
     // 预分配贴图
-    Bitmap bossHead, bossWing, seal, cthulhu, voidCrown;
+    Bitmap bossHead, bossWing, seal, voidCrown;
     private boolean loaded;
 
     // 预分配调色滤镜（零分配切换狂暴 / 深海 / 虚空 / 受击闪白）
     final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     final Paint addPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    final ColorFilter cfRageHead, cfRageWing, cfSeaWing, cfVoidWing, cfSealCrimson, cfSealVoid, cfSealCyan, cfSealGold, cfHitWhite, cfBurnDark;
+    final ColorFilter cfRageHead, cfRageWing, cfVoidWing, cfSealCrimson, cfSealVoid, cfSealCyan, cfSealGold, cfHitWhite, cfBurnDark;
     final Matrix mat = new Matrix();
     final RectF tmpRect = new RectF();
 
@@ -207,12 +204,6 @@ public final class EldritchArt {
                 0.04f, 0.04f, 0.48f, 0f, -10f,
                 0f,    0f,    0f,    1f, 0f
         });
-        cfSeaWing = matrixFilter(new float[]{
-                0.24f, 0.16f, 0.06f, 0f, -8f,
-                0.35f, 0.85f, 0.32f, 0f, 8f,
-                0.28f, 0.45f, 1.15f, 0f, 20f,
-                0f,    0f,    0f,    1f, 0f
-        });
         cfVoidWing = matrixFilter(new float[]{
                 0.76f, 0.12f, 0.35f, 0f, 12f,
                 0.04f, 0.32f, 0.22f, 0f, -8f,
@@ -285,7 +276,6 @@ public final class EldritchArt {
             bossHead = BitmapFactory.decodeResource(res, R.drawable.boss_old_one_head, opts);
             bossWing = BitmapFactory.decodeResource(res, R.drawable.boss_old_one_wing, opts);
             seal = BitmapFactory.decodeResource(res, R.drawable.boss_eldritch_seal, opts);
-            cthulhu = BitmapFactory.decodeResource(res, R.drawable.cthulhu_abyss, opts);
             voidCrown = BitmapFactory.decodeResource(res, R.drawable.void_crown, opts);
         } catch (Throwable ignored) {
         }

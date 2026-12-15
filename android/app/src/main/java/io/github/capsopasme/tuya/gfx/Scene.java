@@ -417,7 +417,7 @@ public final class Scene {
 
     /** 主角在恐龙背上的高度：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
     private static float saddle(Hero d) {
-        return BossArt.SADDLE * (1 - 0.32f * (float) d.dinoSq) + (float) d.hop;
+        return DinoPose.seat(d) + (float) d.hop;
     }
 
     private float blinkCam;
@@ -1621,7 +1621,7 @@ public final class Scene {
         c.restore(); // 镜头推拉
         if (g.burning) burn.ashes(p, g, v.W, v.H, (float) clock);
         if (sweeping && !burning) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / g.themeDur), clock);
-        if (g.gazeT >= 0 && !sweeping) themes.gazeShock(g.theme, v, (float) g.gazeFearT, g.gazeFearBlood);
+        if (g.gazeT >= 0 && !sweeping) themes.gazeShock(g.theme, v, (float) g.gazeT, (float) g.gazeFearT, g.gazeFearBlood);
         if (g.combo > 0 && (d.state == Hero.BLOOD || g.comboT < 1.6)) combo(c, g, d.state == Hero.BLOOD, frozen ? 0 : sh);
         if (d.state == Hero.DRAGON) heat(c, (float) d.stateT, (float) (C.DRAGON_T - d.stateT), false);
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);

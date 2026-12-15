@@ -89,6 +89,8 @@ public final class Game {
     /** 击杀 Boss 等直接加的分（总分 = 爬升高度 / 2 + bonus） */
     public int bonus;
     private int orbSinceLava, orbSincePaper;
+    /** 本次飞行已经把前方的幻境水晶球清掉了（飞行期间不刷、不触发换场景，落地后再补） */
+    private boolean orbPurged;
     private boolean lavaSeen;
     private double nextDinoSc;
     private int dinoJumps;
@@ -257,6 +259,7 @@ public final class Game {
         boss.reset();
         bonus = 0;
         orbSinceLava = orbSincePaper = 0;
+        orbPurged = false;
         lavaSeen = false;
         nextDinoSc = 0;
         dinoJumps = 0;
@@ -490,8 +493,8 @@ public final class Game {
         // 道具
         if (lavaRow) {
             if (type == P_NORMAL || type == P_MOVING) lavaItem(p, sc);
-        } else if (gazeT < 0 && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
-            // 幻境水晶球：按分数间隔放在主路线上（凝视彩蛋演出期间不刷新；非网格图时定期穿插返回网格图的球）
+        } else if (gazeT < 0 && !flying(dd.state) && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
+            // 幻境水晶球：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；非网格图时定期穿插返回网格图的球）
             nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
             p.item = newItem(I_ORB, 0);
             orbSinceLava++;
@@ -850,6 +853,8 @@ public final class Game {
         }
         int st = d.state;
         boolean fly = flying(st);
+        if (!fly) orbPurged = false;
+        else if (!orbPurged) purgeOrbs();
         double axis = clamp(axisIn, -1, 1);
         if (st == BLOOD && d.stateT < C.BLOOD_BURST) {
             // 入魔：披甲聚气时整个人定在半空（方向键不管用，原来的冲劲迅速卸掉），暗红能量正好聚在身上、不会和人分开
@@ -3156,12 +3161,28 @@ public final class Game {
             Platform p = platforms.get(i);
             Item it = p.item;
             if (it == null || it.used || !fruit(it.type)) continue;
+            if (it.type == I_ORB && flying(d.state)) continue; // 飞行期间水晶球不起作用（也不会换场景）
             double dx = wrapDx(d.x, p.x + it.ox);
             if (Math.abs(dx) < it.w / 2 + reach && bot > p.y - it.h - 18 && top < p.y) {
                 it.used = true;
                 takeFruit(it, p);
             }
         }
+    }
+
+    /** 一开始飞行就把前方已经摆好的幻境水晶球收掉，下一个水晶球等飞完再刷（nextOrbAt 归零，落地后的第一块平台就补上） */
+    private void purgeOrbs() {
+        orbPurged = true;
+        boolean any = false;
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            if (p.item != null && p.item.type == I_ORB && !p.item.used) {
+                itemPool.add(p.item);
+                p.item = null;
+                any = true;
+            }
+        }
+        if (any) nextOrbAt = Math.min(nextOrbAt, 0);
     }
 
     private void takeFruit(Item it, Platform p) {
@@ -3808,7 +3829,7 @@ public final class Game {
     private static final int[] SH_STAR_DOT = {Fx.S_STAR, Fx.S_DOT};
     private static final int[] SH_DINO_CUTE = {Fx.S_HEART, Fx.S_STAR, Fx.S_DOT};
     private static final int[] CUTE_JUMP_COLS = {0xffb8f288, 0xffffea82, 0xffff9ec8, 0xff92ecff};
-    private static final int[] DINO_CUTE_COLS = {0xffa4f878, 0xffffea7a, 0xffff9ac6, 0xffffffff};
+    private static final int[] DINO_CUTE_COLS = {0xffffe05a, 0xffffea7a, 0xffff9ac6, 0xffffffff};
     private static final int[] GOLD_STAR = {0xffffd84a, 0xffffea7a};
 
     private static final int[][] THEME_COLS = {
@@ -4292,7 +4313,7 @@ public final class Game {
     }
 
     // ---------- 小恐龙 ----------
-    private static final int[] DINO_COLS = {0x8fe35a, 0xb6f783, 0xffe27a, 0xff9a3c};
+    private static final int[] DINO_COLS = {0xffd84a, 0xffe97a, 0xffc23a, 0xff9a3c};
 
     private void mount() {
         Hero d = dd;
@@ -4310,7 +4331,7 @@ public final class Game {
         startTrick(TRICK_TRAMP);
         d.glide = d.glideK = d.fallK = 0;
         bounce(C.DINO_V, 1.6);
-        shockwave(d.x, d.y - 14, 380, 4, 0x8fe35a, 1, 0.45, 0);
+        shockwave(d.x, d.y - 14, 380, 4, 0xffd84a, 1, 0.45, 0);
         burst(d.x, d.y - 14, 20, 0, 0, TAU, 120, 380, 260, 1.8, 2.8, 5.6, 0.5, 1, 10, SH_STARS, DINO_COLS);
         sfx(Snd.DINO);
     }
@@ -4346,7 +4367,7 @@ public final class Game {
         dinoJumps++;
         d.dinoHappy = dinoJumps % 3 == 0;
         puff(x, y, 8, 170);
-        shockwave(x, y, 265, 2.8, 0x9ef46a, 0.25, 0.32, 0);
+        shockwave(x, y, 265, 2.8, 0xffe05a, 0.25, 0.32, 0);
         burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
         burst(x, y - 8, 3, 0.02, -PI * 0.85, -PI * 0.15, 210, 300, 520, 1.4, 6.0, 7.4, 0.45, 0.6, 46, SH_STARS, GOLD_STAR); // 两边崩出几颗大金星
         shake = Math.max(shake, 2.2 * power);
@@ -4428,14 +4449,6 @@ public final class Game {
         double y = camY + boss.y;
         shockwave(boss.x, y, 700, 7, 0xff3a1a, 1, 0.6, 0);
         pinFrom(n0);
-    }
-
-    /** Boss 残血：天上掉一件绝杀道具（飞龙 / 血遁）。场上已经有就不再掉 */
-    boolean dropFinisher() {
-        if (hasItem(I_DRAGON) || hasItem(I_BLOOD) || flying(dd.state)) return false;
-        if (!placeAhead(rng.next() < 0.5 ? I_DRAGON : I_BLOOD)) return false;
-        sfx(Snd.LUCK);
-        return true;
     }
 
     /** 主角挨了一下。dir = 被往哪边打飞 */

@@ -94,7 +94,6 @@ public final class C {
     public static final int BOSS_HEARTS = 3, BOSS_HEARTS_CHILL = 4; // 打 Boss 时主角自己的血量
     public static final double BOSS_INV_T = 1.5; // 挨打后的无敌时间
     public static final double BOSS_CD = 2.3, BOSS_CD_CHILL = 3.0; // 两次出招的间隔（狂暴后缩短三成）
-    public static final double BOSS_FINISH_HP = 0.25; // 血量掉到这里，天上掉一件绝杀道具（飞龙 / 血遁）
     public static final int BOSS_SCORE = 800; // 击杀奖励（分）
     public static final double BOSS_CAM_FRAC = 0.53; // Boss 战时镜头把主角放低一点，给头顶留地方
 

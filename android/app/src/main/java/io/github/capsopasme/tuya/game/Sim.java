@@ -844,13 +844,13 @@ public final class Sim {
         }
         if (g.dd.state != Hero.NORMAL || g.lives != 0 || g.boss.hearts != C.BOSS_HEARTS) fails.add("有生命果实时应复活并回满心");
 
-        // 残血：天上掉绝杀道具
+        // 残血：不再保底掉绝杀道具，飞龙 / 血遁只走随机刷新
         g = arena(43, false);
         until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
         g.addPlatform(P_NORMAL, 160, g.dd.y - 150);
-        g.boss.hp = (int) (g.boss.maxHp * C.BOSS_FINISH_HP) - 1;
+        g.boss.hp = (int) (g.boss.maxHp * 0.2) - 1;
         hover(g);
-        if (!g.hasItem(I_DRAGON) && !g.hasItem(I_BLOOD)) fails.add("Boss 残血时应该掉一件绝杀道具");
+        if (g.hasItem(I_DRAGON) || g.hasItem(I_BLOOD)) fails.add("Boss 残血时不应该保底掉绝杀道具（只走随机）");
 
         // 恐龙跳得更高
         double plain = jumpHeight(false), dino = jumpHeight(true);
@@ -895,6 +895,27 @@ public final class Sim {
         g.gazeT = -1;
         while (g.scoreAtY(g.topY) < startSc + 8000) g.genRow();
         if (!g.hasItem(I_ORB)) fails.add("凝视彩蛋结束后应该恢复刷新水晶球");
+        // 高级道具飞行期间：前方已经摆好的水晶球被收走、飞行中不再刷新、也不会换场景；落地后恢复
+        for (int item : new int[]{I_DRAGON, I_DARK, I_CLOAK, I_BLOOD}) {
+            g = bare(442);
+            for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB) p.item = null;
+            Platform op = g.addPlatform(P_NORMAL, 160, g.dd.y - 120);
+            op.item = new Item(I_ORB, 0);
+            op.item.arg = C.TH_SNOW;
+            g.debugGive(item);
+            g.update(DT, 0);
+            if (!Hero.flying(g.dd.state)) fails.add("测试没飞起来：" + item);
+            if (g.hasItem(I_ORB)) fails.add("起飞时应该收掉前方的水晶球：" + item);
+            double fs = g.scoreAtY(g.topY);
+            while (g.scoreAtY(g.topY) < fs + 6000) g.genRow();
+            if (g.hasItem(I_ORB)) fails.add("飞行期间不应该刷新水晶球：" + item);
+            if (g.theme != C.TH_PAPER) fails.add("飞行期间不应该换场景：" + item + " -> " + g.theme);
+            g.dd.state = Hero.NORMAL;
+            g.update(DT, 0);
+            fs = g.scoreAtY(g.topY);
+            while (g.scoreAtY(g.topY) < fs + 3000) g.genRow();
+            if (!g.hasItem(I_ORB)) fails.add("飞完以后应该补上水晶球：" + item);
+        }
         // 睁开的眼睛看见飞龙 / 血遁：受惊，然后隐去
         for (int item : new int[]{I_DRAGON, I_BLOOD}) {
             g = bare(44);
