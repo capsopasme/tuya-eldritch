@@ -133,6 +133,10 @@ public final class HeroArt {
      */
     private static void swim(Geom g, Hero d, float by, float sxA, float syB) {
         float k = (float) d.swim, ph = (float) d.swimPh;
+        if (d.dino) {
+            swimOnDino(g, k, ph, by, sxA, syB);
+            return;
+        }
         // 手臂：从“斜上方举起”划到“斜下方”，左右相位差约 0.9 弧度、幅度不同，一边划得大一边划得小
         for (int i = 0; i < 2; i++) {
             int s = i == 0 ? -1 : 1;
@@ -155,6 +159,36 @@ public final class HeroArt {
         // 脑袋：慢半拍地左右晃、上下点
         g.top[0] = lerp(g.top[0], 4.5f * (float) Math.sin(ph * 0.5f + 0.6f), k * 0.9f);
         g.top[1] = lerp(g.top[1], by - (ARM_LEN + 1) * syB * (0.96f + 0.06f * (float) Math.sin(ph + 1.7f)), k);
+    }
+
+    /**
+     * 骑在恐龙背上被颠到半空的扑腾：比蹦床上慢得多，而且“笨”在不同步、不匀、慢半拍——
+     * 每条手臂 / 腿都是两个不成比例的频率叠在一起（一会儿用力一会儿僵住），左右错开得更远，
+     * 大幅度地够、蹬、再垂下去；脑袋比身体晚大半拍才跟着晃。只改写五个肢尖的位置，2D / 3D / 残影共用。
+     */
+    private static void swimOnDino(Geom g, float k, float ph, float by, float sxA, float syB) {
+        for (int i = 0; i < 2; i++) {
+            int s = i == 0 ? -1 : 1;
+            float a1 = ph + (i == 0 ? 0f : 1.5f);
+            float th = -0.3f + (i == 0 ? 1.15f : 0.8f) * (float) Math.sin(a1)
+                    + (i == 0 ? 0.26f : 0.34f) * (float) Math.sin(1.7f * ph + (i == 0 ? 0.7f : 2.4f)); // 叠一个不成比例的小摆，节奏不匀
+            float len = ARM_LEN * (1.05f + 0.16f * (float) Math.cos(a1));
+            float tx = s * (float) Math.cos(th) * len * sxA, ty = by + (float) Math.sin(th) * len * syB;
+            g.sides[i][0] = lerp(g.sides[i][0], tx, k);
+            g.sides[i][1] = lerp(g.sides[i][1], ty, k);
+        }
+        for (int i = 0; i < 2; i++) {
+            int s = i == 0 ? -1 : 1;
+            float q = 0.7f * ph + (i == 0 ? 1.9f : 4.3f);
+            float th = 1.0f + 0.62f * (float) Math.sin(q) + 0.2f * (float) Math.sin(1.9f * q + 1.0f);
+            float len = ARM_LEN * (0.98f + 0.12f * (float) Math.cos(q));
+            float tx = s * (float) Math.cos(th) * len * sxA, ty = by + (float) Math.sin(th) * len * syB;
+            g.legs[i][0] = lerp(g.legs[i][0], tx, k);
+            g.legs[i][1] = lerp(g.legs[i][1], ty, k);
+        }
+        float lag = ph - 1.1f; // 脑袋慢大半拍
+        g.top[0] = lerp(g.top[0], 6.5f * (float) Math.sin(lag * 0.5f + 0.6f), k * 0.9f);
+        g.top[1] = lerp(g.top[1], by - (ARM_LEN + 1) * syB * (0.94f + 0.08f * (float) Math.sin(lag + 1.7f)), k);
     }
 
     /** 体操姿态：直接改写 geom 里五个肢尖的位置（2D / 3D / 残影共用），见 geom() 里的调用 */

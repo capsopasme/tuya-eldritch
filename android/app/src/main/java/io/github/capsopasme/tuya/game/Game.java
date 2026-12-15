@@ -3234,7 +3234,7 @@ public final class Game {
      */
     private void swimFx(double dt, double u) {
         Hero d = dd;
-        d.swimPh += dt * TAU * 2.7;
+        d.swimPh += dt * TAU * (d.dino ? 1.25 : 2.7); // 骑恐龙时在半空慢悠悠地扑腾：没了蹦床那种急促的蹬踹，才显得笨
         swimLate = smooth(clamp((u - 0.25) / 0.65, 0, 1));
         ghostT = Math.max(ghostT, 0.08);
         ghostGap = 0.04 - 0.012 * swimLate;
@@ -3306,8 +3306,13 @@ public final class Game {
                 tuckT = 0;
                 flareT = 0;
                 pose = -0.4;
-                swimK = smooth(clamp(u / 0.14, 0, 1)) * (1 - smooth(clamp((u - 0.86) / 0.14, 0, 1)));
-                roll = (0.34 + 0.14 * Math.sin(d.swimPh * 0.6)) * swimK;
+                if (d.dino) { // 慢慢缓过神来才开始扑腾，快落地了又手忙脚乱地收；身子歪着，晃得又大又慢，像怎么都坐不稳
+                    swimK = smooth(clamp(u / 0.3, 0, 1)) * (1 - smooth(clamp((u - 0.78) / 0.22, 0, 1)));
+                    roll = (0.30 + 0.24 * Math.sin(d.swimPh * 0.5 + 0.4) + 0.08 * Math.sin(d.swimPh * 1.3)) * swimK;
+                } else {
+                    swimK = smooth(clamp(u / 0.14, 0, 1)) * (1 - smooth(clamp((u - 0.86) / 0.14, 0, 1)));
+                    roll = (0.34 + 0.14 * Math.sin(d.swimPh * 0.6)) * swimK;
+                }
                 swimFx(dt, u);
             } else {
                 // 团身翻腾：前 20% 迅速抱紧，后 25% 放开
@@ -4325,6 +4330,8 @@ public final class Game {
         d.dinoBellyV = 8.0;
         d.dinoBelly2 = d.dinoBelly2V = 0;
         d.dinoPh = d.hop = 0;
+        d.rideY = -11 * d.dinoSq;
+        d.rideYV = 0;
         d.hopV = C.RIDE_HOP_V; // 一屁股坐上去就被颠起来，手忙脚乱
         rideScale = 1;
         d.tuck = d.flare = 0;
@@ -4342,6 +4349,7 @@ public final class Game {
         if (!d.dino) return;
         d.dino = false;
         d.hop = d.hopV = 0;
+        d.rideY = d.rideYV = 0;
         d.dinoBelly = d.dinoBellyV = d.dinoBelly2 = d.dinoBelly2V = 0;
         d.trick = TRICK_NONE;
         d.swim = 0;
@@ -4386,13 +4394,18 @@ public final class Game {
         if (d.vy >= 0 && d.vy - C.GRAVITY * dt < 0) d.dinoBellyV += 2.6; // 到最高点那一下，肚皮自己又往下坠一坠
         d.hopV -= C.RIDE_GRAVITY * dt;
         d.hop += d.hopV * dt;
+        // 主角比座位慢半拍：座位压扁 / 拉长时他晚一点才跟上，还会晃过头（二阶弹簧跟随，欠阻尼）
+        double seatTgt = -11 * d.dinoSq;
+        d.rideYV += (-230 * (d.rideY - seatTgt) - 6.4 * d.rideYV) * dt;
+        d.rideY += d.rideYV * dt;
         if (d.hop < 0) {
             d.hop = 0;
-            if (d.hopV < -90) { // 一屁股墩回鞍子上：两边一起 duang
+            if (d.hopV < -90) { // 一屁股墩回鞍子上：两边一起 duang，主角还往鞍子里陷一下再弹起来
                 d.dinoSq = Math.max(d.dinoSq, 0.36);
                 d.dinoBellyV += 6.8;
                 d.bellyV += 6.0;
-                d.hopV = -d.hopV * 0.2;
+                d.rideYV -= 85;
+                d.hopV = -d.hopV * 0.26;
             } else {
                 d.hopV = 0;
             }

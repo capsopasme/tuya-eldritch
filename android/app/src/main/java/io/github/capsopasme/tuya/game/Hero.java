@@ -56,6 +56,8 @@ public final class Hero {
     public boolean dino;
     /** 骑上后的秒数 / 落地压扁（弹簧，正 = 扁）/ 大肚子晃动（duangduang，两层弹簧：本体 + 慢半拍的余波）/ 腿的相位 / 被颠离鞍子的高度 */
     public double dinoT, dinoSq, dinoSqV, dinoBelly, dinoBellyV, dinoBelly2, dinoBelly2V, dinoPh, hop, hopV;
+    /** 主角在鞍子上的“慢半拍”：座位被压扁 / 拉长时，主角晚一点才跟上，还会晃过头（rideY 是弹簧跟随的位置，向上为正） */
+    public double rideY, rideYV;
     /** 这一跳到最高处时恐龙和主角是不是眯眼笑 */
     public boolean dinoHappy;
     /** Boss 战挨打后的无敌时间（画面上闪烁） */
@@ -85,7 +87,7 @@ public final class Hero {
         blinkWhite = false;
         swim = swimPh = 0;
         dino = dinoHappy = false;
-        dinoT = dinoSq = dinoSqV = dinoBelly = dinoBellyV = dinoBelly2 = dinoBelly2V = dinoPh = hop = hopV = inv = 0;
+        dinoT = dinoSq = dinoSqV = dinoBelly = dinoBellyV = dinoBelly2 = dinoBelly2V = dinoPh = hop = hopV = rideY = rideYV = inv = 0;
     }
 
     public void copyFrom(Hero o) {
@@ -99,7 +101,7 @@ public final class Hero {
         trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite;
         swim = o.swim; swimPh = o.swimPh;
         dino = o.dino; dinoHappy = o.dinoHappy; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoBelly = o.dinoBelly; dinoBellyV = o.dinoBellyV;
-        dinoBelly2 = o.dinoBelly2; dinoBelly2V = o.dinoBelly2V; dinoPh = o.dinoPh; hop = o.hop; hopV = o.hopV; inv = o.inv;
+        dinoBelly2 = o.dinoBelly2; dinoBelly2V = o.dinoBelly2V; dinoPh = o.dinoPh; hop = o.hop; hopV = o.hopV; rideY = o.rideY; rideYV = o.rideYV; inv = o.inv;
     }
 
     /** 菜单里用的假小海星：没有物理，用落地后的衰减余弦模拟肚子的 duang duang */

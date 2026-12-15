@@ -397,7 +397,7 @@ public final class Scene {
         boolean d3 = hero.use3d && dino3d != null && dino3d.ok();
         Canvas c = pen.c;
         float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
-        float wobbleX = d.hop > 2 ? (float) Math.sin(d.swimPh * 0.72) * 5.2f * clamp((float) d.hop / 45f, 0f, 1f) : 0f;
+        float wobbleX = d.hop > 2 ? (float) (Math.sin(d.swimPh * 0.62) * 7.0 + Math.sin(d.swimPh * 1.45 + 1.0) * 2.2) * clamp((float) d.hop / 40f, 0f, 1f) : 0f;
         float hx = x - 7.5f * d.facing + wobbleX; // 鞍子在大脑袋后面
         float hy = y - saddle(d);
         c.save();
@@ -417,7 +417,7 @@ public final class Scene {
 
     /** 主角在恐龙背上的高度：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
     private static float saddle(Hero d) {
-        return DinoPose.seat(d) + (float) d.hop;
+        return DinoPose.seat(d) + (float) d.hop + clamp((float) (d.rideY + 11 * d.dinoSq), -9f, 9f); // 最后一项：主角相对座位慢半拍的那一小段
     }
 
     private float blinkCam;
