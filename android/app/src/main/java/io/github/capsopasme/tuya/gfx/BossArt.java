@@ -280,7 +280,7 @@ final class BossArt {
     }
 
     // =====================================================================
-    //  Q版小霸王龙（3D 着色器不可用时的 2D 画法，造型和 Dino3D 一致）
+    //  Q版小霸王龙（精灵图没解码好时的 2D 矢量画法）
     // =====================================================================
     private static final int REX = 0xffffd21f, REX_DARK = 0xffe8a010, REX_PALE = 0xfffff08a, REX_EDGE = 0xff5a3005,
             BELLY = 0xfffff0b8, BELLY_LINE = 0xfff0b94e, SPIKE = 0xffff9a1a, TOOTH = 0xfffffbea, MOUTH = 0xff7c1626,
@@ -551,13 +551,13 @@ final class BossArt {
         }
     }
 
-    /** 跳下来跑开的小恐龙（支持 3D 与 2D） */
-    void runaway(Game g, Dino3D dino3d, boolean use3d, float viewScale) {
+    /** 跳下来跑开的小恐龙：精灵图（吓跑 / 挥手告别 + 蹦着跑开），没解码好时退回 2D 矢量版 */
+    void runaway(Game g, DinoSprite sprite, float viewScale) {
         float t = (float) g.dinoRunT;
         if (t >= 2.2f) return;
         build();
         boolean scared = g.dinoScared;
-        boolean d3 = use3d && dino3d != null && dino3d.ok();
+        boolean spr = sprite != null && sprite.ok();
         int dir = g.dinoRunDir;
         float x = (float) g.dinoRunX + dir * (scared ? 170 : 80) * t;
         float y = (float) g.dinoRunY - (scared ? 260 : 210) * t + 420 * t * t;
@@ -574,9 +574,11 @@ final class BossArt {
         fake.bounceT = scared ? 9 : t;
         float ga0 = p.ga;
         p.ga = ga0 * a;
-        if (d3) {
-            dino3d.drawBack(p.c, fake, x, y, viewScale, p.ga);
-            dino3d.drawFront(p.c, fake, x, y, viewScale, p.ga);
+        if (spr) {
+            int fr = scared ? DinoAnim.scared(t) : DinoAnim.farewell(t);
+            // 跑起来时身子随步子一颠一颠（每个步子里下沉再弹起），落脚在 y
+            float bob = fr == DinoAtlas.S3 || fr == DinoAtlas.R1 ? 1.6f : 0f;
+            sprite.draw(p.c, fr, x, y + bob, dir, 1f, 1f, p.ga);
         } else {
             dinoWhole(x, y, fake);
         }
@@ -585,7 +587,7 @@ final class BossArt {
                 float u = (t * 2.4f + i / 3f) % 1;
                 p.ovalFill(x - dir * (6 + 22 * u) + i * 7, y - 58 - 10 * (float) Math.sin(u * PI), 2.2f, 3.4f, 0xff8fd8ff);
             }
-        } else if (t < 0.9f && !d3) { // 2D 版挥手告别
+        } else if (t < 0.9f && !spr) { // 2D 版挥手告别
             Canvas c = p.c;
             c.save();
             c.translate(x, y);

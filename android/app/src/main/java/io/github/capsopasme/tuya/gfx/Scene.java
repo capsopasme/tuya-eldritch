@@ -43,13 +43,14 @@ public final class Scene {
     final CometArt comet = new CometArt(pen);
     final ThemeArt themes = new ThemeArt(pen, eldritch);
     private final BossArt bossArt = new BossArt(pen, eldritch);
-    private final Dino3D dino3d = Dino3D.create();
+    private final DinoSprite dinoSprite = new DinoSprite();
     private final Burn burn = new Burn();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
 
     public void initResources(android.content.res.Resources res) {
         eldritch.initResources(res);
+        dinoSprite.initResources(res);
     }
 
     /** Android 12+（API 31）GPU 景深模糊节点：仅在进入岩浆末世与 Boss 斩杀演出期间激活，日常帧零额外开销 */
@@ -223,11 +224,8 @@ public final class Scene {
         h.shield = 1;
         h.shieldKind = Hero.SHIELD_BLOOD;
         heroAt(h, x, y);
-        if (dino3d != null && dino3d.ok()) {
-            h.dino = true;
-            dino3d.drawBack(c, h, x, y, v.s, p.ga);
-            dino3d.drawFront(c, h, x, y, v.s, p.ga);
-            h.dino = false;
+        if (dinoSprite.ok()) { // 精灵图集：每一帧过一遍，把位图上传 GPU、热一热绘制路径
+            for (int f = 0; f < DinoAtlas.COUNT; f += 7) dinoSprite.draw(c, f, x, y, 1, 1f, 1f, p.ga);
         }
         hero.use3d = u3;
         c.restore();
@@ -394,30 +392,70 @@ public final class Scene {
             return;
         }
         // 骑着小恐龙：恐龙 duangduang 弹跃，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再落回鞍上
-        boolean d3 = hero.use3d && dino3d != null && dino3d.ok();
         Canvas c = pen.c;
         float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
         float wobbleX = d.hop > 2 ? (float) (Math.sin(d.swimPh * 0.62) * 7.0 + Math.sin(d.swimPh * 1.45 + 1.0) * 2.2) * clamp((float) d.hop / 40f, 0f, 1f) : 0f;
+        if (dinoSprite.ok()) {
+            // 精灵图：先画恐龙，主角坐在它背上、盖在上面；座位是这一帧背脊上的一个锚点，帧一换它就跟着挪，主角平滑地跟过去
+            int fr = DinoAnim.ride(d);
+            updateSeat(d, fr);
+            float sq = (float) d.dinoSq;
+            float xs = 1f + DinoPose.SQ_X * sq, ys = 1f - DinoPose.SQ_Y * sq;
+            float hx = x + d.facing * seatSx * xs + wobbleX;
+            float hy = y - saddle(d);
+            c.save();
+            c.rotate(tilt, x, y - 14);
+            dinoSprite.draw(c, fr, x, y, d.facing, xs, ys, pen.ga);
+            c.restore();
+            hero.drawAt(d, hx, hy, v.s);
+            return;
+        }
+        // 精灵图还没解码好（或解码失败）：2D 矢量小恐龙
         float hx = x - 7.5f * d.facing + wobbleX; // 鞍子在大脑袋后面
         float hy = y - saddle(d);
         c.save();
         c.rotate(tilt, x, y - 14);
-        if (d3) dino3d.drawBack(c, d, x, y, v.s, pen.ga);
-        else bossArt.dinoBack(x, y, d);
+        bossArt.dinoBack(x, y, d);
         c.restore();
 
         hero.drawAt(d, hx, hy, v.s);
 
         c.save();
         c.rotate(tilt, x, y - 14);
-        if (d3) dino3d.drawFront(c, d, x, y, v.s, pen.ga);
-        else bossArt.dinoFront(x, y, d);
+        bossArt.dinoFront(x, y, d);
         c.restore();
     }
 
+    /** 主角座位（相对恐龙原点，游戏单位）：目标是当前帧的锚点，约 50ms 的时间常数平滑过去，换帧时不会跳 */
+    private Hero seatOwner;
+    private float seatSx, seatSy;
+    private double seatClock;
+
+    private void updateSeat(Hero d, int fr) {
+        float tx = DinoAtlas.SEAT_X[fr], ty = DinoAtlas.SEAT_Y[fr];
+        double dt = clock - seatClock;
+        seatClock = clock;
+        if (seatOwner != d || dt > 0.25 || dt < 0) {
+            seatOwner = d;
+            seatSx = tx;
+            seatSy = ty;
+            return;
+        }
+        float k = 1f - (float) Math.exp(-dt / 0.05);
+        seatSx += (tx - seatSx) * k;
+        seatSy += (ty - seatSy) * k;
+    }
+
     /** 主角在恐龙背上的高度：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
-    private static float saddle(Hero d) {
-        return DinoPose.seat(d) + (float) d.hop + clamp((float) (d.rideY + 11 * d.dinoSq), -9f, 9f); // 最后一项：主角相对座位慢半拍的那一小段
+    private float saddle(Hero d) {
+        float base;
+        if (dinoSprite.ok()) {
+            float ys = 1f - DinoPose.SQ_Y * (float) d.dinoSq;
+            base = (seatOwner == d ? seatSy : DinoAnim.seatY(d)) * ys;
+        } else {
+            base = DinoPose.seat(d);
+        }
+        return base + (float) d.hop + clamp((float) (d.rideY + 11 * d.dinoSq), -9f, 9f); // 最后一项：主角相对座位慢半拍的那一小段
     }
 
     private float blinkCam;
@@ -1613,7 +1651,7 @@ public final class Scene {
         effects(c, g.fx, true, top, bot);
         c.save();
         c.translate(0, cam);
-        bossArt.runaway(g, dino3d, hero.use3d, v.s);
+        bossArt.runaway(g, dinoSprite, v.s);
         bossArt.lavaSkills(g, v.H, a, (float) clock);
         bossArt.attacks(g, v.H, (float) clock);
         c.restore();
