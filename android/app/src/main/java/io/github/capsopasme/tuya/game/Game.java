@@ -2978,6 +2978,7 @@ public final class Game {
         d.bellyV += (v + d.vy) * C.BELLY_GAIN * kick;
         d.vy = -v;
         d.bounceT = 0;
+        d.bounceY = d.y;
     }
 
     private final ArrayList<Platform> brownHits = new ArrayList<>();
@@ -4364,11 +4365,12 @@ public final class Game {
     /** 落地弹起：恐龙软肚皮 duangduang，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再“亮个相”落回鞍上 */
     private void dinoBounce(double x, double y, double power) {
         Hero d = dd;
-        d.dinoSq = Math.min(0.95, 0.58 * power);
-        d.dinoSqV = 0;
+        // 压扁弹簧从 0 起步、在约 0.09 秒时压到最扁（正好是落地动画压到最底的那一刻），再弹过头拉长、晃几下
+        d.dinoSq = 0;
+        d.dinoSqV = 12.6 * Math.min(power, 1.6);
         d.dinoBelly = -0.42 * power;
         d.dinoBellyV = 10.5 * power;
-        double k = Math.min(power, 1.35);
+        double k = Math.min(power, C.RIDE_K_MAX);
         d.hopV = C.RIDE_HOP_V * k;
         rideScale = k;
         startTrick(TRICK_TRAMP);
@@ -4400,7 +4402,7 @@ public final class Game {
         d.rideY += d.rideYV * dt;
         if (d.hop < 0) {
             d.hop = 0;
-            if (d.hopV < -90) { // 一屁股墩回鞍子上：两边一起 duang，主角还往鞍子里陷一下再弹起来
+            if (d.hopV < -0.5 * C.RIDE_HOP_V) { // 一屁股墩回鞍子上：两边一起 duang，主角还往鞍子里陷一下再弹起来
                 d.dinoSq = Math.max(d.dinoSq, 0.36);
                 d.dinoBellyV += 6.8;
                 d.bellyV += 6.0;

@@ -225,7 +225,7 @@ public final class Scene {
         h.shieldKind = Hero.SHIELD_BLOOD;
         heroAt(h, x, y);
         if (dinoSprite.ok()) { // 精灵图集：每一帧过一遍，把位图上传 GPU、热一热绘制路径
-            for (int f = 0; f < DinoAtlas.COUNT; f += 7) dinoSprite.draw(c, f, x, y, 1, 1f, 1f, p.ga);
+            for (int f = 0; f < DinoAtlas.COUNT; f += 7) dinoSprite.draw(c, f, f, 0f, x, y, 1, 1f, 1f, p.ga);
         }
         hero.use3d = u3;
         c.restore();
@@ -396,16 +396,17 @@ public final class Scene {
         float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
         float wobbleX = d.hop > 2 ? (float) (Math.sin(d.swimPh * 0.62) * 7.0 + Math.sin(d.swimPh * 1.45 + 1.0) * 2.2) * clamp((float) d.hop / 40f, 0f, 1f) : 0f;
         if (dinoSprite.ok()) {
-            // 精灵图：先画恐龙，主角坐在它背上、盖在上面；座位是这一帧背脊上的一个锚点，帧一换它就跟着挪，主角平滑地跟过去
-            int fr = DinoAnim.ride(d);
-            updateSeat(d, fr);
+            // 精灵图：先画恐龙，主角坐在它背上、盖在上面；座位是这一刻背脊上的一个锚点，随动画连续地移动，主角再平滑地跟过去
+            DinoAnim.ride(d, pose);
+            updateSeat(d);
+            float py = y + pinLag(d); // 落地那一下恐龙的脚钉在平台上压扁、回弹，主角跟着它一起
             float sq = (float) d.dinoSq;
             float xs = 1f + DinoPose.SQ_X * sq, ys = 1f - DinoPose.SQ_Y * sq;
             float hx = x + d.facing * seatSx * xs + wobbleX;
-            float hy = y - saddle(d);
+            float hy = py - saddle(d);
             c.save();
-            c.rotate(tilt, x, y - 14);
-            dinoSprite.draw(c, fr, x, y, d.facing, xs, ys, pen.ga);
+            c.rotate(tilt, x, py - 14);
+            dinoSprite.draw(c, pose, x, py, d.facing, xs, ys, pen.ga);
             c.restore();
             hero.drawAt(d, hx, hy, v.s);
             return;
@@ -426,13 +427,29 @@ public final class Scene {
         c.restore();
     }
 
-    /** 主角座位（相对恐龙原点，游戏单位）：目标是当前帧的锚点，约 50ms 的时间常数平滑过去，换帧时不会跳 */
+    /**
+     * 落地那一刻恐龙的脚先钉在平台上压扁、再弹出去。逻辑上弹起是瞬间的（着地的同一帧速度就反向了），
+     * 所以画面上要自己做出"压住 -> 弹出"：前 T_HOLD 秒把恐龙按在平台上（偏移 = 逻辑上已经冲出去的高度），
+     * 之后用缓入缓出在 T_REL 之前把偏移补完，恐龙像弹簧一样追上逻辑位置。只改画面，不动判定。
+     */
+    private float pinLag(Hero d) {
+        float bt = (float) d.bounceT;
+        if (bt >= DinoAnim.T_REL) return 0f;
+        float rise = clamp((float) (d.bounceY - d.y), 0f, 220f);
+        if (bt <= DinoAnim.T_HOLD) return rise;
+        float k = (bt - DinoAnim.T_HOLD) / (DinoAnim.T_REL - DinoAnim.T_HOLD);
+        return rise * (1f - k * k * (3f - 2f * k));
+    }
+
+    private final DinoAnim.Pose pose = new DinoAnim.Pose();
+
+    /** 主角座位（相对恐龙原点，游戏单位）：目标是动画这一刻的锚点，约 50ms 的时间常数平滑过去 */
     private Hero seatOwner;
     private float seatSx, seatSy;
     private double seatClock;
 
-    private void updateSeat(Hero d, int fr) {
-        float tx = DinoAtlas.SEAT_X[fr], ty = DinoAtlas.SEAT_Y[fr];
+    private void updateSeat(Hero d) {
+        float tx = pose.seatX, ty = pose.seatY;
         double dt = clock - seatClock;
         seatClock = clock;
         if (seatOwner != d || dt > 0.25 || dt < 0) {
@@ -519,7 +536,7 @@ public final class Scene {
 
     /** 岩浆末世无敌帧替代方案：不闪隐，改为绕身的青白透明保护光环 */
     private void drawInvWard(Hero d, float x, float y) {
-        float cy = y - (d.dino ? saddle(d) : 0f) - 22f * HeroArt.HS;
+        float cy = y + (d.dino && dinoSprite.ok() ? pinLag(d) : 0f) - (d.dino ? saddle(d) : 0f) - 22f * HeroArt.HS;
         float r = (d.dino ? 30f : 27f) * HeroArt.HS + (float) Math.sin(clock * 14) * 1.6f;
         float k = 0.55f + 0.35f * (float) Math.sin(clock * 18);
         pen.glowCircle(x, cy, r * 1.18f, Grad.glow(0x72ecff), 0.22f * k);
@@ -1621,7 +1638,7 @@ public final class Scene {
         enterLogical(c);
         if (focusSpot > 0.01f) {
             float hx = clamp(ix(d.px, d.x, a), 24f, v.W - 24f);
-            float hy = clamp(ix(d.py, d.y, a) - cam - (d.dino && d.state == Hero.NORMAL ? saddle(d) : 0f) - (float) C.CENTER, 48f, v.H - 48f);
+            float hy = clamp(ix(d.py, d.y, a) - cam + (d.dino && d.state == Hero.NORMAL && dinoSprite.ok() ? pinLag(d) - saddle(d) : 0f) - (float) C.CENTER, 48f, v.H - 48f);
             eldritch.drawHeroFocus(p, v, hx, hy, focusSpot, focusRimCol, (float) clock);
         }
         c.save();

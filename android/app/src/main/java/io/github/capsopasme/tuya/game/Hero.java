@@ -30,6 +30,8 @@ public final class Hero {
     public int facing = 1;
     public int state = NORMAL;
     public double stateT, bounceT, shootT = 99, shootCd, aim = -Math.PI / 2;
+    /** 上一次弹起时脚下的高度（平台面的 y）：和现在的 y 差出来就是“冲出去了多高”，画面用它让恐龙的脚先钉在平台上压扁再弹出去 */
+    public double bounceY;
     public double belly, bellyV, b2, b2V; // 肚子 / 肚皮两层弹簧
     public double look, armPose, stretch, spin, scale = 1;
     /** 血遁散去后小海星从墨粉里重新“聚形”弹出来的剩余秒数（画面用，> 0 时小海星从小弹回正常大小） */
@@ -67,7 +69,7 @@ public final class Hero {
         x = y = prevY = vx = vy = px = py = 0;
         facing = 1;
         state = NORMAL;
-        stateT = bounceT = shootCd = 0;
+        stateT = bounceT = bounceY = shootCd = 0;
         shootT = 99;
         aim = -Math.PI / 2;
         belly = bellyV = b2 = b2V = 0;
@@ -92,7 +94,7 @@ public final class Hero {
 
     public void copyFrom(Hero o) {
         x = o.x; y = o.y; prevY = o.prevY; vx = o.vx; vy = o.vy; px = o.px; py = o.py;
-        facing = o.facing; state = o.state; stateT = o.stateT; bounceT = o.bounceT; shootT = o.shootT;
+        facing = o.facing; state = o.state; stateT = o.stateT; bounceT = o.bounceT; bounceY = o.bounceY; shootT = o.shootT;
         shootCd = o.shootCd; aim = o.aim; belly = o.belly; bellyV = o.bellyV; b2 = o.b2; b2V = o.b2V;
         look = o.look; armPose = o.armPose; stretch = o.stretch; spin = o.spin; scale = o.scale; appear = o.appear;
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;

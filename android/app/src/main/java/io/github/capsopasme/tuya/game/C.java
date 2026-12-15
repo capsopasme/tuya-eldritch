@@ -81,10 +81,13 @@ public final class C {
     public static final int LAVA_FIRST = 3, LAVA_EVERY = 6;
     public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
-    /** 骑恐龙时主角被颠离鞍子的初速 / 重力（飘一点，像蹦床），以及这段时间里“划水 → 亮相”的节奏 */
-    // 主角被颠离鞍子的弧线：飘得久、落得慢（顶点约 58，整段 2 * V / G ≈ 1.23 秒，差不多撑满恐龙一次腾空），划水 / 亮相的节奏都按它来
-    public static final double RIDE_HOP_V = 190, RIDE_GRAVITY = 310;
-    public static final double RIDE_STRETCH = 0.12, RIDE_OPEN = 0.95, RIDE_END = 1.23;
+    /**
+     * 骑恐龙时主角被颠离鞍子的弧线：顶点约 22（接近半个身子的高度，离鞍子明显但不会飘到恐龙头上去），
+     * 整段 2 * V / G ≈ 0.9 秒，在恐龙腾空的前半程落回鞍上；划水 / 亮相的节奏都按这段时间来。
+     * 弹得更猛（弹簧 / 蹦床）时按 RIDE_K_MAX 封顶，顶点约 32、1.08 秒，不会再飞出去。
+     */
+    public static final double RIDE_HOP_V = 98, RIDE_GRAVITY = 217, RIDE_K_MAX = 1.2;
+    public static final double RIDE_STRETCH = 0.10, RIDE_OPEN = 0.70, RIDE_END = 0.90;
     public static final double DINO_SPRING = 1.15; // 骑恐龙踩弹簧 / 蹦床再乘上去
     public static final double BOSS_DELAY = 6.5; // 进关后多少秒旧日支配者降临
     public static final double BOSS_ENTER_T = 2.6; // 降临演出时长

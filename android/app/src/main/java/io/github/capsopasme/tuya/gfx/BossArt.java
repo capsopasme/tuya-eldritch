@@ -552,6 +552,8 @@ final class BossArt {
     }
 
     /** 跳下来跑开的小恐龙：精灵图（吓跑 / 挥手告别 + 蹦着跑开），没解码好时退回 2D 矢量版 */
+    private final DinoAnim.Pose runPose = new DinoAnim.Pose();
+
     void runaway(Game g, DinoSprite sprite, float viewScale) {
         float t = (float) g.dinoRunT;
         if (t >= 2.2f) return;
@@ -575,10 +577,11 @@ final class BossArt {
         float ga0 = p.ga;
         p.ga = ga0 * a;
         if (spr) {
-            int fr = scared ? DinoAnim.scared(t) : DinoAnim.farewell(t);
+            if (scared) DinoAnim.scared(t, runPose);
+            else DinoAnim.farewell(t, runPose);
             // 跑起来时身子随步子一颠一颠（每个步子里下沉再弹起），落脚在 y
-            float bob = fr == DinoAtlas.S3 || fr == DinoAtlas.R1 ? 1.6f : 0f;
-            sprite.draw(p.c, fr, x, y + bob, dir, 1f, 1f, p.ga);
+            float bob = (scared ? 1.8f : t > 0.96f ? 1.5f : 0f) * (float) Math.abs(Math.sin(t * (scared ? 28 : 24)));
+            sprite.draw(p.c, runPose, x, y + bob, dir, 1f, 1f, p.ga);
         } else {
             dinoWhole(x, y, fake);
         }

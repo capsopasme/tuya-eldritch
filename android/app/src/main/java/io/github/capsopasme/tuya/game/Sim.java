@@ -861,14 +861,31 @@ public final class Sim {
         Platform dp = gd.addPlatform(P_NORMAL, 160, gd.dd.y + 40);
         dp.vx = 0;
         gd.dd.x = 160; gd.dd.vy = 220;
-        double maxHop = 0, maxBelly = 0;
-        for (int i = 0; i < 120; i++) {
+        double maxHop = 0, maxBelly = 0, prevBt = 0;
+        int hopSteps = 0, bounces = 0;
+        boolean hopUp = false, hopDone = false;
+        for (int i = 0; i < 400; i++) {
             gd.update(DT, 0);
             gd.nEvents = 0;
-            maxHop = Math.max(maxHop, gd.dd.hop);
-            maxBelly = Math.max(maxBelly, Math.abs(gd.dd.dinoBelly));
+            if (gd.dd.bounceT < prevBt) bounces++;
+            prevBt = gd.dd.bounceT;
+            if (bounces >= 2) break; // 只看第一次完整的弹跳
+            if (bounces >= 1) {
+                maxHop = Math.max(maxHop, gd.dd.hop);
+                maxBelly = Math.max(maxBelly, Math.abs(gd.dd.dinoBelly));
+                if (!hopDone) { // 第一整段连续的颠起（落回鞍上之后那一下小回弹不算）
+                    if (gd.dd.hop > 0.5) {
+                        hopUp = true;
+                        hopSteps++;
+                    } else if (hopUp) hopDone = true;
+                }
+            }
         }
-        if (!(maxHop > 50 && maxBelly > 0.35)) fails.add("恐龙起跳应明显脱离鞍子且肚子 duangduang：" + maxHop + "/" + maxBelly);
+        double hopSec = hopSteps * DT;
+        System.out.printf(Locale.ROOT, "恐龙起跳：主角颠离鞍子最高 %.1f，在空中 %.2f 秒%n", maxHop, hopSec);
+        // 要明显被颠离鞍子，但不能飘到恐龙头顶上去、也不能一直落不下来（落回鞍上要早于恐龙落地）
+        if (!(maxHop > 14 && maxHop < 40 && hopSec > 0.6 && hopSec < 1.15)) fails.add("恐龙起跳时主角应明显被颠离鞍子但很快落回：最高 " + maxHop + " 秒 " + hopSec);
+        if (!(maxBelly > 0.35)) fails.add("恐龙起跳时肚子应该 duangduang：" + maxBelly);
 
         // 凝视彩蛋：只在深空 / 深海出现，并且会过去
         for (int th : new int[]{C.TH_SPACE, C.TH_SEA, C.TH_NIGHT}) {
