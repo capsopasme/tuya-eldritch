@@ -64,6 +64,8 @@ TRACKS = {
     'LINK': ['W3', 'R1'],
     'RUN': ['R1', 'R2', 'R3', 'R1'],
 }
+# HARD 里的对外观差别大（眼睛睁 / 眯、手脚姿势不同），补出来的帧外观偏向离得近的那一张，免得出现重影；0.5 处不受影响
+SHARP = 2.6
 HARD = {('S1', 'S2'), ('S2', 'S3'), ('J10', 'L2'), ('L2', 'L3'), ('L3', 'L4'), ('L4', 'J03')}
 
 
@@ -256,8 +258,10 @@ def best_affine(A, B):
     return best
 
 
-def inbetween(fa, ia, fb, ib, t):
+def inbetween(fa, ia, fb, ib, t, sharp=1.0):
     """在 fa（t=0）和 fb（t=1）之间补 t 处的一帧。两帧先按各自的原点对齐放进同一块画布。
+    sharp > 1：两帧的外观（眼睛、手臂、脚）不按 t 线性混合，而是更偏向离得近的那一帧（形状的位移仍然是 t 处的），
+    两帧长得差别很大时（睁眼 <-> 眯眼、腿收着 <-> 伸直）线性混合会留下两只眼睛、两条腿的重影。
     返回 (BGRA uint8, 原点 x, 原点 y)"""
     oa, ob = (ia['ox'], ia['oy']), (ib['ox'], ib['oy'])
     L, T = max(oa[0], ob[0]) + 10, max(oa[1], ob[1]) + 10
@@ -272,7 +276,8 @@ def inbetween(fa, ia, fb, ib, t):
     ga, gb = gray_for_flow(At), gray_for_flow(Bw)
     Am = warp_to_mid(At, flow(ga, gb), t)
     Bm = warp_to_mid(Bw, flow(gb, ga), 1 - t)
-    M = Am * (1 - t) + Bm * t
+    w = float(np.clip((t - 0.5) * sharp + 0.5, 0, 1))
+    M = Am * (1 - w) + Bm * w
     a = M[..., 3:4]
     col = np.where(a > 1e-3, M[..., :3] / np.maximum(a, 1e-3), 0)
     a2 = np.where(a > 0.85, a, np.clip((a - 0.28) / 0.45, 0, 1))      # 半透明的残影压掉，本来实心的不动
@@ -314,7 +319,7 @@ def main():
         out = []
         for j in range(n):
             t = (j + 1) / (n + 1)
-            f, ox, oy = inbetween(frames[a], info[a], frames[b], info[b], t)
+            f, ox, oy = inbetween(frames[a], info[a], frames[b], info[b], t, SHARP if n == 2 else 1.0)
             f, ox, oy = trim_to(f, ox, oy)
             nm = '%s_%s_%d' % (a, b, j + 1)
             frames[nm] = f

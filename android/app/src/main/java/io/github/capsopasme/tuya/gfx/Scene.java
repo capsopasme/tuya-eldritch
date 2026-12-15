@@ -396,17 +396,21 @@ public final class Scene {
         float tilt = clamp((float) d.dinoSq * 10f * d.facing, -9f, 9f);
         float wobbleX = d.hop > 2 ? (float) (Math.sin(d.swimPh * 0.62) * 7.0 + Math.sin(d.swimPh * 1.45 + 1.0) * 2.2) * clamp((float) d.hop / 40f, 0f, 1f) : 0f;
         if (dinoSprite.ok()) {
-            // 精灵图：先画恐龙，主角坐在它背上、盖在上面；座位是这一刻背脊上的一个锚点，随动画连续地移动，主角再平滑地跟过去
-            DinoAnim.ride(d, pose);
+            // 精灵图：先画恐龙，主角坐在它背上、盖在上面；座位是这一刻背脊上的一个锚点，随动画连续地移动，主角再平滑地跟过去。
+            // 动画时间 / 压扁 / 颠起高度都按渲染帧插值（DinoJelly.fill），并叠上连续的果冻形变（缩放 + 整体转角）
+            DinoJelly j = jelly;
+            j.fill(d, ra, rtick);
+            DinoAnim.ride(d, j.bt, pose);
             updateSeat(d);
-            float py = y + pinLag(d); // 落地那一下恐龙的脚钉在平台上压扁、回弹，主角跟着它一起
-            float sq = (float) d.dinoSq;
-            float xs = 1f + DinoPose.SQ_X * sq, ys = 1f - DinoPose.SQ_Y * sq;
-            float hx = x + d.facing * seatSx * xs + wobbleX;
-            float hy = py - saddle(d);
+            float py = y + pinLag(d, j.bt, ix(d.py, d.y, ra)); // 落地那一下恐龙的脚钉在平台上压扁、回弹，主角跟着它一起
+            // 座位在背上的位置（相对脚底，按缩放），再随恐龙一起转：恐龙转起来时主角是骑在背上的
+            j.rotate(d.facing * seatSx * j.xs, seatSy * j.ys);
+            float wx = j.hop > 2 ? (float) (Math.sin(d.swimPh * 0.62) * 7.0 + Math.sin(d.swimPh * 1.45 + 1.0) * 2.2) * clamp(j.hop / 40f, 0f, 1f) : 0f;
+            float hx = x + j.rx + wx;
+            float hy = py - j.ry - j.hop - clamp(j.rideY + 11f * j.sq, -9f, 9f);
             c.save();
-            c.rotate(tilt, x, py - 14);
-            dinoSprite.draw(c, pose, x, py, d.facing, xs, ys, pen.ga);
+            c.rotate(j.rot, x, py - DinoJelly.PIVOT);
+            dinoSprite.draw(c, pose, x, py, d.facing, j.xs, j.ys, pen.ga);
             c.restore();
             hero.drawAt(d, hx, hy, v.s);
             return;
@@ -432,14 +436,24 @@ public final class Scene {
      * 所以画面上要自己做出"压住 -> 弹出"：前 T_HOLD 秒把恐龙按在平台上（偏移 = 逻辑上已经冲出去的高度），
      * 之后用缓入缓出在 T_REL 之前把偏移补完，恐龙像弹簧一样追上逻辑位置。只改画面，不动判定。
      */
-    private float pinLag(Hero d) {
-        float bt = (float) d.bounceT;
+    private float pinLag(Hero d, float bt, float worldY) {
         if (bt >= DinoAnim.T_REL) return 0f;
-        float rise = clamp((float) (d.bounceY - d.y), 0f, 220f);
+        // 冲出去的高度用"插值后的"逻辑位置算：钉住的那段里，画面上的脚才是纹丝不动的
+        // （用逻辑步的位置会随每一步一锯齿地抖——位置有插值而这个偏移没有）
+        float rise = clamp((float) (d.bounceY - worldY), 0f, 220f);
         if (bt <= DinoAnim.T_HOLD) return rise;
         float k = (bt - DinoAnim.T_HOLD) / (DinoAnim.T_REL - DinoAnim.T_HOLD);
         return rise * (1f - k * k * (3f - 2f * k));
     }
+
+    /** 其它地方（无敌护盾 / 残影 / 镜头）要用恐龙的钉地偏移时：按这一帧的插值比例算 */
+    private float pinLag(Hero d) {
+        return pinLag(d, Math.max(0f, (float) d.bounceT - (1f - ra) * rtick), ix(d.py, d.y, ra));
+    }
+
+    private final DinoJelly jelly = new DinoJelly();
+    /** 这一帧的逻辑插值比例和逻辑步长（draw 里设置） */
+    private float ra, rtick = 1f / 120f;
 
     private final DinoAnim.Pose pose = new DinoAnim.Pose();
 
@@ -463,15 +477,14 @@ public final class Scene {
         seatSy += (ty - seatSy) * k;
     }
 
-    /** 主角在恐龙背上的高度：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
+    /** 主角在恐龙背上的高度（给护盾 / 残影等辅助用途）：跟着恐龙压扁 / 拉长，再加上被颠起来的那一下 */
     private float saddle(Hero d) {
-        float base;
         if (dinoSprite.ok()) {
-            float ys = 1f - DinoPose.SQ_Y * (float) d.dinoSq;
-            base = (seatOwner == d ? seatSy : DinoAnim.seatY(d)) * ys;
-        } else {
-            base = DinoPose.seat(d);
+            DinoJelly j = jelly;
+            j.fill(d, ra, rtick);
+            return (seatOwner == d ? seatSy : DinoAnim.seatY(d)) * j.ys + j.hop + clamp(j.rideY + 11f * j.sq, -9f, 9f);
         }
+        float base = DinoPose.seat(d);
         return base + (float) d.hop + clamp((float) (d.rideY + 11 * d.dinoSq), -9f, 9f); // 最后一项：主角相对座位慢半拍的那一小段
     }
 
@@ -1420,6 +1433,8 @@ public final class Scene {
         p.c = c;
         p.ga = 1;
         float a = clamp(alpha, 0, 1);
+        ra = a;
+        rtick = clamp((float) g.lastDt, 1f / 480f, 1f / 30f);
         float cam = ix(g.pCam, g.camY, a);
         blinkCam = cam;
         blinkY0 = g.blinkY0;
