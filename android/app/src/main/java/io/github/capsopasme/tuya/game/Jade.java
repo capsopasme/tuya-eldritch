@@ -31,6 +31,8 @@ public final class Jade {
     public double liftT;
     /** 开花终幕走了多久（< 0 = 还没开花） */
     public double bloomT = -1;
+    /** 画面用：进图多久了 */
+    public double age;
     /** 画面用：离上一次收灵露 / 落雷 / 抽枝过了多久 */
     public double dewT = 99, strikeT = 99, sproutT = 99;
     public double strikeX, strikeY;
@@ -46,6 +48,7 @@ public final class Jade {
         dew = 0;
         windState = CALM;
         windT = 0;
+        age = 0;
         wind = liftT = 0;
         bloomT = -1;
         dewT = strikeT = sproutT = 99;
@@ -203,6 +206,7 @@ public final class Jade {
     }
 
     void step(Game g, double dt) {
+        age += dt;
         dewT += dt;
         strikeT += dt;
         sproutT += dt;

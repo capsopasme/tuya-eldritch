@@ -37,8 +37,12 @@ final class ThemeArt {
     private final VoidEye voidFx = VoidEye.create();
     private final Tentacles tentFx = Tentacles.create();
 
+    /** 神木这张图的画面单独放一个文件 */
+    final JadeArt jade;
+
     ThemeArt(Pen pen, EldritchArt ea) {
         this.p = pen;
+        jade = new JadeArt(pen);
         this.ea = ea;
         long s = 0x9E3779B97F4A7C15L;
         for (int i = 0; i < r.length; i++) {
@@ -438,6 +442,7 @@ final class ThemeArt {
         if (skyG != null) return;
         skyG = new LinearGradient[C.THEMES];
         skyG[C.TH_NIGHT] = Grad.linear(0, 0, 0, 1, new int[]{0xff0e1234, 0xff222864, 0xff4c4a8e}, new float[]{0, 0.55f, 1});
+        skyG[C.TH_JADE] = Grad.linear(0, 0, 0, 1, new int[]{0xff04201f, 0xff0b4a40, 0xff177a5c, 0xff0b3a30}, new float[]{0, 0.34f, 0.7f, 1});
         skyG[C.TH_SNOW] = Grad.linear(0, 0, 0, 1, new int[]{0xff5f7cb8, 0xff94b0dc, 0xffcfdef0}, new float[]{0, 0.5f, 1});
         skyG[C.TH_SPACE] = Grad.linear(0, 0, 0, 1, new int[]{0xff05030f, 0xff130b32, 0xff29144e}, new float[]{0, 0.55f, 1});
         skyG[C.TH_SEA] = Grad.linear(0, 0, 0, 1, new int[]{0xff4cc4cc, 0xff1e86a8, 0xff0e4a78, 0xff072446}, new float[]{0, 0.25f, 0.62f, 1});
@@ -462,6 +467,9 @@ final class ThemeArt {
         begin(v, camY, clock);
         sky(skyG[th]);
         switch (th) {
+            case C.TH_JADE:
+                jade.back(v, camY, clock);
+                break;
             case C.TH_NIGHT:
                 night();
                 break;
@@ -1641,6 +1649,9 @@ final class ThemeArt {
                 }
                 break;
             }
+            case C.TH_JADE:
+                jade.front(v, camY, clock);
+                break;
             case C.TH_SPACE: // 擦身而过的星尘
                 field(1400, 9, 2.6f, 0x99dff0ff, 90, -14, 0.6f, 0);
                 break;
@@ -1707,7 +1718,7 @@ final class ThemeArt {
             if (s < 0.3f) continue;
             int col = (i & 1) == 0 ? 0xffffff : acc;
             float rot = (float) wrap(clock * 120 + i * 31, 360);
-            if (th == C.TH_SAKURA) shape(petal, x, y, s * 0.8f, s, rot, Pen.rgba(col, a));
+            if (th == C.TH_SAKURA || th == C.TH_JADE) shape(petal, x, y, s * 0.8f, s, rot, Pen.rgba(col, a));
             else if (th == C.TH_SNOW && (i % 3) == 0) {
                 Canvas c = p.c;
                 c.save();
@@ -1747,6 +1758,9 @@ final class ThemeArt {
             { // 岩浆末世（黑曜石冷调板材 + 亮边轮廓，一眼分清地形与前景动作）
                     {0xff665b80, 0xff29203a, 0xffd4c6ee}, {0xff3ba0b6, 0xff16465e, 0xff8ef4ff},
                     {0xffb0765a, 0xff4c2b21, 0xffebb48c}, {0xfff6f4ff, 0xffbeb8d6, 0xff8c84ac}},
+            { // 神木（翠叶、流水玉、老树皮、半透明的玉片）
+                    {0xffa6ff8a, 0xff2f9a4a, 0xff0b3d24}, {0xff9af4ff, 0xff2aa6b8, 0xff083c4c},
+                    {0xffd6b27a, 0xff7a5630, 0xff33200e}, {0xfff4fff8, 0xffbfe8d8, 0xff4c8c78}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
@@ -1866,6 +1880,28 @@ final class ThemeArt {
                 p.line(w - 8, 2.4f, w - 5, h * 0.62f, Pen.rgba(0x000000, 0.28f), 1.2f);
                 break;
             }
+            case C.TH_JADE: { // 两头各抽出一簇叶子，底下缠着一根细藤
+                Path vine = p.begin();
+                vine.moveTo(5, h - 1);
+                vine.cubicTo(w * 0.25f, h + 6, w * 0.4f, h - 2, w * 0.55f, h + 3);
+                vine.cubicTo(w * 0.7f, h + 7, w * 0.85f, h - 1, w - 5, h - 1);
+                p.stroke(vine, 0xff1f7a40, 1.5f);
+                float[] lv = {1, 2, -150, 2, 6, 158, w - 1, 2, -30, w - 2, 6, 22, w * 0.55f, h + 3, 70};
+                for (int i = 0; i < lv.length; i += 3) {
+                    float ang = lv[i + 2] * TAU / 360;
+                    float ex = lv[i] + (float) Math.cos(ang) * 8, ey = lv[i + 1] + (float) Math.sin(ang) * 8;
+                    float mx = (lv[i] + ex) / 2, my = (lv[i + 1] + ey) / 2;
+                    float nx = -(float) Math.sin(ang) * 3.6f, ny = (float) Math.cos(ang) * 3.6f;
+                    Path lf = p.begin();
+                    lf.moveTo(lv[i], lv[i + 1]);
+                    lf.quadTo(mx + nx, my + ny, ex, ey);
+                    lf.quadTo(mx - nx, my - ny, lv[i], lv[i + 1]);
+                    lf.close();
+                    p.fill(lf, i % 2 == 0 ? 0xff7ee85a : 0xff4fc44a);
+                    p.stroke(lf, 0xff0b3d24, 0.9f);
+                }
+                break;
+            }
             case C.TH_NEON: // 中间一道发光的刻度
                 for (int i = 0; i < 5; i++) {
                     float x = w / 2 + (i - 2) * 8;
@@ -1888,7 +1924,8 @@ final class ThemeArt {
             orbG = new RadialGradient[C.THEMES];
             int[][] col = {{0xfffffdf0, 0xfff7f4e1, 0xffd8e8c8}, {0xff5a5aa8, 0xff222864, 0xff0e1234}, {0xffe8f4ff, 0xff94b0dc, 0xff5f7cb8},
                     {0xff6a3ca8, 0xff1c0e48, 0xff05030f}, {0xff8ef0e8, 0xff1e86a8, 0xff072446}, {0xfffff2e4, 0xffffd0e2, 0xfff29ac0},
-                    {0xffff4fb0, 0xff5a128a, 0xff0b0524}, {0xffffd070, 0xffd84a18, 0xff3a0a08}};
+                    {0xffff4fb0, 0xff5a128a, 0xff0b0524}, {0xffffd070, 0xffd84a18, 0xff3a0a08},
+                    {0xffd8ffe8, 0xff1f8a64, 0xff04201f}};
             for (int i = 0; i < C.THEMES; i++) orbG[i] = Grad.radial(0, 0.35f, 1.35f, col[i], new float[]{0, 0.5f, 1});
             goldG = Grad.linear(0, -6, 0, 2, 0xffffe28a, 0xffc8861e);
         }
@@ -1939,6 +1976,18 @@ final class ThemeArt {
     /** 球里的小世界（单位圆坐标） */
     private void orbScene(int th, float t) {
         switch (th) {
+            case C.TH_JADE: { // 一棵小小的神木
+                p.ovalFill(0, 1.02f, 1.2f, 0.44f, 0xff0d4a34);
+                p.rectFill(-0.13f, -0.05f, 0.26f, 0.8f, 0xff6a4a28);
+                p.circle(-0.34f, -0.08f, 0.32f, 0xff3cc46a);
+                p.circle(0.34f, -0.1f, 0.33f, 0xff35b862);
+                p.circle(0, -0.36f, 0.45f, 0xff6dea86);
+                for (int i = 0; i < 4; i++) {
+                    float a = t * 1.7f + i * TAU / 4;
+                    p.circle((float) Math.cos(a) * 0.6f, -0.2f + (float) Math.sin(a * 1.3f) * 0.42f, 0.07f, 0xffffffff);
+                }
+                break;
+            }
             case C.TH_NIGHT:
                 shape(crescent, 0.1f, -0.15f, 0.022f, 0.022f, -12, 0xfffff2b4);
                 p.circle(-0.55f, -0.35f, 0.07f, 0xffffffff);

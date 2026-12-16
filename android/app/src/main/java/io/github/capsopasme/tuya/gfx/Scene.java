@@ -301,6 +301,14 @@ public final class Scene {
         float y = (float) (pl.y + pl.dip);
         float a = pl.dead ? Math.max(0, 1 - (float) pl.fade / 0.22f) : 1;
         if (a <= 0) return;
+        // 神木催生出来的台阶：弹着长出来
+        float grow = (float) pl.grow;
+        if (grow < 1) {
+            if (grow <= 0.02f) return;
+            float g1 = grow - 1, k = 1 + 2.7f * g1 * g1 * g1 + 1.7f * g1 * g1;
+            c.save();
+            c.scale(k, k, x, y);
+        }
         p.setBmpAlpha(Pen.clamp255(a * p.ga));
         sprites.platform(c, theme, pl.type, x - (float) pl.w / 2, y, p, doomOn);
         Item it = pl.item;
@@ -314,6 +322,8 @@ public final class Scene {
             }
             item(c, it, x + (float) it.ox, y, x, clockT);
         }
+        if (pl.bud && !pl.dead) themes.jade.bud(x, y, (float) clockT);
+        if (grow < 1) c.restore();
     }
 
     void item(Canvas c, Item it, float x, float y, float platX, double clockT) {
@@ -356,6 +366,10 @@ public final class Scene {
         }
         if (Entities.lavaSkill(it.type)) {
             bossArt.lavaItem(it.type, x, y, t);
+            return;
+        }
+        if (Entities.jadeItem(it.type)) {
+            themes.jade.item(it.type, x, y, t);
             return;
         }
         if (it.type == Entities.I_METEOR) {
@@ -1704,6 +1718,7 @@ public final class Scene {
         bossArt.runaway(g, dinoSprite, v.s);
         bossArt.lavaSkills(g, v.H, a, (float) clock);
         bossArt.attacks(g, v.H, (float) clock);
+        themes.jade.weather(g, v, clock, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 20);
         c.restore();
         c.restore();
         c.restore(); // 镜头推拉
@@ -1724,6 +1739,7 @@ public final class Scene {
         letterbox(c);
         hud(c, shownScore, g);
         bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
+        themes.jade.hud(g, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         if (!frozen && perfText != null) perf(c, perfText);
         c.restore();
     }
