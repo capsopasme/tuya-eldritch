@@ -92,6 +92,10 @@ public final class Game {
     /** 本次飞行已经把前方的幻境水晶球清掉了（飞行期间不刷、不触发换场景，落地后再补） */
     private boolean orbPurged;
     private boolean lavaSeen;
+    /** 翡翠风暴 · 神木 */
+    public final Jade jade = new Jade();
+    private int orbSinceJade;
+    private boolean jadeSeen;
     private double nextDinoSc;
     private int dinoJumps;
     /** 骑恐龙时这一跳的“划水”节奏倍率（颠得越高划得越久） */
@@ -300,6 +304,9 @@ public final class Game {
         orbSinceLava = orbSincePaper = 0;
         orbPurged = false;
         lavaSeen = false;
+        jade.reset();
+        orbSinceJade = 0;
+        jadeSeen = false;
         nextDinoSc = 0;
         dinoJumps = 0;
         dinoRunT = 99;
@@ -387,6 +394,8 @@ public final class Game {
         p.dead = false;
         p.melt = -1;
         p.item = null;
+        p.bud = false;
+        p.grow = 1;
         p.type = type;
         p.px = x;
         p.x = x;
@@ -480,7 +489,8 @@ public final class Game {
         boolean avoid = false;
         double avoidX = 0;
         boolean lavaRow = theme == C.TH_LAVA; // 岩浆末世：没有怪物和黑洞，道具另算
-        if (!lavaRow && sc > hzFrom && lastHazardY - y > hzGap && rng.next() < hzP) {
+        boolean jadeRow = theme == C.TH_JADE; // 神木：同样没有怪物和黑洞
+        if (!lavaRow && !jadeRow && sc > hzFrom && lastHazardY - y > hzGap && rng.next() < hzP) {
             int nk = 0;
             kinds[nk++] = M_BLOB;
             if (sc > 1400) {
@@ -506,7 +516,7 @@ public final class Game {
                 // 这一行不放东西
             } else if (kind == K_HOLE) holes.add(newHole(hx, y - 28, 28));
             else monsters.add(makeMonster(kind, hx, y - (kind == M_UFO ? 70 : 34)));
-        } else if (!lavaRow && chill && sc > 1400 && lastHazardY - y > 950 && rng.next() < C.OCTO_CHILL_EXTRA_P) {
+        } else if (!lavaRow && !jadeRow && chill && sc > 1400 && lastHazardY - y > 950 && rng.next() < C.OCTO_CHILL_EXTRA_P) {
             // 畅快模式里危险稀疏，但章鱼怪踩到是奖励，额外多刷一些
             double hx = rand(50, W - 50);
             avoid = true;
@@ -532,14 +542,20 @@ public final class Game {
         // 道具
         if (lavaRow) {
             if (type == P_NORMAL || type == P_MOVING) lavaItem(p, sc);
+        } else if (jadeRow) {
+            if (type == P_NORMAL || type == P_MOVING) jade.stock(this, p);
         } else if (gazeT < 0 && !flying(dd.state) && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
             // 幻境水晶球：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；非网格图时定期穿插返回网格图的球）
             nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
             p.item = newItem(I_ORB, 0);
             orbSinceLava++;
+            orbSinceJade++;
             int orbArg;
             if (orbSinceLava >= (lavaSeen ? C.LAVA_EVERY : C.LAVA_FIRST)) {
                 orbArg = C.TH_LAVA;
+            } else if (orbSinceJade >= (jadeSeen ? C.JADE_EVERY : C.JADE_FIRST)) {
+                orbArg = C.TH_JADE;
+                orbSinceJade -= 3; // 错过了也不要紧：隔两个别的球再给一次（进了神木才清零）
             } else if (theme != C.TH_PAPER && ++orbSincePaper >= C.PAPER_EVERY) {
                 orbArg = C.TH_PAPER;
                 orbSincePaper = 0;
@@ -775,6 +791,7 @@ public final class Game {
         // 伏诛演出走自己的时钟：定格、猛地切开、悬停、爆散……世界的慢放和它一起切变
         double bossDt = boss.phase == Boss.DYING ? realDt * killClock : dt;
         boss.step(this, bossDt);
+        if (jade.on && phase == PLAY) jade.step(this, dt);
         if (boss.phase == Boss.REBORN) {
             // 二阶段重新凝结：烟的时间倒着走（往里收），中心也慢慢挪回它悬停的位置
             if (smokeT < C.SMOKE_T) {
@@ -969,7 +986,15 @@ public final class Game {
             if (d.glideK < 0.002) d.glideK = 0;
             d.fallK = d.glideK * clamp((d.vy + 320) / 320, 0, 1);
             double maxFall = lerp(C.MAX_FALL, C.GLIDE_FALL, d.glideK);
-            d.vy += C.GRAVITY * lerp(1, C.GLIDE_G, d.fallK) * dt;
+            d.vy += C.GRAVITY * lerp(1, C.GLIDE_G, d.fallK) * (jade.on ? jade.gravity() : 1) * dt;
+            if (jade.liftT > 0) {
+                // 风灵羽 / 开花：龙卷托着人往上
+                jade.liftT -= dt;
+                d.vy = Math.min(d.vy, -Jade.LIFT_V * Math.min(1, jade.liftT / 0.4 + 0.4));
+                d.inv = Math.max(d.inv, 0.2);
+                d.glide = C.GLIDE_T * 0.8;
+                d.glideCol = GL_SKY;
+            }
             if (d.vy > maxFall) d.vy = Math.max(maxFall, d.vy - 2600 * dt);
             d.y += d.vy * dt;
             if (d.vy > 0) landing();
@@ -1115,6 +1140,9 @@ public final class Game {
                 beginFalling();
             }
         }
+
+        // 神木的阵风推着人走
+        if (jade.on && st == NORMAL) d.x += jade.wind * dt;
 
         // 左右循环
         if (st != BLACKHOLE && st != ABDUCTED) {
@@ -1481,7 +1509,7 @@ public final class Game {
     }
 
     private static final int[] SH_SD = {Fx.S_STAR, Fx.S_DOT};
-    private static final int[] SH_SSD = {Fx.S_STAR, Fx.S_STAR, Fx.S_DOT};
+    static final int[] SH_SSD = {Fx.S_STAR, Fx.S_STAR, Fx.S_DOT};
     private static final int[] SH_DS = {Fx.S_DOT, Fx.S_STAR};
     private static final int[] SH_FIRE = {Fx.S_FIRE};
 
@@ -1731,7 +1759,7 @@ public final class Game {
     private static final int[] FXC13 = {0xe8fbff, 0xbfe9ff, 0xffffff};
     private static final int[] LUCK_COLS = {0x6fdc4a, 0xb6f783, 0xffe27a, 0xffffff};
     private static final int[] SH_HEART = {Fx.S_HEART, Fx.S_HEART, Fx.S_STAR};
-    private static final int[] SH_LEAF = {Fx.S_LEAF};
+    static final int[] SH_LEAF = {Fx.S_LEAF};
     private static final int[] INK_COLS = {0x1b1f3a, 0x11142a, 0x2b3266};
     private static final int[] MOON_COLS = {0xffffff, 0xd8ecff, 0x9fc4ff, 0xc9b8ff};
     // 章鱼之力三档的特效配色：0 青绿 / 1 紫 / 2 珊瑚红（原来的海蓝 + 珊瑚红）
@@ -3076,7 +3104,7 @@ public final class Game {
         brownHits.clear();
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
-            if (p.dead) continue;
+            if (p.dead || p.grow < 0.35) continue;
             if (prev <= p.y + 0.01 && cur >= p.y && Math.abs(wrapDx(d.x, p.x)) <= p.w / 2 + C.FEET) {
                 if (p.type == P_BROWN) brownHits.add(p);
                 else if (bestP == null || p.y < bestY) {
@@ -3133,6 +3161,7 @@ public final class Game {
             return;
         }
         d.y = bestY;
+        if (p.bud) jade.sprout(this, p);
         p.dipV += 150;
         puff(d.x, bestY, 5, 86);
         if (theme != C.TH_PAPER) landFlourish(d.x, bestY);
@@ -3191,6 +3220,7 @@ public final class Game {
                 else if (it.type == I_METEOR) startMeteor(p.x + it.ox, p.y - it.h * 0.5);
                 else if (it.type == I_DINO) mount();
                 else if (lavaSkill(it.type)) castLavaSkill(it.type, p.x + it.ox, p.y - it.h * 0.5);
+                else if (jadeItem(it.type)) jade.use(this, it.type, p.x + it.ox, p.y - it.h * 0.5);
                 else startFlight(it.type);
                 return;
             }
@@ -3272,6 +3302,7 @@ public final class Game {
 
     private void takeFruit(Item it, Platform p) {
         if (it.type == I_ORB) openOrb(p.x + it.ox, p.y - it.h * 0.5, it.arg);
+        else if (it.type == I_DEW) jade.gather(this, 1, p.x + it.ox, p.y - it.h * 0.5);
         else giveFruit(it.type, p.x + it.ox, p.y - 18);
     }
 
@@ -3767,7 +3798,7 @@ public final class Game {
     int peekTheme() {
         if (themeBagN > 0 && themeBag[themeBagN - 1] == theme) themeBagN--;
         if (themeBagN == 0) {
-            for (int i = 0; i < C.THEMES; i++) if (i != theme && i != C.TH_LAVA) themeBag[themeBagN++] = i;
+            for (int i = 0; i < C.THEMES; i++) if (i != theme && i != C.TH_LAVA && i != C.TH_JADE) themeBag[themeBagN++] = i;
             for (int i = themeBagN - 1; i > 0; i--) {
                 int j = (int) (rnd() * (i + 1));
                 int k = themeBag[i];
@@ -3780,7 +3811,7 @@ public final class Game {
 
     /** 打开水晶球：从它的位置扩开一圈光波，扫过的地方换成新场景。want = 球里装着的场景 */
     void openOrb(double x, double y, int want) {
-        if (themeT < themeBusyT() || theme == C.TH_LAVA || gazeFearT >= 0) {
+        if (themeT < themeBusyT() || theme == C.TH_LAVA || theme == C.TH_JADE || gazeFearT >= 0) {
             // 末世里打完 Boss 才能出去；上一次换场还没演完（高速飞行时会接连撞上几个），或者正在演眼睛受惊：只冒一下星光
             burst(x, y, 10, 0, 0, TAU, 120, 320, 120, 2.2, 2.6, 5, 0.4, 0.8, 8, SH_SSD, THEME_COLS[theme]);
             sfx(Snd.PICKUP);
@@ -3792,6 +3823,7 @@ public final class Game {
     /** 从 (x, y) 扩开光波换到 next 场景；进出岩浆末世时顺带开关那一关的规则 */
     void changeTheme(double x, double y, int next) {
         if (next == C.TH_LAVA && theme != C.TH_LAVA) lavaBackTheme = theme;
+        if (jade.on && next != C.TH_JADE) jade.end(this);
         burning = false;
         themeDur = C.THEME_T;
         themeSlow = dd.state == NORMAL;
@@ -3830,6 +3862,73 @@ public final class Game {
             if (themeFrom == C.TH_LAVA) lavaEnd();
             if (themeRipple()) hitStop = Math.max(hitStop, RIPPLE_PRE);
         }
+        if (next == C.TH_JADE && themeFrom != C.TH_JADE) {
+            jadeSeen = true;
+            orbSinceJade = 0;
+            jade.start(this, themeFrom);
+        }
+    }
+
+    /** 内测用的"直达神木" */
+    public void jumpToJade() {
+        changeTheme(dd.x, dd.y - CENTER, C.TH_JADE);
+    }
+
+    // ---------- 神木（Jade）要借用的几样东西 ----------
+    /** 收掉台阶上的东西（放回对象池） */
+    void drop(Platform p) {
+        if (p.item == null) return;
+        itemPool.add(p.item);
+        p.item = null;
+    }
+
+    /** 进神木时场上的怪物和黑洞被风暴卷走 */
+    void clearHazards() {
+        for (int i = 0; i < monsters.size(); i++) {
+            Monster m = monsters.get(i);
+            if (m.dead) continue;
+            killMonster(m);
+            smashFx(m.x, m.y);
+        }
+        for (int i = holes.size() - 1; i >= 0; i--) {
+            Hole h = holes.get(i);
+            smashFx(h.x, h.y);
+            holePool.add(holes.remove(i));
+        }
+        doom = false;
+        doomLeftT = 0;
+        if (dd.dino) dinoLeave(false);
+    }
+
+    private static final int[] JADE_PETALS = {0xffffffff, 0xffc8ffe0, 0xff7dffb8, 0xffffd8ec};
+
+    void petals(double x, double y) {
+        burst(x, y, 6, 0, 0, TAU, 40, 190, 90, 2.0, 3, 6, 0.8, 1.5, 24, SH_LEAF, JADE_PETALS);
+        glow(x, y, 46, 0x8dffd0, 0.35, 0);
+    }
+
+    /** 被青雷珠吸过来的灵露：原地爆一小团光 */
+    void dewFly(double x, double y) {
+        rays(x, y, 6, 0, TAU * 5 / 6, 30, 2.4, 0x6dffc0, 0.3, 0);
+        glow(x, y, 26, 0xc8ffe6, 0.3, 0);
+    }
+
+    /** 灵露攒满：开花、加分 */
+    void jadeBloom() {
+        bonus += Jade.SCORE;
+        score = (int) Math.floor(maxH / 2) + bonus;
+        double x = dd.x, y = dd.y - CENTER;
+        flash = Math.max(flash, 0.5);
+        flashCol = 0xc8ffe0;
+        shockwave(x, y, 520, 6, 0x6dffc0, 1, 0.6, 0);
+        rays(x, y, 18, 0, TAU * 17 / 18, 260, 4, 0xffffff, 0.6, 0);
+        ripple(x, y - camY, 0x6dffc0);
+        sfx(Snd.BLOOM);
+    }
+
+    /** 花开完了：回到进来之前的场景 */
+    void jadeLeave(int back) {
+        changeTheme(dd.x, dd.y - CENTER, back == C.TH_JADE || back == C.TH_LAVA ? C.TH_PAPER : back);
     }
 
     /** 打完 Boss：末世从几处起火点像纸一样烧成灰，慢慢露出进来之前的那个场景 */
@@ -3938,6 +4037,7 @@ public final class Game {
             {0xff9ec4, 0xffc8dc, 0xffffff, 0xff6fa8}, // 樱花
             {0xff4fd8, 0x4ff4ff, 0xffe45c, 0xb06cff}, // 霓虹
             {0xff6a2a, 0xffc23a, 0xffffff, 0xff3a1a}, // 岩浆末世
+            {0x7dffb8, 0x2fe0c8, 0xffffff, 0xb6f783}, // 翡翠风暴
     };
 
     /** 光波现在的半径（单位）；换场结束后返回一个盖住全屏的值 */

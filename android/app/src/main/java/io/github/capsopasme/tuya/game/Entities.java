@@ -14,8 +14,12 @@ public final class Entities {
             I_LAVA_SPEAR = 16, // 炽焰破魔枪（岩浆末世专属：三发追踪炎枪破招）
             I_LAVA_SLASH = 17, // 断界月轮斩（岩浆末世专属：双道苍青月刃交叉斩）
             I_LAVA_VOLLEY = 18, // 苍星万剑阵（岩浆末世专属：身后神阵七剑齐射）
-            I_LAVA_ULT = 19; // 奥义·星海湮灭（岩浆末世专属：清场慢动作星海巨炮）
-    public static final int ITEM_COUNT = 20;
+            I_LAVA_ULT = 19, // 奥义·星海湮灭（岩浆末世专属：清场慢动作星海巨炮）
+            I_DEW = 20, // 灵露（神木专属：攒满就开花）
+            I_FEATHER = 21, // 风灵羽（神木专属：乘龙卷直升）
+            I_SEED = 22, // 灵种（神木专属：长出一道藤梯）
+            I_PEARL = 23; // 青雷珠（神木专属：灵露全部飞来、嫩芽一齐抽枝）
+    public static final int ITEM_COUNT = 24;
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
@@ -40,6 +44,10 @@ public final class Entities {
             {34, 34}, // 断界月轮斩
             {34, 34}, // 苍星万剑阵
             {38, 38}, // 奥义·星海湮灭
+            {20, 22}, // 灵露
+            {30, 34}, // 风灵羽
+            {30, 30}, // 灵种
+            {30, 30}, // 青雷珠
     };
 
     /** 悬浮在平台上方、碰到就拿走的道具 */
@@ -54,7 +62,12 @@ public final class Entities {
 
     /** 果实类：不改变飞行状态，飞行中也能顺路收走（水晶球只换场景，也算） */
     public static boolean fruit(int type) {
-        return type == I_LIFE || type == I_LUCK || type == I_ORB;
+        return type == I_LIFE || type == I_LUCK || type == I_ORB || type == I_DEW;
+    }
+
+    /** 翡翠风暴 · 神木的专属东西 */
+    public static boolean jadeItem(int type) {
+        return type >= I_DEW && type <= I_PEARL;
     }
 
     public static final class Item {
@@ -84,6 +97,10 @@ public final class Entities {
         public int type;
         public double x, y, w = C.PLAT_W, h = C.PLAT_H, vx, fade, dip, dipV, px;
         public boolean dead;
+        /** 神木：台阶上结着一颗嫩芽，踩上去会抽出新的枝叶 */
+        public boolean bud;
+        /** 新长出来的枝叶长到几成（<= 0 = 还没冒头） */
+        public double grow = 1;
         /** 血遁的化灰冲击波还有多少秒到这里（< 0 = 没被波及）；到点整块脱落成墨粉 */
         public double melt = -1;
         public Item item;

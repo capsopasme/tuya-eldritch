@@ -575,6 +575,7 @@ public final class Sim {
         themeTests(fails);
         lavaTests(fails);
         impactAndLuck(fails);
+        jade(fails);
         bossBalance(fails);
         trickTests(fails);
     }
@@ -1363,6 +1364,86 @@ public final class Sim {
         if (!(g.luckLeftT < before - 0.8)) fails.add("开打以后幸运果实应当正常倒数");
     }
 
+    /** 翡翠风暴 · 神木：进图、风、催生、三件专属道具、开花离开，以及机器人能不能稳定通关 */
+    static void jade(List<String> fails) {
+        Game g = new Game(new Rng(5));
+        g.H = 640;
+        g.reset();
+        g.jumpToJade();
+        g.hitStop = 0;
+        if (g.theme != C.TH_JADE || !g.jade.on) fails.add("直达神木没有生效");
+        if (!g.monsters.isEmpty() || !g.holes.isEmpty()) fails.add("神木里不应该有怪物和黑洞");
+        int dew = 0, bud = 0;
+        for (Platform p : g.platforms) {
+            if (p.item != null && p.item.type == I_DEW) dew++;
+            if (p.bud) bud++;
+        }
+        if (dew == 0) fails.add("进神木时头顶台阶上应当已经有灵露");
+
+        // 催生：踩嫩芽长出两节带灵露的台阶
+        Platform b = g.addPlatform(P_NORMAL, 100, g.dd.y - 200);
+        b.bud = true;
+        int n = g.platforms.size();
+        g.jade.sprout(g, b);
+        if (g.platforms.size() != n + 2 || b.bud) fails.add("嫩芽应当抽出两节台阶");
+        // 灵种：六节藤梯；青雷珠：屏幕里的灵露全部收走
+        n = g.platforms.size();
+        g.jade.use(g, I_SEED, g.dd.x, g.dd.y);
+        if (g.platforms.size() != n + 6) fails.add("灵种应当长出六节藤梯");
+        int before = g.jade.dew, onScreen = 0;
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_DEW && p.y - g.camY >= -20 && p.y - g.camY <= g.H) onScreen++;
+        g.jade.use(g, I_PEARL, g.dd.x, g.dd.y);
+        if (g.jade.dew - before < Math.min(onScreen, Jade.GOAL - before) || onScreen == 0) fails.add("青雷珠应当把屏幕里的灵露都收来：" + onScreen + " / " + (g.jade.dew - before));
+
+        // 水晶球：神木里打不开
+        g.debugGive(I_ORB);
+        if (g.theme != C.TH_JADE) fails.add("神木里水晶球不应该换场景");
+
+        // 风：两个周期里应当出现预告和阵风，正反两边都能吹到
+        boolean warn = false, gust = false;
+        g = new Game(new Rng(6));
+        g.H = 640;
+        g.reset();
+        g.jumpToJade();
+        for (int i = 0; i < 120 * 20 && g.jade.on; i++) {
+            g.dd.y = g.camY + g.H * 0.7;
+            g.dd.vy = -100;
+            g.update(DT, 0);
+            g.nEvents = 0;
+            warn |= g.jade.windState == Jade.WARN;
+            gust |= Math.abs(g.jade.wind) > 60;
+        }
+        if (!warn || !gust) fails.add("神木应当有风的预告和阵风：" + warn + "," + gust);
+
+        // 机器人通关
+        for (boolean chill : new boolean[]{false, true}) {
+            int done = 0, fell = 0;
+            double sum = 0, worst = 0;
+            for (int seed = 1; seed <= 30; seed++) {
+                g = new Game(new Rng(seed * 31 + 7));
+                g.H = 640;
+                g.chill = chill;
+                g.reset();
+                g.chill = chill;
+                g.jumpToJade();
+                double t = 0;
+                while (t < 180 && g.theme == C.TH_JADE && g.phase == Game.PLAY) {
+                    g.update(DT, Bot.axis(g));
+                    g.nEvents = 0;
+                    t += DT;
+                }
+                if (g.theme != C.TH_JADE) {
+                    done++;
+                    sum += t;
+                    worst = Math.max(worst, t);
+                } else fell++;
+                if (g.theme != C.TH_JADE && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
+            }
+            System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：开花 %d，没开花 %d；平均 %.0f 秒，最慢 %.0f 秒%n", chill ? "畅快" : "普通", done, fell, sum / Math.max(1, done), worst);
+            if (done < 24) fails.add("神木通关率太低：" + done + "/30");
+        }
+    }
+
     static void bossBalance(List<String> fails) {
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
@@ -1615,7 +1696,7 @@ public final class Sim {
                 if (n != 6) fails.add("前 6 次应该正好把 6 个新场景都看一遍，实际 " + n);
             }
         }
-        for (int t = 0; t < C.THEMES; t++) if (t != C.TH_LAVA && !seen[t]) fails.add("有场景换不出来：" + t);
+        for (int t = 0; t < C.THEMES; t++) if (t != C.TH_LAVA && t != C.TH_JADE && !seen[t]) fails.add("有场景换不出来：" + t);
         if (seen[C.TH_LAVA]) fails.add("岩浆末世不应该被随机抽到（它按固定节奏出现）");
         g.themeT = 99;
         g.debugGive(I_ORB);
@@ -1683,7 +1764,7 @@ public final class Sim {
                 Platform p = g.platforms.get(i);
                 if (p.item != null && p.item.type == I_ORB && !seenOrbs.contains(p)) {
                     seenOrbs.add(p);
-                    nonPaperArgs.add(p.item.arg);
+                    if (p.item.arg != C.TH_JADE) nonPaperArgs.add(p.item.arg); // 神木和末世一样是专属球
                 }
             }
         }
@@ -1692,7 +1773,7 @@ public final class Sim {
             if (nonPaperArgs.get(i) == C.TH_PAPER) hasPaperWithinCadence = true;
         }
         if (!hasPaperWithinCadence)
-            fails.add("离开纸页后应在前 " + C.PAPER_EVERY + " 个非末世球内穿插返回网格图的球：" + nonPaperArgs);
+            fails.add("离开纸页后应在前 " + C.PAPER_EVERY + " 个普通球内穿插返回网格图的球：" + nonPaperArgs);
         if (nonPaperArgs.size() < C.LAVA_EVERY || nonPaperArgs.get(C.LAVA_EVERY - 1) != C.TH_LAVA)
             fails.add("末世之后应隔 " + C.LAVA_EVERY + " 个球再刷末世：" + nonPaperArgs);
     }

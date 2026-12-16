@@ -40,6 +40,10 @@ public final class Snd {
             BURN = 66, // 末世像纸一样烧掉：引燃的“呼”声 + 噼啪的纸灰 + 渐渐透亮的暖和弦
             GAZE_FEAR = 67, // 凝视的眼睛看见飞龙 / 血遁：尖锐的弦乐 + 两下心跳 + 越缩越远的呜咽
             IMPACT = 68, // 涟漪炸开：潜下去的重低音 + 破空
-            BOSS_LAUGH = 69; // 旧日支配者降临时的笑声
-    public static final int COUNT = 70;
+            BOSS_LAUGH = 69, // 旧日支配者降临时的笑声
+            DEW = 70, // 收到一颗灵露
+            WIND = 71, // 神木起风
+            SPROUT = 72, // 嫩芽抽枝
+            BLOOM = 73; // 神木开花
+    public static final int COUNT = 74;
 }

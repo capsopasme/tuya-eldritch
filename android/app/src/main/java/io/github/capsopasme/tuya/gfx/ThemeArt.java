@@ -51,14 +51,14 @@ final class ThemeArt {
 
     // ---------- 每个场景的配色 ----------
     static boolean dark(int th) {
-        return th == C.TH_NIGHT || th == C.TH_SPACE || th == C.TH_SEA || th == C.TH_NEON || th == C.TH_LAVA;
+        return th == C.TH_NIGHT || th == C.TH_SPACE || th == C.TH_SEA || th == C.TH_NEON || th == C.TH_LAVA || th == C.TH_JADE;
     }
 
     /** 顶栏底色 / 下沿线（分数是深色字，所以顶栏都保持浅色） */
-    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee};
-    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88};
+    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee, 0xd4bff0da};
+    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88, 0xd91f8a68};
     /** 场景的强调色：光波、标题、水晶球光晕 */
-    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248};
+    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248, 0x5dffb0};
 
     // ---------- 通用小工具 ----------
     private static float wrap(double v, double span) {

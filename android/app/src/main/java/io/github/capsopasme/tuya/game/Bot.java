@@ -16,7 +16,7 @@ public final class Bot {
         double bestScore = 0, bestT = 0;
         for (int i = 0; i < g.platforms.size(); i++) {
             Platform p = g.platforms.get(i);
-            if (p.dead || p.type == Entities.P_BROWN) continue;
+            if (p.dead || p.type == Entities.P_BROWN || p.grow < 0.35) continue;
             double a = C.GRAVITY / 2;
             double b = d.vy;
             double c = d.y - p.y;

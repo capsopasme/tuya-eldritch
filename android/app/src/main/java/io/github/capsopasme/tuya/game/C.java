@@ -65,7 +65,8 @@ public final class C {
     // 场景（主题）：吃到幻境水晶球后切换
     public static final int TH_PAPER = 0, TH_NIGHT = 1, TH_SNOW = 2, TH_SPACE = 3, TH_SEA = 4, TH_SAKURA = 5, TH_NEON = 6;
     public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
-    public static final int THEMES = 8;
+    public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
+    public static final int THEMES = 9;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
@@ -79,6 +80,8 @@ public final class C {
     // 岩浆末世。水晶球里不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个球装着末世，之后每隔 LAVA_EVERY 个一次
     //（没吃到就顺延到下一个球，直到进去为止）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
     public static final int LAVA_FIRST = 3, LAVA_EVERY = 6;
+    // 神木：开局后第 JADE_FIRST 个水晶球装着它，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
+    public static final int JADE_FIRST = 2, JADE_EVERY = 5;
     public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /**
