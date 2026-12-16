@@ -82,6 +82,7 @@ public final class Sim {
         Game g = new Game(new Rng(seed));
         g.H = 560;
         g.chill = chill;
+        g.boss.oneStage = true; // 这组量的是爬高；二阶段另有专门的测试（这个机器人不打 Boss，会一直困在里面）
         g.reset();
         Run r = new Run();
         r.seed = seed;
@@ -587,6 +588,233 @@ public final class Sim {
         return g;
     }
 
+    /** 进到二阶段开打 */
+    private static Game stage2(int seed, boolean chill) {
+        Game g = arena(seed, chill);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.boss.stage = 2;
+        g.boss.clearAttacks();
+        return g;
+    }
+
+    /**
+     * 放一招，主角悬在高度 hy 上，横向按 pos 给出的目标走（不超过正常移动速度）；返回挨了几下。
+     * pos 返回 NaN = 原地不动
+     */
+    private static int dodge(Game g, int type, double hy, java.util.function.DoubleSupplier pos) {
+        g.boss.clearAttacks();
+        g.boss.atkCd = 1e9; // 只放这一招
+        // 先在这个高度待一会儿，招式是照着最近的位置瞄的
+        for (int i = 0; i < 160; i++) {
+            g.dd.y = g.camY + hy + C.CENTER;
+            g.dd.vy = -100;
+            g.dd.vx = 0;
+            g.dd.inv = 9;
+            for (Platform p : g.platforms) p.item = null;
+            g.update(DT, 0);
+            g.nEvents = 0;
+        }
+        g.boss.attack(g, type);
+        g.boss.hearts = 99;
+        for (int i = 0; i < 9 * 120; i++) {
+            double want = pos.getAsDouble();
+            if (!Double.isNaN(want)) {
+                double d = C.wrapDx(want, g.dd.x), step = C.MAX_VX * 0.9 * DT;
+                g.dd.x = ((g.dd.x + C.clamp(d, -step, step)) % C.W + C.W) % C.W;
+            }
+            g.dd.vx = 0;
+            g.dd.y = g.camY + hy + C.CENTER;
+            g.dd.vy = -100;
+            g.dd.shield = 0;
+            g.dd.inv = 0;
+            for (Platform p : g.platforms) p.item = null;
+            g.update(DT, 0);
+            g.nEvents = 0;
+            boolean any = false;
+            for (Boss.Atk a : g.boss.atks) any |= a.on && a.type == type;
+            if (!any) break;
+        }
+        return 99 - g.boss.hearts;
+    }
+
+    /** 二阶段四招：站着不动会挨打；按画面给的提示走，在任何高度都躲得开 */
+    private static void phase2Tests(List<String> fails) {
+        String[] names = {"折页·天地对折", "裂隙门·一线之间", "回响·过去的你", "终章·万象归墟"};
+        double[] heights = {270, 330, 420, 500};
+        int[] stoodHit = new int[4], cleanFail = new int[4];
+        for (int k = 0; k < 4; k++) {
+            int type = Boss.A_FOLD + k;
+            for (int seed = 0; seed < 24; seed++) {
+                double hy = heights[seed % heights.length];
+                boolean chill = seed % 8 >= 4;
+                Game g = stage2(200 + seed, chill);
+                if (dodge(g, type, hy, () -> Double.NaN) > 0) stoodHit[k]++;
+                Game gg = stage2(200 + seed, chill);
+                int hits = dodge(gg, type, hy, () -> safeSpot(gg, type));
+                if (hits > 0) cleanFail[k]++;
+            }
+            System.out.printf(Locale.ROOT, "%s：站着不动 %d/24 次挨打，按提示走 %d/24 次挨打%n", names[k], stoodHit[k], cleanFail[k]);
+            if (stoodHit[k] < 12) fails.add(names[k] + "对站着不动的主角威胁太小：" + stoodHit[k] + "/24");
+            if (cleanFail[k] > 0) fails.add(names[k] + "按提示走应该一定躲得开：" + cleanFail[k] + "/24 次挨打");
+        }
+        spaceSkillTests(fails);
+        // 出招顺序：开场三招各一遍；半血狂暴后下一招是终式
+        Game g = stage2(91, false);
+        List<Integer> seq = new ArrayList<>();
+        for (int i = 0; i < 60 * 120 && seq.size() < 6; i++) {
+            double before = g.boss.castT;
+            g.boss.hearts = 99;
+            noSkills(g);
+            hover(g);
+            g.nEvents = 0;
+            if (g.boss.castT < before) {
+                seq.add(g.boss.cast);
+                if (seq.size() == 3) g.boss.rage = true;
+            }
+        }
+        if (seq.size() < 6 || seq.get(0) != Boss.A_FOLD || seq.get(1) != Boss.A_GATE || seq.get(2) != Boss.A_ECHO)
+            fails.add("二阶段开场应依次放前三招：" + seq);
+        else if (seq.get(3) != Boss.A_NOVA || seq.get(4) == Boss.A_NOVA) fails.add("半血后下一招应是终式，且不连放：" + seq);
+        // 处决打一阶段也进二阶段；二阶段处决不了、场上的飞龙 / 血铠收走
+        for (int k = 0; k < 2; k++) {
+            g = arena(95 + k, false);
+            until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+            g.debugGive(k == 1 ? I_BLOOD : I_DRAGON);
+            boolean reborn = false;
+            for (int i = 0; i < 30 * 120 && !(g.boss.stage == 2 && g.boss.phase == Boss.FIGHT); i++) {
+                g.update(DT, 0);
+                noSkills(g);
+                g.nEvents = 0;
+                reborn |= g.boss.phase == Boss.REBORN;
+            }
+            String n = k == 1 ? "血遁" : "飞龙";
+            if (!reborn || g.boss.stage != 2 || g.boss.phase != Boss.FIGHT) fails.add("内测：" + n + "处决一阶段也应进二阶段：" + reborn + "," + g.boss.stage + "," + g.boss.phase);
+            g.boss.kill(g, k == 1 ? Boss.KILL_BLOOD : Boss.KILL_DRAGON);
+            if (g.boss.phase != Boss.FIGHT) fails.add("内测：二阶段不该被" + n + "处决");
+        }
+    }
+
+    /** 照着画面提示该站的位置 */
+    private static double safeSpot(Game g, int type) {
+        Boss.Atk pick = null;
+        if (type == Boss.A_NOVA) return voidSpot(g);
+        for (Boss.Atk a : g.boss.atks) {
+            if (!a.on || a.type != type) continue;
+            if (type == Boss.A_FOLD) {
+                if (a.spin == 0 && (pick == null || a.tag < pick.tag)) pick = a;
+            } else if (type == Boss.A_GATE) {
+                if (pick == null || a.tag < pick.tag) pick = a;
+            } else {
+                pick = a;
+            }
+        }
+        if (pick == null) return Double.NaN;
+        double x = g.dd.x;
+        if (type == Boss.A_FOLD) {
+            // 走出要被拍到的那一条，挑近的那头
+            double lo = pick.side == 0 ? pick.x : pick.x - Boss.FOLD_F, hi = lo + Boss.FOLD_F;
+            if (x < lo - 12 || x > hi + 12) return Double.NaN;
+            double a = (lo - 22 + C.W) % C.W, b = (hi + 22) % C.W;
+            return Math.abs(C.wrapDx(a, x)) < Math.abs(C.wrapDx(b, x)) ? a : b;
+        }
+        if (type == Boss.A_GATE) return pick.x; // 站进门里
+        if (type == Boss.A_ECHO) return (x + 200 * DT) % C.W; // 别停：一直朝一个方向匀速走
+        return Double.NaN;
+    }
+
+    /** 黑洞：眼前这一波里离所有光圈最远的那一列 */
+    private static double voidSpot(Game g) {
+        int wave = 99;
+        for (Boss.Atk a : g.boss.atks) if (a.on && a.type == Boss.A_WELL) wave = Math.min(wave, a.side);
+        if (wave == 99) return Double.NaN;
+        double best = g.dd.x, room = -1e9;
+        for (int i = 0; i < 64; i++) {
+            double x = i * C.W / 64, m = 1e9;
+            for (Boss.Atk a : g.boss.atks)
+                if (a.on && a.type == Boss.A_WELL && a.side == wave) m = Math.min(m, Math.abs(C.wrapDx(x, a.x)) - a.spin);
+            // 余量够了就挑离自己近的
+            double score = Math.min(m, 24) - Math.abs(C.wrapDx(x, g.dd.x)) / 1000;
+            if (score > room) {
+                room = score;
+                best = x;
+            }
+        }
+        return best;
+    }
+
+    /** 四招各自的新机制：台阶镜像和复原、被折页甩过去、护盾和穿门、撕开纸页 */
+    private static void spaceSkillTests(List<String> fails) {
+        // 折页：踩在翻起那页上会被甩到镜像位置，折痕两侧的台阶跟着印成镜像
+        Game g = stage2(301, false);
+        g.boss.attack(g, Boss.A_FOLD);
+        Boss.Atk fold = null;
+        for (Boss.Atk a : g.boss.atks) if (a.on && a.type == Boss.A_FOLD && a.tag == 0) fold = a;
+        g.boss.atkCd = 1e9;
+        double onFlap = fold.side == 0 ? fold.x - 70 : fold.x + 70;
+        Platform mark = g.addPlatform(P_NORMAL, onFlap, g.camY + 100);
+        boolean carried = false;
+        g.boss.hearts = 99;
+        for (int i = 0; i < 3 * 120 && !carried; i++) {
+            g.dd.x = onFlap;
+            g.dd.y = g.camY + 400;
+            g.dd.vy = -100;
+            g.dd.inv = 0;
+            g.dd.vx = 0;
+            g.update(DT, 0);
+            g.nEvents = 0;
+            carried = fold.spin != 0;
+        }
+        double mirrored = 2 * fold.x - onFlap;
+        if (!carried || Math.abs(C.wrapDx(g.dd.x, mirrored)) > 1) fails.add("折页：踩在翻起那页上应被甩到镜像位置：" + g.dd.x + " vs " + mirrored);
+        if (Math.abs(mark.x - mirrored) > 1) fails.add("折页：台阶应印成镜像：" + mark.x + " vs " + mirrored);
+        if (g.boss.hearts != 99) fails.add("折页：被甩过去不该掉血");
+        // 裂隙门：墙劈下来的高度上，门里没事、门外挨一下
+        for (int inDoor = 0; inDoor < 2; inDoor++) {
+            g = stage2(302, false);
+            g.boss.attack(g, Boss.A_GATE);
+            g.boss.atkCd = 1e9;
+            g.boss.hearts = 99;
+            for (int i = 0; i < 5 * 120; i++) {
+                Boss.Atk wall = null;
+                for (Boss.Atk a : g.boss.atks) if (a.on && a.type == Boss.A_GATE && (wall == null || a.tag < wall.tag)) wall = a;
+                if (wall == null) break;
+                g.dd.x = inDoor == 1 ? wall.x : (wall.x + 150) % C.W;
+                g.dd.y = g.camY + wall.y + C.CENTER;
+                g.dd.vy = -100;
+                g.dd.vx = 0;
+                for (Platform p : g.platforms) p.item = null;
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            int lost = 99 - g.boss.hearts;
+            if (lost != (inDoor == 1 ? 0 : Boss.GATE_WALLS)) fails.add("裂隙门：" + (inDoor == 1 ? "站在门里" : "撞墙") + "掉了 " + lost + " 颗心");
+        }
+        // 终爆：冲击波扫到时在上升就躲过（它力竭），在下落就挨
+        for (int rising = 0; rising < 2; rising++) {
+            g = stage2(303 + rising, false);
+            g.boss.attack(g, Boss.A_NOVA);
+            g.boss.atkCd = 1e9;
+            g.boss.hearts = 99;
+            for (Boss.Atk a : g.boss.atks) if (a.type == Boss.A_WELL) a.on = false; // 这条只看冲击波
+            boolean stunned = false;
+            for (int i = 0; i < 9 * 120; i++) {
+                g.dd.x = 160;
+                g.dd.y = g.camY + 420;
+                g.dd.vy = rising == 1 ? -200 : 200;
+                g.dd.vx = 0;
+                g.dd.inv = 0;
+                for (Platform p : g.platforms) p.item = null;
+                g.update(DT, 0);
+                g.nEvents = 0;
+                stunned |= g.boss.stunT > 0;
+                g.boss.atkCd = 1e9;
+            }
+            int lost = 99 - g.boss.hearts;
+            if (rising == 1 && (lost != 0 || !stunned)) fails.add("终爆：上升中应躲过并让它力竭：掉 " + lost + " 心，硬直 " + stunned);
+            if (rising == 0 && (lost != 1 || stunned)) fails.add("终爆：下落中应挨一下：掉 " + lost + " 心，硬直 " + stunned);
+        }
+    }
+
     /** 只靠普攻的人会绕开平台上的末世专属招式：这里直接把它们拿掉 */
     private static void noSkills(Game g) {
         for (Platform p : g.platforms) if (p.item != null && Entities.lavaSkill(p.item.type)) p.item = null;
@@ -798,6 +1026,7 @@ public final class Sim {
         for (int k = 0; k < 4; k++) {
             boolean bl = (k & 1) == 1, entering = k >= 2;
             g = arena(20 + k, false);
+            g.boss.oneStage = true; // 只看处决演出本身
             until(g, entering ? Boss.ENTER : Boss.FIGHT, C.BOSS_DELAY + 8);
             g.debugGive(bl ? I_BLOOD : I_DRAGON);
             double t = 0;
@@ -857,76 +1086,22 @@ public final class Sim {
             }
             if (!hit) fails.add(atk[type] + "打不到站着不动的主角");
         }
-        // 二阶段新招：横向裂隙射线、眼环都打得到站着不动的主角；缺口里是安全的；孪生射线；双横扫
-        String[] atk2 = {"裂隙射线", "眼环"};
-        for (int k = 0; k < 2; k++) {
-            boolean hit = false;
-            for (int seed = 0; seed < 10 && !hit; seed++) {
-                g = arena(60 + seed, false);
-                until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
-                g.boss.stage = 2;
-                g.boss.clearAttacks();
-                g.boss.attack(g, Boss.A_HBEAM + k);
-                int h0 = g.boss.hearts;
-                for (int i = 0; i < 5 * 120 && !hit; i++) {
-                    hover(g);
-                    g.nEvents = 0;
-                    if (g.boss.hearts < h0) hit = true;
-                }
-            }
-            if (!hit) fails.add(atk2[k] + "打不到站着不动的主角");
-        }
-        g = arena(70, false);
-        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
-        g.boss.stage = 2;
-        g.boss.clearAttacks();
-        g.boss.attack(g, Boss.A_HBEAM);
-        Boss.Atk wall = null;
-        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_HBEAM) wall = ak;
-        if (wall == null) fails.add("应刷出一道横向射线");
-        else {
-            // 缺口正中间站着：整个持续期里都不会挨打
-            int h0 = g.boss.hearts;
-            for (int i = 0; i < 4 * 120; i++) {
-                g.dd.x = wall.x;
-                hover(g);
-                g.nEvents = 0;
-            }
-            if (g.boss.hearts < h0) fails.add("站在横向射线的缺口里不应该挨打");
-        }
-        g = arena(71, false);
-        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
-        g.boss.clearAttacks();
-        g.boss.stage = 2;
-        g.boss.attack(g, Boss.A_BEAM);
-        int beams = 0, swipes = 0;
-        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_BEAM) beams++;
-        g.boss.clearAttacks();
-        g.boss.attack(g, Boss.A_SWIPE);
-        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_SWIPE) swipes++;
-        if (beams != 2 || swipes != 2) fails.add("二阶段应有孪生射线和双横扫：" + beams + "," + swipes);
-        g.boss.clearAttacks();
-        g.boss.attack(g, Boss.A_RING);
-        int ring = 0;
-        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_ORB && ak.tag == 1) ring++;
-        if (ring < 12) fails.add("眼环应一次吐出 12 个以上的球：" + ring);
-        // 眼环的球是可以打掉的
-        for (int i = 0; i < 120 && ring > 0; i++) {
-            hover(g);
-            g.nEvents = 0;
-        }
-        Boss.Atk orb0 = null;
-        for (Boss.Atk ak : g.boss.atks) if (ak.on && ak.type == Boss.A_ORB && ak.t >= ak.warn) orb0 = ak;
-        if (orb0 == null) fails.add("眼环的球应该飞出来了");
-        else if (!g.boss.bullet(g, orb0.x, orb0.y, 1) || orb0.on) fails.add("眼环的球应该能被子弹打掉");
-        // 用过末世专属招式就没有二阶段：直接是最后一击
+        phase2Tests(fails);
+        // 用末世专属招式打死一阶段，一样会进二阶段
         g = arena(72, false);
         until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
-        g.boss.usedSkill = true;
         g.boss.clearAttacks();
         g.boss.hp = 1;
         g.boss.damage(g, 5, g.boss.x, g.boss.y);
-        if (g.boss.phase != Boss.DYING || g.boss.rising) fails.add("用过专属招式杀死 Boss 不该有二阶段：" + g.boss.rising);
+        if (g.boss.phase != Boss.DYING || !g.boss.rising) fails.add("一阶段怎么打死都该进二阶段：" + g.boss.rising);
+        // 掉心会哭（恐龙替挨的那下不算）
+        g = arena(73, false);
+        until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
+        g.dd.dino = false;
+        g.dd.shield = 0;
+        g.dd.inv = 0;
+        g.bossHit(1);
+        if (g.dd.cryT != 0) fails.add("掉心后应该开始哭：" + g.dd.cryT);
         // 护盾挡得住；无敌时间里不会连着掉血；恐龙先替主角挨一下
         g = arena(41, false);
         until(g, Boss.FIGHT, C.BOSS_DELAY + 8);
@@ -1168,7 +1343,6 @@ public final class Sim {
                 for (int i = 0; i < 240 * 120; i++) {
                     double ax = Bot.axis(g);
                     if (dodge) ax = Bot.dodge(g, ax);
-                    g.boss.usedSkill = false; // 机器人会顺手拿专属招式保命；这里强制按"只用普攻"算，好测二阶段的难度
                     if (g.boss.phase == Boss.FIGHT) {
                         fight += DT;
                         stageT[g.boss.stage - 1] += DT;

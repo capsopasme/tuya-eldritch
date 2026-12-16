@@ -254,11 +254,21 @@ final class GameView extends View implements Choreographer.FrameCallback {
         game.best = store.best;
         newBest = false;
         game.clearShots();
+        testRun = false;
         tilt.snap();
         shownScore = 0;
         syncClock();
         alpha = 1;
         goScreen(Ui.PLAY, false);
+    }
+
+    /** 这一局是从"直达邪神"进来的 */
+    private boolean testRun;
+
+    private void startBossTest() {
+        startGame();
+        testRun = true;
+        game.jumpToBoss();
     }
 
     void pause() {
@@ -283,7 +293,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     void finishGame() {
         int score = game.score;
-        newBest = store.addScore(score);
+        newBest = !testRun && store.addScore(score); // 直达 Boss 的测试局不上榜
         game.best = store.best;
         game.clearShots();
         goScreen(Ui.OVER, false);
@@ -294,8 +304,14 @@ final class GameView extends View implements Choreographer.FrameCallback {
         if (id != Ui.B_VIBE) hap.click();
         switch (id) {
             case Ui.B_PLAY:
-            case Ui.B_AGAIN:
                 startGame();
+                break;
+            case Ui.B_AGAIN:
+                if (testRun) startBossTest();
+                else startGame();
+                break;
+            case Ui.B_BOSS:
+                startBossTest();
                 break;
             case Ui.B_SCORES:
                 goScreen(Ui.SCORES, false);

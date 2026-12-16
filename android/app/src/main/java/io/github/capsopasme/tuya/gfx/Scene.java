@@ -116,6 +116,7 @@ public final class Scene {
         Art.prewarm();
         hero.prewarm();
         comet.prewarm();
+        waves.prewarm();
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -530,7 +531,7 @@ public final class Scene {
         }
         // 挨了 Boss 一下的无敌时间里：普通主题闪烁，岩浆末世常显不闪以免看不清主角（改用清透受击保护环标识无敌态）
         boolean invNormal = d.inv > 0 && d.state == Hero.NORMAL;
-        if (!noBlink && invNormal && ((int) (d.inv * 15) & 1) == 1) return;
+        if (!noBlink && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         heroAt(d, x, y);
         if (noBlink && invNormal) drawInvWard(d, x, y);
         if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED) {
@@ -1428,7 +1429,23 @@ public final class Scene {
      * alpha：上一个物理步到当前物理步之间的插值比例；frozen：暂停 / 结算界面上画的静止场景（不抖屏、不闪光）。
      * 调用时画布在像素坐标下（View 的原始画布）。
      */
+    private final Ripple waves = new Ripple();
+
     public void draw(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
+        Canvas rc = waves.begin(c, g);
+        if (rc == null) {
+            frame(c, g, alpha, frozen, shownScore, perfText);
+            return;
+        }
+        try {
+            frame(rc, g, alpha, frozen, shownScore, perfText);
+        } finally {
+            pen.c = c;
+            waves.end(c, g, v.ox, v.oy, v.s, ThemeArt.ACCENT[g.theme]);
+        }
+    }
+
+    private void frame(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
         Pen p = pen;
         p.c = c;
         p.ga = 1;
@@ -1572,6 +1589,13 @@ public final class Scene {
                     doomOn = Math.cos(ph * TAU) > -0.2;
                 }
             }
+            if (!animeKill) {
+                // 立绘很大，火焰和长尾一直垂到场地中段：画在台阶后面，落脚点才看得清
+                bc.save();
+                bc.translate(0, cam);
+                bossArt.body(g, (float) clock);
+                bc.restore();
+            }
             for (int i = 0, n = g.platforms.size(); i < n; i++) {
                 Platform pl = g.platforms.get(i);
                 if (pl.y > top && pl.y < bot) {
@@ -1612,13 +1636,6 @@ public final class Scene {
             for (int i = 0, n = g.debris.size(); i < n; i++) {
                 Debris q = g.debris.get(i);
                 if (q.y > top - 40 && q.y < bot + 40) Art.debris(p, (float) q.x, (float) q.y, (float) q.w, (float) q.h, (float) q.rot, q.type, (float) q.hot);
-            }
-            if (!animeKill) {
-                // Boss 停在屏幕上方（那一带的平台用不上），压在平台前面更有压迫感
-                bc.save();
-                bc.translate(0, cam);
-                bossArt.body(g, (float) clock);
-                bc.restore();
             }
             p.setBmpAlpha(255);
             for (int i = 0, n = g.bullets.size(); i < n; i++) {
@@ -1671,6 +1688,7 @@ public final class Scene {
         }
         bossArt.smoke(g);
         if (!frozen) killLines(boss);
+        bossArt.under(g, v.H, (float) clock);
         c.restore();
         speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
@@ -1690,7 +1708,8 @@ public final class Scene {
         c.restore();
         c.restore(); // 镜头推拉
         if (g.burning) burn.ashes(p, g, v.W, v.H, (float) clock);
-        if (sweeping && !burning) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / g.themeDur), clock);
+        if (sweeping && !burning) themes.rim(g.theme, (float) g.themeX, (float) g.themeY, waveR, (float) (g.themeT / g.themeDur), clock,
+                g.themeRipple() && waves.shaderOn(c));
         if (g.gazeT >= 0 && !sweeping) themes.gazeShock(g.theme, v, (float) g.gazeT, (float) g.gazeFearT, g.gazeFearBlood);
         if (g.combo > 0 && (d.state == Hero.BLOOD || g.comboT < 1.6)) combo(c, g, d.state == Hero.BLOOD, frozen ? 0 : sh);
         if (d.state == Hero.DRAGON) heat(c, (float) d.stateT, (float) (C.DRAGON_T - d.stateT), false);
@@ -1701,6 +1720,7 @@ public final class Scene {
         bossArt.lavaPeek(g, v.H, (float) clock);
         eldritch.drawImpactFrame(pen, g, v, (float) clock);
         if (!frozen && g.flash > 0.004) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashCol, clamp((float) g.flash, 0, 1)));
+        if (waves.needRings(c, g)) waves.rings(p, g);
         letterbox(c);
         hud(c, shownScore, g);
         bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);

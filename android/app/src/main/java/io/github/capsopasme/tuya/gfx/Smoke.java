@@ -30,7 +30,7 @@ final class Smoke {
 
     private static final int[] EMBER = {0xfff0c0, 0xffb830, 0xff7820};
     private static final int[] BLOOD = {0xffd0d8, 0xff4058, 0xc01030};
-    private static final int[] JADE = {0xeafff4, 0x7fe8c0, 0x40b8ff};
+    private static final int[] VIOLET = {0xf6eaff, 0xc890ff, 0x7a50ff};
 
     /** 生成贴图和调色（只做一次） */
     void build() {
@@ -60,9 +60,9 @@ final class Smoke {
             puffs[v] = Bitmap.createBitmap(pix, SIZE, SIZE, Bitmap.Config.ARGB_8888);
         }
         // 暗部 -> 亮部
-        tint[Boss.KILL_SHOTS][0] = ramp(0x070b12, 0x2e505c);
-        tint[Boss.KILL_SHOTS][1] = ramp(0x0e1622, 0x86b4bc);
-        tint[Boss.KILL_SHOTS][2] = ramp(0x000000, 0x46e0b0);
+        tint[Boss.KILL_SHOTS][0] = ramp(0x0d0716, 0x4a2e6a);
+        tint[Boss.KILL_SHOTS][1] = ramp(0x170e24, 0x9c7cc0);
+        tint[Boss.KILL_SHOTS][2] = ramp(0x000000, 0xb060ff);
         tint[Boss.KILL_DRAGON][0] = ramp(0x09060f, 0x4c3a58);
         tint[Boss.KILL_DRAGON][1] = ramp(0x140e1c, 0xbca4ac);
         tint[Boss.KILL_DRAGON][2] = ramp(0x000000, 0xf09a30);
@@ -114,7 +114,7 @@ final class Smoke {
         if (t < 0 || t >= total) return;
         build();
         Canvas c = p.c;
-        int[] cols = kind == Boss.KILL_BLOOD ? BLOOD : kind == Boss.KILL_DRAGON ? EMBER : JADE;
+        int[] cols = kind == Boss.KILL_BLOOD ? BLOOD : kind == Boss.KILL_DRAGON ? EMBER : VIOLET;
         float life = smooth((total - t) / 0.7f);
 
         // 胸口最后那团光：先亮一下再熄

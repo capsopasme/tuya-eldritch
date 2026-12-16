@@ -66,7 +66,7 @@ public final class C {
     public static final int TH_PAPER = 0, TH_NIGHT = 1, TH_SNOW = 2, TH_SPACE = 3, TH_SEA = 4, TH_SAKURA = 5, TH_NEON = 6;
     public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
     public static final int THEMES = 8;
-    public static final double THEME_T = 1.25; // 光波扫过全屏的时间（真实秒）
+    public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
@@ -99,11 +99,12 @@ public final class C {
     public static final double BOSS_INV_T = 1.5; // 挨打后的无敌时间
     public static final double BOSS_CD = 2.3, BOSS_CD_CHILL = 3.0; // 两次出招的间隔（狂暴后缩短三成）
     public static final int BOSS_SCORE = 800; // 击杀奖励（分）
-    // 二阶段：只靠普攻（含恐龙喷火）把它磨死，烟散到一半时它会重新凝结，带着新招式再来一次
+    // 二阶段：第一阶段打死后烟散到一半时它一定会重新凝结，带着四个新招式再来一次
+    /** 内测模式：设置页里有"直达邪神"。正式发布时改成 false */
+    public static final boolean BOSS_BETA = true;
     public static final double BOSS_RISE_AT = 3.0; // 伏诛演出走到这一刻（烟刚好散了一半）开始重新凝结
     public static final double BOSS_REBORN_T = 2.3; // 凝结 -> 睁眼咆哮 -> 重新开打
     public static final int BOSS_HP2 = 260, BOSS_HP2_CHILL = 200;
-    public static final double BOSS_CD2 = 0.8; // 二阶段出招间隔再乘以它
     public static final double BOSS_CAM_FRAC = 0.53; // Boss 战时镜头把主角放低一点，给头顶留地方
 
     // 深空 / 深海里偶尔出现的彩蛋：虚空之主 / 克苏鲁的凝视
@@ -202,6 +203,9 @@ public final class C {
     public static final double DOOM_T = 12.5; // 和 LUCK_T 一样
     public static final double REVIVE_V = 1500; // 生命果实复活：从屏幕底下被弹回来的速度
     public static final double REVIVE_SHIELD_T = 2.6;
+    /** 复活亮相：花滑式转体的时长 / 整段亮相的时长 */
+    public static final double SHOW_SPIN = 1.35, SHOW_T = 2.8;
+    public static final double CRY_T = 1.7; // Boss 战掉心后变红大哭的时长
     public static final int MAX_LIVES = 9;
     public static final double LUCK_T = 12.5; // 幸运果实：接下来这么多秒内爆率改变（正常爬升约 1200~1500 分）
     public static final double GLIDE_T = 2.4; // 道具用完后的“慢落”：下落阶段最多持续这么久

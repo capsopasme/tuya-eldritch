@@ -64,6 +64,10 @@ public final class Hero {
     public boolean dinoHappy;
     /** Boss 战挨打后的无敌时间（画面上闪烁） */
     public double inv;
+    /** 生命果实复活后的“亮相”已经过了几秒（>= C.SHOW_T = 没在演） */
+    public double showT = 99;
+    /** Boss 战掉心后哭了多久（>= C.CRY_T = 没在哭） */
+    public double cryT = 99;
 
     public void reset() {
         x = y = prevY = vx = vy = px = py = 0;
@@ -89,6 +93,8 @@ public final class Hero {
         blinkWhite = false;
         swim = swimPh = 0;
         dino = dinoHappy = false;
+        showT = 99;
+        cryT = 99;
         dinoT = dinoSq = dinoSqV = dinoBelly = dinoBellyV = dinoBelly2 = dinoBelly2V = dinoPh = hop = hopV = rideY = rideYV = inv = 0;
     }
 
@@ -104,6 +110,8 @@ public final class Hero {
         swim = o.swim; swimPh = o.swimPh;
         dino = o.dino; dinoHappy = o.dinoHappy; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoBelly = o.dinoBelly; dinoBellyV = o.dinoBellyV;
         dinoBelly2 = o.dinoBelly2; dinoBelly2V = o.dinoBelly2V; dinoPh = o.dinoPh; hop = o.hop; hopV = o.hopV; rideY = o.rideY; rideYV = o.rideYV; inv = o.inv;
+        showT = o.showT;
+        cryT = o.cryT;
     }
 
     /** 菜单里用的假小海星：没有物理，用落地后的衰减余弦模拟肚子的 duang duang */
@@ -134,5 +142,7 @@ public final class Hero {
         swim = swimPh = 0;
         dino = false;
         inv = 0;
+        showT = 99;
+        cryT = 99;
     }
 }

@@ -121,6 +121,33 @@ public final class Game {
     public double doomLeftT, doomT = 99;
     double breathCd, roarCd, zapCd, stopCd, novaT, smashCd, outT;
     /** 血遁转场：当前的时间流速（1 = 正常，< 1 = 慢动作）；slowAfter = 散去后还剩多少真实秒的慢动作；bloodOut = 散去转场已开始 */
+    /** 全屏涟漪（画面用）：最多同时三圈。rippleT = 已经过去的真实秒数；圆心是屏幕坐标 */
+    public static final int RIPPLES = 3;
+    public static final double RIPPLE_T = 1.5;
+    public final double[] rippleT = {99, 99, 99}, rippleX = new double[3], rippleY = new double[3];
+    public final int[] rippleCol = new int[3];
+    private int rippleNext;
+
+    /** 水波的扩散曲线：砸下去那一刻猛地弹开，然后一路减速（u = 0..1） */
+    public static double rippleEase(double u) {
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        return 1 - Math.pow(1 - u, 2.2);
+    }
+
+    /** 这次换场是不是用涟漪揭开的（岩浆 Boss 图的进出有自己的演出） */
+    public boolean themeRipple() {
+        return themeT < themeDur && !burning && theme != C.TH_LAVA && themeFrom != C.TH_LAVA;
+    }
+
+    void ripple(double sx, double sy, int col) {
+        int i = rippleNext;
+        rippleNext = (i + 1) % RIPPLES;
+        rippleT[i] = 0;
+        rippleX[i] = sx;
+        rippleY[i] = sy;
+        rippleCol[i] = col;
+    }
+
     public double timeScale = 1, slowAfter, slowAfterT = C.BLOOD_OUT_AFTER;
     /** 化龙转场：破身而出已放过 / 退场收势已开始 */
     boolean dragonPopped, dragonOut;
@@ -234,6 +261,7 @@ public final class Game {
         chestT = 99;
         hitStop = stopCd = novaT = smashCd = outT = 0;
         timeScale = 1;
+        rippleT[0] = rippleT[1] = rippleT[2] = 99;
         slowAfter = 0;
         dragonPopped = dragonOut = false;
         bloodOut = false;
@@ -697,6 +725,7 @@ public final class Game {
             return;
         }
         double realDt = dt;
+        for (int i = 0; i < RIPPLES; i++) rippleT[i] += realDt;
         dt *= flowRate(dt);
         lastDt = dt;
         t += dt;
@@ -770,6 +799,8 @@ public final class Game {
                 s = Math.min(s, lerp(1, C.BLOOD_OUT_SLOW, u * u));
             }
             if (themeSlow && themeT < C.THEME_SLOW_T) s = Math.min(s, lerp(C.THEME_SLOW, 1, smooth(themeT / C.THEME_SLOW_T)));
+            // 终爆：冲击波快到身上时放慢，看清这最后一跳
+            if (theme == C.TH_LAVA) s = Math.min(s, boss.slow(d.x, d.y - CENTER - camY));
             // 进入岩浆末世：JOJO 时停慢动作（骤刹至 0.06x -> 保持时停冻结感 -> 挣脱回常速）
             if (theme == C.TH_LAVA && lavaEnterT < C.LAVA_ENTER_T) {
                 double lt = lavaEnterT;
@@ -819,6 +850,8 @@ public final class Game {
         if (d.appear > 0) d.appear = Math.max(0, d.appear - dt);
         d.bounceT += dt;
         d.shootT += dt;
+        d.showT += dt;
+        d.cryT += dt;
         d.shootCd -= dt;
         if (d.inv > 0) d.inv = Math.max(0, d.inv - dt);
         d.prevY = d.y;
@@ -946,6 +979,7 @@ public final class Game {
                     // 龙破身而出：龙吼 + 火环，屏幕里的怪物全部震碎
                     dragonPopped = true;
                     dragonBurstFx(d.x, d.y - CENTER);
+                    ripple(d.x, d.y - CENTER - camY, 0xffb040);
                     sfx(Snd.DRAGON);
                     boss.kill(this, Boss.KILL_DRAGON);
                 }
@@ -960,6 +994,7 @@ public final class Game {
                 if (dragonOut && left > 0) dragonOutStep(dt, left);
             }
             if (blood) {
+                if (d.stateT >= C.BLOOD_BURST && d.stateT - dt < C.BLOOD_BURST) ripple(d.x, d.y - CENTER - camY, 0xff2a58); // 墨爆
                 if (d.stateT >= C.BLOOD_BURST) boss.kill(this, Boss.KILL_BLOOD); // 只有在场时才生效
                 if (!bloodOut && left <= C.BLOOD_OUT_T) {
                     bloodOut = true;
@@ -1934,6 +1969,8 @@ public final class Game {
         d.stateT = 0;
         d.scale = 1;
         d.spin = 0;
+        d.showT = 0;
+        d.cryT = 99;
         d.vx *= 0.3;
         if (fell) {
             d.y = d.prevY = d.py = camY + H + 16;
@@ -3156,6 +3193,7 @@ public final class Game {
         breathCd = 0.12;
         roarCd = C.DRAGON_BURST + C.DRAGON_ROAR_T - C.DRAGON_ROAR_LEAD;
         itemFx(type, d.x, d.y - CENTER);
+        if (type == I_DRAGON || type == I_BLOOD) ripple(d.x, d.y - CENTER - camY, type == I_DRAGON ? 0xff8a30 : 0xff2a58);
         sfx(type == I_DRAGON ? Snd.DRAGON_CHARGE : type == I_BLOOD ? Snd.BLOOD : type == I_CLOAK ? Snd.CLOAK : type == I_DARK ? Snd.DARKWINGS : type == I_WINGS ? Snd.WINGS : Snd.PICKUP);
     }
 
@@ -3677,6 +3715,12 @@ public final class Game {
         changeTheme(dd.x, dd.y - CENTER, C.TH_LAVA);
     }
 
+    /** 内测用的"直达邪神"：开局就进末世，降临前的等待缩短到两秒多 */
+    public void jumpToBoss() {
+        debugLava();
+        if (boss.phase == Boss.WAIT) boss.t = C.BOSS_DELAY - 2.2;
+    }
+
     // ---------- 幻境水晶球：换场景 ----------
     /**
      * 下一个要换到的场景：洗牌袋，一轮里每个场景出现一次（错过水晶球不消耗），不会连着抽到现在这个。
@@ -3861,6 +3905,11 @@ public final class Game {
         double max = Math.sqrt(W * W + H * H) + 40;
         if (themeT >= themeDur) return max;
         double u = themeT / themeDur;
+        if (theme != C.TH_LAVA && themeFrom != C.TH_LAVA) {
+            // 水波：从起点到最远的屏角，弹开快、收尾慢
+            double far = Math.hypot(Math.max(themeX, W - themeX), Math.max(themeY, H - themeY)) + 40;
+            return far * (1 - Math.pow(1 - u, 1.8));
+        }
         return max * u * u * (3 - 2 * u);
     }
 
@@ -3993,7 +4042,8 @@ public final class Game {
 
     /** 末世里新生成的平台放什么：小恐龙、四大专属招式、弹簧、蹦床、生命果实；打起来以后偶尔有飞龙 / 血遁 */
     private void lavaItem(Platform p, double sc) {
-        double r = rng.next(), fin = boss.phase == Boss.FIGHT ? 0.002 : 0;
+        // 二阶段不掉飞龙 / 血铠（处决不了它）
+        double r = rng.next(), fin = boss.phase == Boss.FIGHT && boss.stage == 1 ? 0.002 : 0;
         if (boss.phase == Boss.FIGHT && nextSkillSc <= 0) nextSkillSc = sc + 95;
         int it = -1;
         if (!dd.dino && sc >= nextDinoSc && !hasItem(I_DINO)) {
@@ -4064,7 +4114,6 @@ public final class Game {
         Hero d = dd;
         double hx = d.x, hy = d.y - CENTER - camY;
         double tx = boss.active() ? boss.x : W * 0.5, ty = boss.active() ? boss.y : 134;
-        if (boss.active()) boss.usedSkill = true; // 在 Boss 面前用过专属招式：这一场就不再有二阶段
         skillKind = type;
         skillT = 0;
         if (type == I_LAVA_SPEAR) {
@@ -4439,8 +4488,8 @@ public final class Game {
         flashCol = 0x6a1040;
     }
 
-    private static final int[] BOSS_COLS = {0x7fe0b0, 0xb06cff, 0xffc23a, 0xff5a3a};
-    private static final int[] RUIN_COLS = {0x2a5a4a, 0x7fe0b0, 0xff8a2a, 0xffd04a, 0xffffff};
+    private static final int[] BOSS_COLS = {0xd8a8ff, 0x9a5cff, 0xff5ad0, 0xff3a78};
+    private static final int[] RUIN_COLS = {0x3a1458, 0x9a5cff, 0xff4ab8, 0xd8b0ff, 0xffffff};
 
     /** 第 from 个之后新加的特效都钉在屏幕上 */
     private void pinFrom(int from) {
@@ -4483,6 +4532,46 @@ public final class Game {
         pinFrom(n0);
     }
 
+    /**
+     * 折页拍下去：折痕 c 两侧各 f 宽的台阶整个印成镜像；主角踩在翻起那一页上的话，跟着被甩到镜像位置。
+     */
+    void foldWorld(double c, double f, boolean carry) {
+        for (int i = 0, n = platforms.size(); i < n; i++) {
+            Platform p = platforms.get(i);
+            if (p.dead || p.x < c - f || p.x > c + f) continue;
+            p.x = p.px = clamp(2 * c - p.x, p.w / 2, W - p.w / 2);
+            p.vx = -p.vx;
+            if (p.item != null) p.item.ox = -p.item.ox;
+        }
+        Hero d = dd;
+        if (carry && (d.state == Hero.NORMAL || flying(d.state))) {
+            d.x = d.px = ((2 * c - d.x) % W + W) % W;
+            d.vx = -d.vx;
+        }
+    }
+
+    /** 终爆放出来：从核心炸开一圈紫色冲击波，整个画面跟着起涟漪 */
+    void bossNova() {
+        int n0 = fx.size();
+        double x = boss.x, y = camY + boss.y;
+        flash = Math.max(flash, 0.75);
+        flashCol = 0xd8a0ff;
+        rays(x, y, 20, 0, (TAU * 19) / 20, 340, 4.5, 0xc070ff, 0.6, 0);
+        burst(x, y, 46, 0, 0, TAU, 240, 640, 120, 1.6, 2.4, 5, 0.4, 0.9, 10, SH_SSD, RUIN_COLS);
+        ripple(boss.x, boss.y, 0xc070ff);
+        pinFrom(n0);
+    }
+
+    /** 踩着最后一跳翻过了冲击波：它力竭 */
+    void bossDodged() {
+        int n0 = fx.size();
+        Hero d = dd;
+        sfx(Snd.BOSS_ROAR);
+        shockwave(d.x, d.y - CENTER, 420, 5, 0xffe27a, 1, 0.5, 0);
+        burst(d.x, d.y - CENTER, 22, 0, 0, TAU, 140, 420, 200, 1.4, 3, 6, 0.5, 1.0, 12, SH_SSD, RUIN_COLS);
+        pinFrom(n0);
+    }
+
     /** 主角挨了一下。dir = 被往哪边打飞 */
     void bossHit(int dir) {
         Hero d = dd;
@@ -4500,7 +4589,10 @@ public final class Game {
         }
         boss.hearts--;
         boss.hurtT = 0;
-        if (boss.hearts > 0) return;
+        if (boss.hearts > 0) {
+            d.cryT = 0; // 掉了一颗心：红着脸大哭一场
+            return;
+        }
         if (lives > 0) {
             revive(null, null, false);
             boss.hearts = boss.maxHearts;
@@ -4524,7 +4616,7 @@ public final class Game {
         }
         double x = boss.x, y = camY + boss.y;
         boolean dr = kind == Boss.KILL_DRAGON, bl = kind == Boss.KILL_BLOOD;
-        int main = bl ? 0xff2840 : dr ? 0xffc038 : 0xffe27a;
+        int main = bl ? 0xff2840 : dr ? 0xffc038 : 0xc884ff;
         sfx(Snd.BOSS_DIE);
         if (dr || bl) {
             // 第一幕：干净极致的黑白水墨一闪 + 单道决绝太刀斩痕（零杂乱糊屏粒子）
@@ -4590,7 +4682,7 @@ public final class Game {
             for (int i = 0; i < 12; i++) {
                 if (crossed(prev, now, 0.1 + i * 0.13)) {
                     double px = x + (rnd() - 0.5) * 120, py = y + (rnd() - 0.5) * 84;
-                    glow(px, py, 44 + rnd() * 30, 0xffc23a, 0.25, 0);
+                    glow(px, py, 44 + rnd() * 30, 0xc060ff, 0.25, 0);
                     shockwave(px, py, 300, 3, 0xffffff, 1, 0.3, 0);
                     burst(px, py, 8, 0, 0, TAU, 90, 300, 320, 1.8, 2.4, 4.8, 0.35, 0.7, 6, SH_SD, RUIN_COLS);
                     shake = Math.max(shake, 6);
@@ -4601,9 +4693,9 @@ public final class Game {
                 startSmoke(kind, 14 * 1.75 * 1.75);
                 // 最后那一下大爆
                 shockwave(x, y, 1100, 12, 0xffffff, 1, 0.8, 0);
-                shockwave(x, y, 800, 7, 0xffc23a, 1, 0.8, 0.08);
-                shockwave(x, y, 560, 4, 0x7fe0b0, 1, 0.8, 0.16);
-                rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xffe27a, 0.8, 0);
+                shockwave(x, y, 800, 7, 0xff4ab8, 1, 0.8, 0.08);
+                shockwave(x, y, 560, 4, 0x9a5cff, 1, 0.8, 0.16);
+                rays(x, y, 30, 0.1, 0.1 + (TAU * 29) / 30, 340, 4, 0xd8a8ff, 0.8, 0);
                 burst(x, y, 70, 0, 0, TAU, 160, 760, 420, 1.3, 3, 8, 0.7, 1.5, 30, SH_SSD, RUIN_COLS);
                 if (!boss.rising) popText(W / 2, y + 138, "+" + C.BOSS_SCORE, 28, 0xffd020, 0.15, 1.5);
                 shake = 15;
@@ -4619,6 +4711,14 @@ public final class Game {
     void bossReborn() {
         sfx(Snd.GAZE);
         smokeT = C.BOSS_RISE_AT - 1.75; // 化烟是演出时钟 1.75 秒那一刻冒出来的
+        // 场上已经摆着、还没吃到的飞龙 / 血铠收走
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            if (p.item != null && !p.item.used && (p.item.type == I_DRAGON || p.item.type == I_BLOOD)) {
+                itemPool.add(p.item);
+                p.item = null;
+            }
+        }
         shake = Math.max(shake, 3);
         flash = 0;
     }

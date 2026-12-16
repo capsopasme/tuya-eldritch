@@ -40,6 +40,7 @@ public final class Bot {
         return C.clamp(dx / 18, -1, 1);
     }
 
+    private static final double[] PAST = new double[2];
     private static final double[] TRY = {-1, -0.6, -0.3, 0, 0.3, 0.6, 1};
 
     /** Boss 战躲招：在几个候选方向里挑危险最小、又最接近原本打算（去够下一块台阶）的那个 */
@@ -51,7 +52,8 @@ public final class Bot {
             double ax = i < 0 ? want : TRY[i];
             double x = d.x + (d.vx * 0.3 + ax * C.MAX_VX * 0.7) * 0.3;
             x = ((x % C.W) + C.W) % C.W;
-            double cost = Math.abs(ax - want);
+            // 下落时先顾落脚：宁可挨一下，也别为了躲招摔下去
+            double cost = Math.abs(ax - want) * (d.vy > 0 ? 5 : 1);
             for (Boss.Atk a : g.boss.atks) {
                 if (!a.on) continue;
                 double dx = Math.abs(C.wrapDx(x, a.x));
@@ -59,9 +61,26 @@ public final class Bot {
                     if (dx < 30 && a.y < hy + 20) cost += 10;
                 } else if (a.type == Boss.A_BEAM) {
                     if (a.t > a.warn * 0.6 && dx < 36) cost += 10;
-                } else if (a.type == Boss.A_HBEAM) {
-                    // 墙一样的横向射线：别站在缺口外面（人的纵向没法控，只能横着钻缺口）
-                    if (dx > Boss.HBEAM_GAP - 12 && a.t < a.warn + Boss.HBEAM_T) cost += 8;
+                } else if (a.type == Boss.A_FOLD) {
+                    // 别待在会被拍到的那一条里（翻起的那页上可以，会被甩过去）
+                    if (a.spin == 0 && a.t > a.warn - 0.75) {
+                        boolean under = a.side == 0 ? x >= a.x - 6 && x < a.x + Boss.FOLD_F + 6 : x <= a.x + 6 && x > a.x - Boss.FOLD_F - 6;
+                        if (under) cost += 5 + (a.side == 0 ? Math.min(x - a.x, a.x + Boss.FOLD_F - x) : Math.min(a.x - x, x - a.x + Boss.FOLD_F)) / 30;
+                    }
+                } else if (a.type == Boss.A_GATE) {
+                    // 光墙：看得见的最早那一道，提前站进门里
+                    boolean first = true;
+                    for (Boss.Atk o : g.boss.atks) if (o.on && o.type == Boss.A_GATE && o.tag < a.tag) first = false;
+                    if (first && a.t > a.warn - 0.6 && Math.abs(hy - a.y) < 120 && dx > Boss.GATE_GAP - 14) cost += 5 + dx / 60;
+                } else if (a.type == Boss.A_ECHO) {
+                    if (a.t > a.warn && g.boss.past(a.ang - 0.15, PAST)) {
+                        double ex = Math.abs(C.wrapDx(x, PAST[0])), ey = Math.abs(hy + d.vy * 0.15 - PAST[1]);
+                        if (ex < 34 && ey < 46) cost += 5;
+                    }
+                } else if (a.type == Boss.A_WELL) {
+                    if (a.t > a.warn - 0.55 && dx < a.spin + 14 && Math.abs(hy - a.y) < a.spin + 90) cost += 6 + (a.spin + 14 - dx) / 30;
+                } else if (a.type == Boss.A_NOVA) {
+                    continue; // 终爆靠起跳时机，不靠站位
                 } else if (a.type == Boss.A_ORB) {
                     if (dx < 40 && Math.abs(hy - a.y) < 70) cost += 6;
                 } else if (Math.abs(hy - a.y) < 90) {

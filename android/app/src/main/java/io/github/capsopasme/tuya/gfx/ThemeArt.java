@@ -814,9 +814,9 @@ final class ThemeArt {
     }
 
     /**
-     * 一个星座的一个生命周期 u（0~1）：星星先一颗颗"噗"地亮起（带一圈光晕涨落），
-     * 连线跟着从一颗星"画"到下一颗，淡淡的底色铺开，停一阵，再依次褪成暗星。
-     * 星是真有亮暗大小和色温的：亮星带光晕和四芒，暗星只有一个点；线在每颗星前留一小段空隙。
+     * 一个星座的一个生命周期 u（0~1）：星星先一颗颗晕开（带一圈光晕涨落），
+     * 星与星之间的雾丝跟着从一颗"洇"到下一颗，淡淡的星云铺开，停一阵，再依次褪成暗星。
+     * 整个是朦胧的柔光：星是一团光晕加一点亮心，线是拉长的雾气，不画硬边和十字芒。
      */
     private void constellation(int ci, float x, float y, float u) {
         float[] st = STARS[ci];
@@ -827,57 +827,49 @@ final class ThemeArt {
         float fadeOut = 1 - smooth01((u - 0.72f) / 0.2f);   // 褪去
         float lineK = smooth01((u - 0.05f) / 0.26f) * fadeOut; // 连线整体显现度
         float wash = smooth01((u - 0.18f) / 0.2f) * fadeOut;
-        Canvas c = p.c;
-        // 1) 淡淡的底色轮廓
+        // 1) 底下一片淡淡的星云（勺、猫头、恐龙身子的位置）
         if (wash > 0.02f) {
             int[] w = WASH[ci];
-            Path q = work;
-            q.rewind();
-            for (int k = 0; k < w.length; k++) {
-                float px = x + st[w[k] * 4] * sc, py = y + st[w[k] * 4 + 1] * sc;
-                if (k == 0) q.moveTo(px, py);
-                else q.lineTo(px, py);
+            float mx = 0, my = 0;
+            for (int k : w) {
+                mx += st[k * 4];
+                my += st[k * 4 + 1];
             }
-            q.close();
-            p.fill(q, Pen.rgba(0x93a6ff, 0.075f * wash));
+            mx = x + mx / w.length * sc;
+            my = y + my / w.length * sc;
+            p.glowCircle(mx, my, 44 * sc, Grad.glow(0x93a6ff), 0.17f * wash);
+            for (int k : w) p.glowCircle(x + st[k * 4] * sc, y + st[k * 4 + 1] * sc, 20 * sc, Grad.glow(0xa090ff), 0.09f * wash);
         }
-        // 2) 连线：沿链条一段段画出来，两头各让开星的光晕
-        int cnt = 0;
+        // 2) 雾丝连线：沿链条一段段洇出来，两头融进星的光晕
         int segs = links.length / 2;
-        for (int i = 0; i < segs && cnt + 4 <= pts.length; i++) {
+        for (int i = 0; i < segs; i++) {
             float prog = clamp((lineK * (segs + 1.5f) - i) / 1.5f, 0, 1);
             if (prog <= 0.001f) continue;
             int m = links[i * 2] * 4, k = links[i * 2 + 1] * 4;
             float ax = x + st[m] * sc, ay = y + st[m + 1] * sc, bx = x + st[k] * sc, by = y + st[k + 1] * sc;
-            float dx = bx - ax, dy = by - ay;
-            float len = (float) Math.sqrt(dx * dx + dy * dy);
+            float ex = ax + (bx - ax) * prog, ey = ay + (by - ay) * prog;
+            float len = (float) Math.hypot(ex - ax, ey - ay);
             if (len < 1) continue;
-            float ux = dx / len, uy = dy / len;
-            float ga = 3.2f + 2.4f * st[m + 2], gb = 3.2f + 2.4f * st[k + 2];
-            float end = prog >= 1 ? len - gb : Math.max(ga, (len - gb) * prog);
-            if (end - ga < 1) continue;
-            pts[cnt++] = ax + ux * ga;
-            pts[cnt++] = ay + uy * ga;
-            pts[cnt++] = ax + ux * end;
-            pts[cnt++] = ay + uy * end;
+            float deg = (float) Math.toDegrees(Math.atan2(ey - ay, ex - ax));
+            p.glowOvalRot((ax + ex) * 0.5f, (ay + ey) * 0.5f, len * 0.62f, 6f, deg, Grad.glow(0xa8c0ff), 0.3f * lineK);
+            p.glowOvalRot((ax + ex) * 0.5f, (ay + ey) * 0.5f, len * 0.52f, 1.8f, deg, Grad.glow(0xe4ecff), 0.3f * lineK);
         }
-        if (cnt > 0) p.lines(pts, cnt, Pen.rgba(0xa8c0ff, 0.5f * lineK), 1);
-        // 3) 北斗的指极星：从天枢往北极星的方向点一串渐淡的小点
+        // 3) 北斗的指极星：从天枢往北极星的方向飘一串渐淡的光尘
         if (ci == 0) {
             float k2 = smooth01((u - 0.26f) / 0.2f) * fadeOut;
             if (k2 > 0.02f) {
                 float ax = x + st[0] * sc, ay = y + st[1] * sc;
                 float bx = x + st[8 * 4] * sc, by = y + st[8 * 4 + 1] * sc;
                 float len = (float) Math.hypot(bx - ax, by - ay);
-                int dots = (int) ((len - 10) / 7);
+                int dots = (int) ((len - 10) / 8);
                 for (int d = 1; d <= dots; d++) {
-                    float f = 7f * d / len;
+                    float f = 8f * d / len;
                     float show = clamp(k2 * (dots + 2) - d, 0, 1);
-                    p.circle(ax + (bx - ax) * f, ay + (by - ay) * f, 0.75f, Pen.rgba(0xbcd2ff, (0.55f - 0.35f * f) * show));
+                    p.glowCircle(ax + (bx - ax) * f, ay + (by - ay) * f, 2.6f, Grad.glow(0xbcd2ff), (0.6f - 0.38f * f) * show);
                 }
             }
         }
-        // 4) 星星：亮暗不同、点亮时涨一圈光晕、亮星带四芒
+        // 4) 星星：亮暗和色温不同的几团柔光，点亮时涨一圈
         for (int i = 0; i < n; i++) {
             float mag = st[i * 4 + 2];
             int tint = STAR_TINT[ci][(int) st[i * 4 + 3]];
@@ -888,15 +880,9 @@ final class ThemeArt {
             float tw = 0.86f + 0.14f * (float) Math.sin(time * (1.5 + 1.7 * rnd(ci * 40 + i + 2600)) + i * 1.9);
             float b = (0.5f + 0.5f * on) * (0.55f + 0.45f * mag) * tw; // 暗的时候也留着个朦胧的星点
             float r = 0.7f + 1.5f * mag + 0.5f * on + 0.8f * pop;
-            if (mag > 0.1f) p.glowCircle(sx, sy, (4f + 9f * mag) * (0.75f + 0.25f * on) + 5f * pop, Grad.glow(tint), (0.1f + 0.3f * mag) * (0.4f + 0.6f * on) * tw + 0.35f * pop);
-            if (mag > 0.6f && on > 0.05f) {
-                float sp = (4.5f + 7f * mag) * on * tw + 4f * pop;
-                int sa = Pen.rgba(tint, 0.34f + 0.4f * mag);
-                shape(star4, sx, sy, sp, sp * 0.3f, 0, sa); // 细长的十字芒：一横一竖两片瘦菱形
-                shape(star4, sx, sy, sp * 0.3f, sp, 0, sa);
-            }
-            p.circle(sx, sy, r, Pen.rgba(0xffffff, b));
-            if (mag > 0.1f) p.circle(sx, sy, r * 0.62f, Pen.rgba(tint, Math.min(1f, b + 0.15f)));
+            if (mag > 0.1f) p.glowCircle(sx, sy, (7f + 14f * mag) * (0.75f + 0.25f * on) + 6f * pop, Grad.glow(tint), (0.1f + 0.34f * mag) * (0.4f + 0.6f * on) * tw + 0.3f * pop);
+            p.glowCircle(sx, sy, r * 3.2f, Grad.glow(tint), b);
+            p.glowCircle(sx, sy, r * 1.5f, Grad.glow(0xffffff), Math.min(1f, b + 0.1f));
         }
     }
 
@@ -1699,16 +1685,19 @@ final class ThemeArt {
 
     // ---------- 换场光波 ----------
     /** (cx, cy) 为中心、半径 rad 的光波；u = 换场进度 0..1 */
-    void rim(int th, float cx, float cy, float rad, float u, double clock) {
+    /** water = 这一圈由水波着色器画水面，这里只补场景特有的飘落物 */
+    void rim(int th, float cx, float cy, float rad, float u, double clock, boolean water) {
         if (u >= 1) return;
         build();
         int acc = ACCENT[th];
         float a = clamp((1 - u) / 0.35f, 0, 1);
-        p.circleStroke(cx, cy, rad + 9, Pen.rgba(acc, 0.22f * a), 20);
-        p.circleStroke(cx, cy, rad, Pen.rgba(acc, 0.85f * a), 8);
-        p.circleStroke(cx, cy, rad, Pen.rgba(0xffffff, a), 2.8f);
-        p.circleStroke(cx, cy, Math.max(0, rad - 17), Pen.rgba(0xffffff, 0.45f * a), 1.4f);
-        p.circleStroke(cx, cy, Math.max(0, rad - 34), Pen.rgba(acc, 0.3f * a), 1.2f);
+        if (!water) {
+            p.circleStroke(cx, cy, rad + 9, Pen.rgba(acc, 0.22f * a), 20);
+            p.circleStroke(cx, cy, rad, Pen.rgba(acc, 0.85f * a), 8);
+            p.circleStroke(cx, cy, rad, Pen.rgba(0xffffff, a), 2.8f);
+            p.circleStroke(cx, cy, Math.max(0, rad - 17), Pen.rgba(0xffffff, 0.45f * a), 1.4f);
+            p.circleStroke(cx, cy, Math.max(0, rad - 34), Pen.rgba(acc, 0.3f * a), 1.2f);
+        }
         for (int i = 0; i < 36; i++) {
             float ang = i * TAU / 36 + (float) clock * 1.6f + rnd(i + 1800);
             float rr = rad + (rnd(i + 1810) - 0.6f) * 34;
@@ -2058,7 +2047,7 @@ final class ThemeArt {
         for (int th = 1; th < C.THEMES; th++) {
             back(th, v, 0, clock);
             front(th, v, 0, clock);
-            rim(th, v.W / 2, v.H / 2, 60, 0.3f, clock);
+            rim(th, v.W / 2, v.H / 2, 60, 0.3f, clock, false);
             orbItem(v.W / 2, v.H / 2, th, clock);
         }
         meteorItem(v.W / 2, v.H / 2, clock);

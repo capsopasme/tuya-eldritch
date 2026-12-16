@@ -1,5 +1,6 @@
 package io.github.capsopasme.tuya.app;
 
+import io.github.capsopasme.tuya.game.C;
 import static io.github.capsopasme.tuya.gfx.Pen.INK;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 
@@ -19,7 +20,7 @@ final class Ui {
     static final int MENU = 0, PLAY = 1, PAUSE = 2, OVER = 3, SCORES = 4, SETTINGS = 5;
     // 按钮
     static final int B_PLAY = 1, B_SCORES = 2, B_SETTINGS = 3, B_RESUME = 4, B_MENU = 5, B_AGAIN = 6, B_BACK = 7,
-            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14;
+            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15;
     static final String[] SENS_LABEL = {"低", "中", "高"};
 
     static final class Btn {
@@ -69,14 +70,15 @@ final class Ui {
     }
 
     static float setY(float H) {
-        return H < 520 ? 0.17f : H < 600 ? 0.2f : 0.23f;
+        return H < 520 ? 0.14f : H < 600 ? 0.16f : 0.19f;
     }
 
     static float setRow(float H) {
-        return H < 520 ? 42 : H < 600 ? 47 : 54;
+        return H < 520 ? 38 : H < 600 ? 42 : H < 760 ? 48 : 54;
     }
 
-    static final int SET_N = 7;
+    /** 设置页的行数（内测版多一行"直达邪神"） */
+    static final int SET_N = C.BOSS_BETA ? 8 : 7;
 
     /** 切换界面：所有进场动画从头开始。quiet = 不要进场动画 */
     void go(int s, boolean quiet) {
@@ -135,7 +137,7 @@ final class Ui {
         } else if (screen == SETTINGS) {
             float y0 = H * setY(H);
             float R = setRow(H);
-            float bh = R < 45 ? 38 : R < 50 ? 42 : 46;
+            float bh = R < 41 ? 34 : R < 45 ? 38 : R < 50 ? 42 : 46;
             boolean has3d = scene.has3d();
             btn(B_CHILL, "畅快模式：" + (store.chill ? "开" : "关"), y0, 190, bh, false, false);
             btn(B_SOUND, "声音：" + (store.sound ? "开" : "关"), y0 + R, 190, bh, false, false);
@@ -144,6 +146,7 @@ final class Ui {
             btn(B_HERO, "主角：" + (store.hero3d && has3d ? "3D" : "2D") + (has3d ? "" : "（不支持3D）"), y0 + R * 4, 190, bh, false, !has3d);
             btn(B_FPS, store.fps == 60 ? "帧率：60（省电）" : "帧率：120", y0 + R * 5, 190, bh, false, store.fps == 60);
             btn(B_PERF, "性能信息：" + (store.perf ? "开" : "关"), y0 + R * 6, 190, bh, false, false);
+            if (C.BOSS_BETA) btn(B_BOSS, "直达邪神（内测）", y0 + R * 7, 190, bh, false, false);
             btn(B_BACK, "返回", y0 + R * (SET_N - 1) + R + 4, 140, bh < 42 ? 38 : 42, false, false);
         }
     }

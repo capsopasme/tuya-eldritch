@@ -35,10 +35,7 @@ import io.github.capsopasme.tuya.game.Game;
  * 所有 Paint / Matrix / Path / ColorFilter / Shader 均预分配，绘制阶段零 GC。
  */
 public final class EldritchArt {
-    /** 由高精切片测量出的精确归一化坐标（对应 boss_old_one_head / wing / void_crown） */
-    static final float HEAD_ASPECT = 528f / 512f;
-    static final float HEAD_EYE_NX = 0.1045f; // 左右眼距中心水平比例 (0.5 - 0.3955)
-    static final float HEAD_EYE_NY = -0.0345f; // 眼眶相对中心竖直比例 (0.4655 - 0.5)
+    /** 旧翅膀贴图的归一化坐标（只剩没有 AGSL 时深空彩蛋的退化画法在用） */
     static final float WING_ASPECT = 432f / 512f;
     static final float WING_PIVOT_NX = 0.1091f;
     static final float WING_PIVOT_NY = 0.8547f;
@@ -46,7 +43,9 @@ public final class EldritchArt {
     static final float VOID_PORTAL_NY = -0.0261f;
 
     // 预分配贴图
-    Bitmap bossHead, bossWing, seal, voidCrown;
+    Bitmap bossWing, seal, voidCrown;
+    /** 岩浆末世邪神的立绘（见 tools/boss_art/build_boss.py） */
+    Bitmap bossOne, bossOneGlow, bossTwo, bossTwoGlow, bossTwoWing, bossTwoWingGlow, bossTwoHalo;
     private boolean loaded;
 
     // 预分配调色滤镜（零分配切换狂暴 / 深海 / 虚空 / 受击闪白）
@@ -273,7 +272,13 @@ public final class EldritchArt {
         opts.inScaled = false;
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
         try {
-            bossHead = BitmapFactory.decodeResource(res, R.drawable.boss_old_one_head, opts);
+            bossOne = BitmapFactory.decodeResource(res, R.drawable.boss_one, opts);
+            bossOneGlow = BitmapFactory.decodeResource(res, R.drawable.boss_one_glow, opts);
+            bossTwo = BitmapFactory.decodeResource(res, R.drawable.boss_two, opts);
+            bossTwoGlow = BitmapFactory.decodeResource(res, R.drawable.boss_two_glow, opts);
+            bossTwoWing = BitmapFactory.decodeResource(res, R.drawable.boss_two_wing, opts);
+            bossTwoWingGlow = BitmapFactory.decodeResource(res, R.drawable.boss_two_wing_glow, opts);
+            bossTwoHalo = BitmapFactory.decodeResource(res, R.drawable.boss_two_halo, opts);
             bossWing = BitmapFactory.decodeResource(res, R.drawable.boss_old_one_wing, opts);
             seal = BitmapFactory.decodeResource(res, R.drawable.boss_eldritch_seal, opts);
             voidCrown = BitmapFactory.decodeResource(res, R.drawable.void_crown, opts);

@@ -113,6 +113,7 @@ public final class HeroArt {
         float tk = (float) d.tuck, fl = (float) d.flare;
         if (tk != 0 || fl != 0) acro(g, tk, fl, by, sxA, syB);
         if (d.swim > 0.001) swim(g, d, by, sxA, syB);
+        if (showing(d)) showPose(g, d, by, sxA, syB);
         g.st = st;
         g.vy = vy;
         g.L = L;
@@ -265,6 +266,7 @@ public final class HeroArt {
     /** lean：整个角色一起朝移动方向倾斜（踩在平台上蓄力时绕前脚转，腾空后绕身体中心转）；spin：紫黑飞翼时只有身体旋转 */
     void xf(Hero d, Geom g) {
         float ln = (float) d.lean;
+        if (showing(d)) ln = ln * (1 - poseK(d)) - 0.13f * poseK(d);
         float roll = (float) d.roll;
         float air = (float) d.leanAir;
         float footX = g.legs[1][0] * clamp(ln / 0.2f, -1, 1) * (1 - air);
@@ -617,11 +619,266 @@ public final class HeroArt {
     // ---------- 2D 版本的身体和脸 ----------
     final Path bodyPath = new Path();
     private RadialGradient bodyGrad;
+    private android.graphics.Shader redGrad;
     private static final float[] DOTS = {0.55f, 2.1f, 0.76f, 1.7f, 0.94f, 1.2f};
+
+    // ---------- 复活亮相：花滑式转体 → 撩一个“我就很……你懂吧”的 pose，慢慢飘下来 ----------
+    static boolean showing(Hero d) {
+        return d.state == Hero.NORMAL && d.showT < C.SHOW_T;
+    }
+
+    private static float ease01(float a, float b, float v) {
+        float k = clamp((v - a) / (b - a), 0, 1);
+        return k * k * (3 - 2 * k);
+    }
+
+    /** 绕竖轴转过的角度：连转三圈、越转越慢，停在四分之三侧脸上；最后交回给平时的朝向 */
+    static float showYaw(Hero d, float normal) {
+        float t = (float) d.showT, spin = (float) C.SHOW_SPIN, end = (float) C.SHOW_T;
+        if (t < spin) {
+            float u = 1 - t / spin;
+            return (3 * TAU - 0.22f) * (1 - u * u);
+        }
+        return lerp(-0.22f, normal, ease01(end - 0.4f, end, t));
+    }
+
+    /** 亮相姿势的权重 */
+    private static float poseK(Hero d) {
+        float t = (float) d.showT, spin = (float) C.SHOW_SPIN, end = (float) C.SHOW_T;
+        return ease01(spin - 0.35f, spin + 0.05f, t) * (1 - ease01(end - 0.35f, end, t));
+    }
+
+    private static int mixArgb(int a, int b, float k) {
+        if (k <= 0) return a;
+        int out = 0;
+        for (int sh = 0; sh < 32; sh += 8) {
+            int x = (a >>> sh) & 255, y = (b >>> sh) & 255;
+            out |= Math.round(x + (y - x) * k) << sh;
+        }
+        return out;
+    }
+
+    static boolean smirking(Hero d) {
+        return poseK(d) > 0.4f;
+    }
+
+    private static void showPose(Geom g, Hero d, float by, float sxA, float syB) {
+        float t = (float) d.showT, spin = (float) C.SHOW_SPIN;
+        float turn = ease01(0, 0.18f, t) * (1 - ease01(spin - 0.35f, spin, t)), k = poseK(d);
+        float open = clamp(t / spin, 0, 1);
+        float fx = 0.59f * (ARM_LEN - 2) * sxA;
+        // 转体：双臂高举再慢慢打开，两腿并拢、一只脚轻轻收起
+        for (int i = 0; i < 2; i++) {
+            int s = i == 0 ? -1 : 1;
+            float th = -1.08f + 0.75f * open * open;
+            g.sides[i][0] = lerp(g.sides[i][0], s * (float) Math.cos(th) * ARM_LEN * sxA, turn);
+            g.sides[i][1] = lerp(g.sides[i][1], by + (float) Math.sin(th) * ARM_LEN * syB, turn);
+        }
+        g.legs[0][0] = lerp(g.legs[0][0], -fx * 0.35f, turn);
+        g.legs[0][1] = lerp(g.legs[0][1], FOOT_Y - 7, turn);
+        g.legs[1][0] = lerp(g.legs[1][0], fx * 0.35f, turn);
+        if (k <= 0) return;
+        // 亮相：一只手斜指天、一只手叉腰、歪着头、重心在一条腿上
+        g.sides[1][0] = lerp(g.sides[1][0], (float) Math.cos(-0.98f) * (ARM_LEN + 4) * sxA, k);
+        g.sides[1][1] = lerp(g.sides[1][1], by + (float) Math.sin(-0.98f) * (ARM_LEN + 4) * syB, k);
+        g.sides[0][0] = lerp(g.sides[0][0], -(float) Math.cos(0.8f) * ARM_LEN * 0.74f * sxA, k);
+        g.sides[0][1] = lerp(g.sides[0][1], by + (float) Math.sin(0.8f) * ARM_LEN * 0.74f * syB, k);
+        float len = (float) Math.hypot(g.top[0], g.top[1] - by);
+        g.top[0] = lerp(g.top[0], (float) Math.sin(-0.28f) * len, k);
+        g.top[1] = lerp(g.top[1], by - (float) Math.cos(-0.28f) * len, k);
+        g.legs[0][0] = lerp(g.legs[0][0], -fx * 0.5f, k);
+        g.legs[1][0] = lerp(g.legs[1][0], fx * 1.12f, k);
+        g.legs[1][1] = lerp(g.legs[1][1], FOOT_Y - 3, k);
+    }
+
+    /** 转体时绕身的两道光带：front = false 画身后那半圈，true 画身前那半圈 */
+    private void showRibbons(Hero d, Geom g, boolean front) {
+        float t = (float) d.showT, spin = (float) C.SHOW_SPIN;
+        float a = ease01(0, 0.2f, t) * (1 - ease01(spin - 0.1f, spin + 0.5f, t));
+        if (a <= 0.02f) return;
+        float yaw = showYaw(d, 0);
+        for (int r = 0; r < 2; r++) {
+            float rad = 36 + r * 7 + 10 * clamp((t - spin) / 0.5f, 0, 1), base = g.by + (r == 0 ? 6 : -12);
+            float px = 0, py = 0;
+            boolean has = false;
+            for (int i = 0; i <= 22; i++) {
+                float k = i / 22f, ph = yaw * 0.9f + r * 3.4f - k * 4.2f;
+                float x = (float) Math.cos(ph) * rad, y = base + (float) Math.sin(ph) * rad * 0.3f + k * (r == 0 ? 10 : -6);
+                boolean isFront = Math.sin(ph) > 0;
+                if (has && isFront == front) {
+                    float w = (1 - k) * a;
+                    p.line(px, py, x, y, Pen.rgba(r == 0 ? 0xff7ab8 : 0xb8f08a, 0.55f * w), 6.5f * (1 - k) + 1);
+                    p.line(px, py, x, y, Pen.rgba(0xffffff, 0.9f * w), 2.2f * (1 - k) + 0.4f);
+                }
+                px = x;
+                py = y;
+                has = true;
+            }
+        }
+    }
+
+    /** 嘉豪脸：半耷拉的眼皮、一高一低的眉毛、歪嘴一笑、眼角一颗星 */
+    private void smugFace(Hero d, Geom g, boolean three) {
+        float k = poseK(d);
+        if (k <= 0.02f) return;
+        float t = (float) d.showT, spin = (float) C.SHOW_SPIN;
+        float sxB = g.sxB, syB = g.syB, by = g.by;
+        float re = clamp(5.8f + (sxB - 1) * 1.2f, 5, 7) * (three ? 1.12f : 1);
+        float yaw = showYaw(d, g.look * 0.32f), cy0 = by - 5 * syB;
+        float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+        float depth = 13 * (float) Math.sqrt(sxB) * 0.62f;
+        float ga0 = p.ga;
+        p.ga = ga0 * k;
+        float[] exs = new float[2];
+        for (int i = 0; i < 2; i++) {
+            int side = i == 0 ? -1 : 1;
+            float ex = three ? side * 7 * sxB * c + depth * s : (side * 7 - 0.8f) * sxB;
+            exs[i] = ex;
+            float lid = cy0 - re * 0.06f - (i == 1 ? 0.7f : 0);
+            // 眼皮：盖住眼睛上半截
+            Path q = p.begin();
+            p.rect.set(ex - re - 0.8f, cy0 - re - 0.8f, ex + re + 0.8f, cy0 + re + 0.8f);
+            q.arcTo(p.rect, 180, 180, true);
+            q.lineTo(ex + re + 0.8f, lid - 0.6f);
+            q.lineTo(ex - re - 0.8f, lid + 0.6f);
+            q.close();
+            p.fill(q, 0xff74c944);
+            p.line(ex - re - 0.6f, lid + 0.8f, ex + re + 0.6f, lid - 0.8f, INK, 2.2f);
+            // 眉毛：右边挑得老高，左边压着
+            Path brow = p.begin();
+            if (i == 1) {
+                brow.moveTo(ex - 5.2f, cy0 - re - 2.5f);
+                brow.quadTo(ex, cy0 - re - 9.5f, ex + 6, cy0 - re - 6.5f);
+            } else {
+                brow.moveTo(ex - 5.5f, cy0 - re - 1.2f);
+                brow.quadTo(ex, cy0 - re - 2.8f, ex + 5, cy0 - re - 0.2f);
+            }
+            p.stroke(brow, INK, 2.6f);
+        }
+        float mx = (exs[0] + exs[1]) * 0.5f + 0.5f, my = by + 7 * syB;
+        Path m = p.begin();
+        m.moveTo(mx - 5.5f, my + 0.6f);
+        m.cubicTo(mx - 1.5f, my + 2.8f, mx + 3, my + 1.8f, mx + 6.5f, my - 3.2f);
+        p.stroke(m, INK, 2.2f);
+        p.line(mx + 5.2f, my - 4.4f, mx + 7.8f, my - 2.2f, INK, 1.6f);
+        // 眼角一颗星：亮一下、转一下
+        float flash = ease01(spin, spin + 0.12f, t) * (1 - ease01(spin + 0.55f, spin + 0.9f, t));
+        if (flash > 0) {
+            float x = exs[1] + re + 7, y = cy0 - re - 5, rr = 11 * flash;
+            p.line(x - rr, y, x + rr, y, Pen.rgba(0xffffff, flash), 1.8f);
+            p.line(x, y - rr, x, y + rr, Pen.rgba(0xffffff, flash), 1.8f);
+            p.circle(x, y, 2.4f * flash, Pen.rgba(0xfff4b0, 1));
+        }
+        p.ga = ga0;
+    }
+
+    // ---------- Boss 战掉心：红着脸大哭 ----------
+    static boolean crying(Hero d) {
+        return d.cryT < C.CRY_T && d.state == Hero.NORMAL && !showing(d);
+    }
+
+    /** 前半段哇哇大哭（> <），后半段泪汪汪地憋着 */
+    static boolean wailing(Hero d) {
+        return crying(d) && d.cryT < 1.15;
+    }
+
+    /** 身体变红的程度：一下子涨红，最后慢慢褪回绿色 */
+    static float redK(Hero d) {
+        if (!crying(d)) return 0;
+        float t = (float) d.cryT;
+        return ease01(0, 0.08f, t) * (1 - ease01((float) C.CRY_T - 0.18f, (float) C.CRY_T, t));
+    }
+
+    private void cryFace(Hero d, Geom g, boolean three) {
+        float t = (float) d.cryT;
+        float k = 1 - ease01((float) C.CRY_T - 0.22f, (float) C.CRY_T, t);
+        if (k <= 0.02f) return;
+        float sxB = g.sxB, syB = g.syB, by = g.by;
+        float re = clamp(5.8f + (sxB - 1) * 1.2f, 5, 7) * (three ? 1.12f : 1);
+        float yaw = g.look * 0.32f, cy = by - 5 * syB;
+        float co = (float) Math.cos(yaw), si = (float) Math.sin(yaw);
+        float depth = 13 * (float) Math.sqrt(sxB) * 0.62f;
+        float ga0 = p.ga;
+        p.ga = ga0 * k;
+        boolean wail = wailing(d);
+        float ex0 = three ? -7 * sxB * co + depth * si : (-7 + 3.4f * g.look) * sxB;
+        float ex1 = three ? 7 * sxB * co + depth * si : (7 + 3.4f * g.look) * sxB;
+        float mx = (ex0 + ex1) * 0.5f, my = by + 7.5f * syB;
+        for (int i = 0; i < 2; i++) {
+            float ex = i == 0 ? ex0 : ex1;
+            int side = i == 0 ? -1 : 1;
+            // 八字眉：靠里的一头往上提
+            p.line(ex + side * 5.2f, cy - re - 0.6f, ex - side * 4.2f, cy - re - 4.6f, INK, 2.2f);
+            if (wail) {
+                // 两道瀑布泪：从眼角往外甩下来
+                float wob = (float) Math.sin(t * 26 + i * 2) * 1.1f;
+                Path q = p.begin();
+                q.moveTo(ex + side * 3.5f, cy + 2.5f);
+                q.cubicTo(ex + side * 9 + wob, cy + 7, ex + side * 8 - wob, cy + 17, ex + side * 12 + wob, cy + 27);
+                p.stroke(q, Pen.rgba(0x2b7fc4, 0.9f), 6.4f);
+                p.stroke(q, 0xff8fdcff, 4.4f);
+                p.stroke(q, 0xccffffff, 1.3f);
+                // 甩出去的泪珠，划一道抛物线
+                for (int n = 0; n < 3; n++) {
+                    float f = (t * 2.3f + n / 3f + i * 0.17f) % 1;
+                    float x = ex + side * (6 + 30 * f), y = cy - 2 - 24 * f + 40 * f * f;
+                    float r = 2.9f * (1 - 0.45f * f);
+                    p.circle(x, y, r + 0.9f, Pen.rgba(0x2b7fc4, 1 - f * f));
+                    p.circle(x, y, r, Pen.rgba(0x9ee4ff, 1 - f * f));
+                    p.circle(x - r * 0.3f, y - r * 0.3f, r * 0.35f, Pen.rgba(0xffffff, 1 - f * f));
+                }
+            } else {
+                // 泪汪汪的大眼睛：大瞳仁、两点高光、下眼睑兜着一汪水
+                p.circle(ex, cy + 0.6f, re * 0.74f, INK);
+                p.circle(ex - re * 0.24f, cy - re * 0.2f, re * 0.3f, 0xffffffff);
+                p.circle(ex + re * 0.28f, cy + re * 0.3f, re * 0.15f, 0xffffffff);
+                float shake = (float) Math.sin(t * 30 + i) * 0.5f;
+                Path w = p.begin();
+                w.moveTo(ex - re * 0.92f, cy + re * 0.36f);
+                w.quadTo(ex, cy + re * 0.56f + shake, ex + re * 0.92f, cy + re * 0.36f);
+                w.quadTo(ex, cy + re * 1.5f, ex - re * 0.92f, cy + re * 0.36f);
+                w.close();
+                p.fill(w, 0xd08fdcff);
+                p.stroke(w, 0xffd8f4ff, 0.9f);
+                // 眼角挂着一颗大泪珠，越坠越大再滚下去
+                float f = ((t - 1.15f) * 1.9f + i * 0.45f) % 1;
+                float x = ex + side * re * 0.85f, y = cy + re * 0.7f + 15 * f * f, r = 1.6f + 1.9f * Math.min(1, f * 1.6f);
+                Path drop = p.begin();
+                drop.moveTo(x, y - r * 1.9f);
+                drop.cubicTo(x + r * 1.5f, y - r * 0.2f, x + r, y + r, x, y + r);
+                drop.cubicTo(x - r, y + r, x - r * 1.5f, y - r * 0.2f, x, y - r * 1.9f);
+                drop.close();
+                p.fill(drop, 0xff9ee4ff);
+                p.stroke(drop, 0xff2b7fc4, 0.9f);
+                p.circle(x - r * 0.35f, y, r * 0.3f, 0xffffffff);
+            }
+        }
+        if (wail) {
+            float w = (float) Math.sin(t * 34) * 0.9f;
+            Path m = p.begin();
+            m.moveTo(mx - 6.4f, my);
+            m.quadTo(mx - 3, my - 4.2f, mx, my - 2.6f - w * 0.5f);
+            m.quadTo(mx + 3, my - 4.2f, mx + 6.4f, my);
+            m.cubicTo(mx + 6, my + 7.5f + w, mx - 6, my + 7.5f + w, mx - 6.4f, my);
+            m.close();
+            p.fill(m, 0xff6a1424);
+            p.ovalFill(mx, my + 3.6f + w * 0.5f, 3.6f, 2, 0xffff8a98);
+            p.stroke(m, INK, 1.8f);
+        } else {
+            float w = (float) Math.sin(t * 22) * 0.5f;
+            Path m = p.begin();
+            m.moveTo(mx - 5.5f, my + 1.5f);
+            m.quadTo(mx - 3.6f, my - 1.8f + w, mx - 1.8f, my + 0.6f);
+            m.quadTo(mx, my + 2.6f - w, mx + 1.8f, my + 0.6f);
+            m.quadTo(mx + 3.6f, my - 1.8f + w, mx + 5.5f, my + 1.5f);
+            p.stroke(m, INK, 1.9f);
+        }
+        p.ga = ga0;
+    }
 
     /** 眯眼笑：刚起跳的一瞬间；骑恐龙时改成跳到高处和恐龙一起笑 */
     static boolean happyFace(Hero d) {
-        if (d.state != Hero.NORMAL || d.shootT < 0.22) return false;
+        if (d.state != Hero.NORMAL || d.shootT < 0.22 || showing(d) || crying(d)) return false;
         if (d.dino) return d.bounceT < 0.14 || d.dinoHappy && Math.abs(d.vy) < 330;
         return d.bounceT < 0.14;
     }
@@ -665,7 +922,13 @@ public final class HeroArt {
         c.save();
         c.translate(0, by);
         c.scale(R, R);
+        float red = redK(d);
         p.fillShader(bodyPath, bodyGrad, 1);
+        if (red > 0) {
+            if (redGrad == null)
+                redGrad = Grad.conical(-7f / 42, -12f / 42, 3f / 42, 0, 0, 1, new int[]{0xffffb4a2, 0xfff4564c, 0xffbe2830}, new float[]{0, 0.5f, 1});
+            p.fillShader(bodyPath, redGrad, red);
+        }
         c.restore();
 
         // 海星特有的小颗粒：沿着每条手臂排三个浅色小点
@@ -678,21 +941,33 @@ public final class HeroArt {
                 dots.addCircle(tx * k, by + (ty - by) * k, DOTS[j * 2 + 1], Path.Direction.CW);
             }
         }
-        p.fill(dots, 0xe6e1ffaf);
+        p.fill(dots, mixArgb(0xe6e1ffaf, 0xe6ffd2c8, red));
 
         // 肚皮：挂在第二层弹簧上，比身体晃得更晚、更大
-        p.ovalFill(0, by + 8 * syB + b2 * 6, 10.5f * sxB * (1 + b2 * 0.28f), Math.max(3, 7 * syB * (1 - b2 * 0.22f)), 0xccf0ffd2);
+        p.ovalFill(0, by + 8 * syB + b2 * 6, 10.5f * sxB * (1 + b2 * 0.28f), Math.max(3, 7 * syB * (1 - b2 * 0.22f)), mixArgb(0xccf0ffd2, 0xccffded6, red));
 
         // 脸：随朝向做视差
         float f = 3.4f * look;
+        boolean show = showing(d), noFace = false, smirk = false;
+        if (show) {
+            float yaw = showYaw(d, look * 0.32f);
+            f = -0.8f + 9 * ((float) Math.sin(yaw) + 0.218f);
+            noFace = Math.cos(yaw) < 0.15; // 转到背面：没有脸
+            smirk = poseK(d) > 0.4f;
+        }
         float re = clamp(5.8f + (sxB - 1) * 1.2f, 5, 7);
         float px = look * 1.6f, py = pose * 1.2f;
         if (shootK > 0) {
             px = lerp(px, (float) Math.cos(aim) * 2.2f, shootK);
             py = lerp(py, (float) Math.sin(aim) * 2.2f, shootK);
         }
-        boolean squint = st == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22; // 跟恐龙一起挤成 > <
+        boolean squint = wailing(d) || st == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22; // 跟恐龙一起挤成 > < / 大哭
         boolean happy = happyFace(d);
+        if (noFace) return;
+        if (smirk) {
+            px = 2;
+            py = 1;
+        }
         for (int i = 0; i < 2; i++) {
             float ex = (i == 0 ? -7 + f : 7 + f) * sxB;
             float ey = by - 5 * syB;
@@ -728,6 +1003,7 @@ public final class HeroArt {
         }
         // 嘴：平时微笑，射击时张成圆口，撞怪时歪嘴
         float mx = (f + 0.5f) * sxB, my = by + 7 * syB;
+        if (smirk || crying(d)) return; // 嘴由 smugFace / cryFace 画
         if (st == Hero.DEAD) {
             Path m = p.begin();
             m.moveTo(mx - 4, my + 1);
@@ -980,6 +1256,8 @@ public final class HeroArt {
             else possessBack(d, g, pu);
         }
         if (d.shield > 0 && st == Hero.NORMAL) shield(d, g);
+        boolean show = showing(d), three = use3d && h3 != null && h3.ok();
+        if (show) showRibbons(d, g, false);
 
         if (use3d && h3 != null && h3.ok()) {
             // 3D：着色器在“没有倾斜”的角色坐标里算（倾斜和旋转交给着色器，光照和投影方向始终不变）
@@ -995,9 +1273,19 @@ public final class HeroArt {
             c.concat(spin);
             body2d(d, g);
             c.restore();
+        } else if (show) {
+            c.save();
+            c.scale(Math.max(0.24f, Math.abs((float) Math.cos(showYaw(d, g.look * 0.32f)))), 1); // 2D 的“转体”：压扁再展开
+            body2d(d, g);
+            c.restore();
         } else {
             body2d(d, g);
         }
+        if (show) {
+            smugFace(d, g, three);
+            showRibbons(d, g, true);
+        }
+        if (crying(d)) cryFace(d, g, three);
         if (d.dino && st == Hero.NORMAL) goggles(d, g);
         if (st == Hero.DARKWINGS) darkFront(d, g);
         if (st == Hero.OCTOPUS) octopusFront(d, g);

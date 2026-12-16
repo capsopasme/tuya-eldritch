@@ -25,7 +25,7 @@ final class Hero3D {
 
     // 统一打包到 u[82] 以减少每帧 JNI setFloatUniform 调用（1 次替代 26 次）
     private static final String SRC = String.join("\n",
-            "uniform float u[82];",
+            "uniform float u[83];",
             "",
             "float sdEll2(float3 p, float3 ir) {",
             "  float3 q = p * ir;",
@@ -85,7 +85,7 @@ final class Hero3D {
             "  float2x2 M = float2x2(float2(u[56], u[57]), float2(u[58], u[59]));",
             "  float2 r0 = M * xy + float2(u[60], u[61]);",
             "  float sr = u[63] + max(4.0, u[0] * 1.5);",
-            "  float3 q0 = float3(u[54] * r0.x - u[55] * 30.0, r0.y, u[55] * r0.x + u[54] * 30.0);",
+            "  float3 q0 = float3(u[54] * r0.x - u[55] * 48.0, r0.y, u[55] * r0.x + u[54] * 48.0);",
             "  float3 qd = float3(u[55], 0.0, -u[54]);",
             "  float3 oc = float3(q0.x, q0.y - u[62], q0.z);",
             "  float b = dot(oc, qd);",
@@ -94,8 +94,11 @@ final class Hero3D {
             "  if (disc >= 0.0) {",
             "    float sq = sqrt(disc);",
             "    float maxZ = u[13];",
-            "    t = max(0.0, max(-b - sq, (maxZ - q0.z) / qd.z));",
-            "    float tEnd = min(60.0, min(-b + sq, (-maxZ - q0.z) / qd.z));",
+            // 转体时会看到背面，射线朝 z 的哪个方向走都要成立
+            "    float iz = abs(qd.z) > 0.0001 ? 1.0 / qd.z : 10000.0;",
+            "    float ta = (maxZ - q0.z) * iz; float tb = (-maxZ - q0.z) * iz;",
+            "    t = max(0.0, max(-b - sq, min(ta, tb)));",
+            "    float tEnd = min(96.0, min(-b + sq, max(ta, tb)));",
             "    if (t <= tEnd) {",
             "      float eps = u[0] * 0.25;",
             "      for (int i = 0; i < 48; i++) {",
@@ -107,7 +110,8 @@ final class Hero3D {
             "      }",
             "    }",
             "  }",
-            "  const half3 edge = half3(0.13, 0.25, 0.09);",
+            "  half red = half(u[82]);",
+            "  half3 edge = mix(half3(0.13, 0.25, 0.09), half3(0.40, 0.07, 0.08), red);",
             "  if (!hit) {",
             "    half cov = half(1.0 - smoothstep(0.0, u[0] * 1.4, minD));",
             "    half sh = 0.0;",
@@ -147,7 +151,7 @@ final class Hero3D {
             "  const half3 ink = half3(0.17, 0.17, 0.14);",
             "  if (mid < 0.5) {",
             "    float by = u[1]; float sx = u[2]; float sy = u[3]; float b2 = u[7];",
-            "    half3 alb = half3(0.40, 0.76, 0.22);",
+            "    half3 alb = mix(half3(0.40, 0.76, 0.22), half3(0.95, 0.29, 0.26), red);",
             "    half front = half(smoothstep(0.0, 3.0, q.z));",
             "    half mouth = 0.0; half3 mcol = ink;",
             "    if (front > 0.0) {",
@@ -157,9 +161,9 @@ final class Hero3D {
             "      dots = max(dots, armDots(q.xy, c, float2(u[18], u[19])));",
             "      dots = max(dots, armDots(q.xy, c, float2(u[20], u[21])));",
             "      dots = max(dots, armDots(q.xy, c, float2(u[22], u[23])));",
-            "      alb = mix(alb, half3(0.86, 1.0, 0.66), dots * 0.9 * front);",
+            "      alb = mix(alb, mix(half3(0.86, 1.0, 0.66), half3(1.0, 0.82, 0.78), red), dots * 0.9 * front);",
             "      half belly = blob(q.xy, float2(0.0, by + 10.5 * sy + b2 * 5.0), half2(9.5 * sx * (1.0 + b2 * 0.28), max(3.0, 7.2 * sy * (1.0 - b2 * 0.2))));",
-            "      alb = mix(alb, half3(0.93, 1.0, 0.78), belly * 0.85 * front);",
+            "      alb = mix(alb, mix(half3(0.93, 1.0, 0.78), half3(1.0, 0.87, 0.83), red), belly * 0.85 * front);",
             "      half blush = max(blob(q.xy, float2(-13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)), blob(q.xy, float2(13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)));",
             "      alb = mix(alb, half3(1.0, 0.45, 0.56), blush * (u[73] > 1.5 ? 0.85 : 0.5) * front);",
             "      float2 m = float2(u[74], u[75]);",
@@ -174,7 +178,7 @@ final class Hero3D {
             "        mouth = blob(q.xy, mc, half2(4.4 * k + 1.2, 5.0 * k + 0.8));",
             "        half tongue = blob(q.xy, mc + float2(0.0, 2.0), half2(2.6, 2.0)) * step(half(0.5), k);",
             "        mcol = mix(ink, half3(0.94, 0.44, 0.5), tongue);",
-            "      } else {",
+            "      } else if (u[76] < 2.5) {",
             "        half dx = half(q.x - m.x);",
             "        mouth = (1.0 - smoothstep(half(0.7), half(1.05), abs(half(q.y - m.y) - sin(dx * 0.9) * 1.6))) * (1.0 - smoothstep(half(3.6), half(4.4), abs(dx)));",
             "      }",
@@ -182,9 +186,9 @@ final class Hero3D {
             "    }",
             "    half spe = nh16 * nh16 * nh4;",
             "    col = alb * (0.26 + 0.22 * sky) * ao + alb * wrapL * 0.82 * mix(0.75, 1.0, ao);",
-            "    col += half3(0.10, 0.20, 0.03) * (1.0 - max(ndl, 0.0)) * 0.5;",
+            "    col += mix(half3(0.10, 0.20, 0.03), half3(0.20, 0.03, 0.04), red) * (1.0 - max(ndl, 0.0)) * 0.5;",
             "    col += half3(1.0, 1.0, 0.9) * spe * 0.55 * (1.0 - mouth);",
-            "    col += half3(0.7, 1.0, 0.5) * fres * 0.3;",
+            "    col += mix(half3(0.7, 1.0, 0.5), half3(1.0, 0.68, 0.6), red) * fres * 0.3;",
             "    col = mix(col, mcol * (0.6 + 0.4 * wrapL), mouth);",
             "  } else {",
             "    float3 eyeL = float3(u[64], u[65], u[66]);",
@@ -224,7 +228,7 @@ final class Hero3D {
     private boolean failed;
     private final Matrix inv = new Matrix();
     private final float[] m9 = new float[9], b9 = new float[9];
-    private final float[] uni = new float[82];
+    private final float[] uni = new float[83];
     private final Path boundPath = new Path();
     private float bx0, bx1, by0, by1, bu0, bu1, bv0, bv1, curAa, curRPad, curDPad;
 
@@ -309,6 +313,8 @@ final class Hero3D {
             boolean dead = d.state == Hero.DEAD;
             float look = g.look;
             float yaw = dead ? 0 : Pen.clamp(look, -1, 1) * 0.32f;
+            boolean show = HeroArt.showing(d);
+            if (show) yaw = HeroArt.showYaw(d, yaw);
             float cosYaw = (float) Math.cos(yaw), sinYaw = (float) Math.sin(yaw);
             float absSinY = Math.abs(sinYaw);
             float re = Pen.clamp(5.8f + (g.sxB - 1) * 1.2f, 5, 7) * 1.12f;
@@ -320,6 +326,13 @@ final class Hero3D {
                 ppy = Pen.lerp(ppy, (float) Math.sin(g.aim) * 2.2f, g.shootK);
             }
             float mode = dead ? 2 : g.shootK > 0.05f ? 1 : 0;
+            if (show && HeroArt.smirking(d)) { // 嘴和眼皮由 HeroArt.smugFace 画在上面
+                mode = 3;
+                ppx = 2;
+                ppy = 1;
+            }
+            boolean cry = HeroArt.crying(d);
+            if (cry) mode = 3; // 哭脸的嘴由 HeroArt.cryFace 画
 
             body.getValues(b9);
             float sx = g.sxB, sy = g.syB, b2 = g.b2;
@@ -338,6 +351,7 @@ final class Hero3D {
             curDPad = Math.max(aa, 10.5f);
             bx0 = by0 = bu0 = bv0 = Float.POSITIVE_INFINITY;
             bx1 = by1 = bu1 = bv1 = Float.NEGATIVE_INFINITY;
+            if (show) addDisk(0, g.by, bR + 2); // 转到任意角度都包得住
             addDisk(0, g.by, Math.max(13.2f * sx + zr * absSinY, 13f * sy) + 2f);
             addDisk(0, bcy, Math.max(brx + brz * absSinY, bry) + 2f);
             float armPad = 2.5f + 6.5f * absSinY;
@@ -406,12 +420,13 @@ final class Hero3D {
             u[64] = -ex; u[65] = ey; u[66] = ezl;
             u[67] = ex; u[68] = ey; u[69] = ez;
             u[70] = re; u[71] = ppx / re; u[72] = ppy / re;
-            boolean squint = !dead && d.state == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22;
+            boolean squint = !dead && (HeroArt.wailing(d) || d.state == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22);
             u[73] = dead ? 1 : squint ? 3 : HeroArt.happyFace(d) ? 2 : 0;
             u[74] = 0.5f; u[75] = g.by + 7 * sy; u[76] = mode; u[77] = g.shootK;
             u[78] = (float) Math.cos(g.aim) * 1.5f; u[79] = (float) Math.sin(g.aim) * 1.5f;
             u[80] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;
             u[81] = m9[Matrix.MSKEW_Y] * 4.5f + m9[Matrix.MSCALE_Y] * 5.5f;
+            u[82] = HeroArt.redK(d);
             shader.setFloatUniform("u", u);
             c.drawPath(bp, paint);
         } catch (RuntimeException e) {
