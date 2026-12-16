@@ -174,6 +174,10 @@ public final class Boss {
             return;
         }
         if (phase == ENTER) {
+            // 笑声一声一震
+            for (int i = 0; i < C.LAUGH_BEATS.length; i++) {
+                if (t - dt < C.LAUGH_BEATS[i] && t >= C.LAUGH_BEATS[i]) g.laughBeat(i);
+            }
             double u = clamp(t / C.BOSS_ENTER_T, 0, 1);
             double e = 1 - (1 - u) * (1 - u) * (1 - u);
             x = W / 2;
@@ -181,7 +185,8 @@ public final class Boss {
             if (u >= 1) {
                 phase = FIGHT;
                 t = 0;
-                atkCd = 1.4;
+                atkCd = 1.9; // 笑声落下再出招
+                g.luckBless();
             }
             return;
         }

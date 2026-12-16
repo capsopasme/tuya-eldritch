@@ -124,6 +124,8 @@ public final class Game {
     /** 全屏涟漪（画面用）：最多同时三圈。rippleT = 已经过去的真实秒数；圆心是屏幕坐标 */
     public static final int RIPPLES = 3;
     public static final double RIPPLE_T = 1.5;
+    /** 开炸前的蓄力：画面朝爆心一缩、定住一瞬，然后才炸开 */
+    public static final double RIPPLE_PRE = 0.09;
     public final double[] rippleT = {99, 99, 99}, rippleX = new double[3], rippleY = new double[3];
     public final int[] rippleCol = new int[3];
     private int rippleNext;
@@ -146,6 +148,15 @@ public final class Game {
         rippleX[i] = sx;
         rippleY[i] = sy;
         rippleCol[i] = col;
+        hitStop = Math.max(hitStop, RIPPLE_PRE); // 冲击帧：蓄力那一瞬世界定住
+    }
+
+    /** 蓄力结束、真正炸开的那一下：重低音 + 大震 */
+    private void ripplePunch(double before, double after) {
+        if (before < RIPPLE_PRE && after >= RIPPLE_PRE) {
+            shake = Math.max(shake, 13);
+            sfx(Snd.IMPACT);
+        }
     }
 
     public double timeScale = 1, slowAfter, slowAfterT = C.BLOOD_OUT_AFTER;
@@ -641,6 +652,29 @@ public final class Game {
         return luck;
     }
 
+    /** 末世里 Boss 还没开打（等它降临、登场、重生）时，幸运果实先不倒数，留到打的时候用 */
+    public boolean luckHeld() {
+        return theme == C.TH_LAVA && (boss.phase == Boss.WAIT || boss.phase == Boss.ENTER || boss.phase == Boss.REBORN
+                || (boss.phase == Boss.DYING && boss.rising));
+    }
+
+    /** 带着幸运果实开打：头顶的台阶上立刻冒出两个专属招式和一颗生命果实 */
+    void luckBless() {
+        if (!luck) return;
+        int placed = 0;
+        for (int i = 0; i < platforms.size() && placed < 3; i++) {
+            Platform p = platforms.get(i);
+            double sy = p.y - camY;
+            if (p.item != null || (p.type != P_NORMAL && p.type != P_MOVING) || sy < 150 || p.y > dd.y - 40) continue;
+            int it = placed < 2 ? pickLavaSkill() : I_LIFE;
+            double lim = C.PLAT_W / 2 - ITEM_SIZE[it][0] / 2 - 2;
+            p.item = newItem(it, rand(-lim, lim));
+            burst(p.x + p.item.ox, p.y - 14, 10, 0, 0, TAU, 60, 190, 60, 2.4, 2, 4, 0.4, 0.8, 8, SH_SSD, LUCK_COLS);
+            placed++;
+        }
+        if (placed > 0) sfx(Snd.LUCK);
+    }
+
     /** 幸运果实剩余的比例（HUD 用），没有生效时为 0 */
     public double luckLeft() {
         if (!luck) return 0;
@@ -718,6 +752,12 @@ public final class Game {
         if (renderSnap) snapshotRender();
         themeStep(dt);
         if (impactT > 0) impactT = Math.max(0, impactT - dt);
+        // 涟漪走自己的时钟：顿帧期间它照样往前走
+        for (int i = 0; i < RIPPLES; i++) {
+            double before = rippleT[i];
+            rippleT[i] += dt;
+            ripplePunch(before, rippleT[i]);
+        }
         if (hitStop > 0) {
             hitStop -= dt;
             comboT += dt;
@@ -725,7 +765,6 @@ public final class Game {
             return;
         }
         double realDt = dt;
-        for (int i = 0; i < RIPPLES; i++) rippleT[i] += realDt;
         dt *= flowRate(dt);
         lastDt = dt;
         t += dt;
@@ -883,7 +922,7 @@ public final class Game {
                 doomT = 0;
             }
         }
-        if (luck) {
+        if (luck && !luckHeld()) {
             luckLeftT -= dt;
             if (luckLeftT <= 0) {
                 luck = false;
@@ -3789,6 +3828,7 @@ public final class Game {
         } else {
             lavaEnterT = 99;
             if (themeFrom == C.TH_LAVA) lavaEnd();
+            if (themeRipple()) hitStop = Math.max(hitStop, RIPPLE_PRE);
         }
     }
 
@@ -3908,7 +3948,8 @@ public final class Game {
         if (theme != C.TH_LAVA && themeFrom != C.TH_LAVA) {
             // 水波：从起点到最远的屏角，弹开快、收尾慢
             double far = Math.hypot(Math.max(themeX, W - themeX), Math.max(themeY, H - themeY)) + 40;
-            return far * (1 - Math.pow(1 - u, 1.8));
+            double v = clamp((themeT - RIPPLE_PRE) / (themeDur - RIPPLE_PRE), 0, 1);
+            return far * (1 - Math.pow(1 - v, 2.0));
         }
         return max * u * u * (3 - 2 * u);
     }
@@ -3922,7 +3963,9 @@ public final class Game {
             return;
         }
         boolean sweeping = themeT < themeDur;
+        double was = themeT;
         themeT += dt;
+        if (themeRipple()) ripplePunch(was, themeT);
         if (!sweeping) return;
         if (burning) { // 火线扫到的平台轻轻弹一下
             double now = burnFront(themeT / themeDur), last = themeR;
@@ -4043,21 +4086,23 @@ public final class Game {
     /** 末世里新生成的平台放什么：小恐龙、四大专属招式、弹簧、蹦床、生命果实；打起来以后偶尔有飞龙 / 血遁 */
     private void lavaItem(Platform p, double sc) {
         // 二阶段不掉飞龙 / 血铠（处决不了它）
-        double r = rng.next(), fin = boss.phase == Boss.FIGHT && boss.stage == 1 ? 0.002 : 0;
+        // 幸运果实在末世里：专属招式多很多、生命果实多很多，一阶段的飞龙 / 血铠也更容易出
+        double r = rng.next(), fin = boss.phase == Boss.FIGHT && boss.stage == 1 ? (luck ? 0.012 : 0.002) : 0;
+        double life = luck ? 0.014 : 0.002, skill = luck ? 0.14 : 0.02;
         if (boss.phase == Boss.FIGHT && nextSkillSc <= 0) nextSkillSc = sc + 95;
         int it = -1;
         if (!dd.dino && sc >= nextDinoSc && !hasItem(I_DINO)) {
             it = I_DINO;
             nextDinoSc = sc + 260;
-        } else if (boss.phase == Boss.FIGHT && sc >= nextSkillSc && !hasAnyLavaSkill()) {
+        } else if (boss.phase == Boss.FIGHT && sc >= nextSkillSc && (luck || !hasAnyLavaSkill())) {
             it = pickLavaSkill();
-            nextSkillSc = sc + 260;
+            nextSkillSc = sc + (luck ? 90 : 260);
         } else if (r < fin) it = I_DRAGON;
         else if (r < fin * 2) it = I_BLOOD;
-        else if (r < fin * 2 + 0.002) it = I_LIFE;
-        else if (boss.phase == Boss.FIGHT && r < fin * 2 + 0.022) it = pickLavaSkill();
-        else if (r < fin * 2 + 0.072) it = I_SPRING;
-        else if (r < fin * 2 + 0.102) it = I_TRAMP;
+        else if (r < fin * 2 + life) it = I_LIFE;
+        else if (boss.phase == Boss.FIGHT && r < fin * 2 + life + skill) it = pickLavaSkill();
+        else if (r < fin * 2 + life + skill + 0.05) it = I_SPRING;
+        else if (r < fin * 2 + life + skill + 0.08) it = I_TRAMP;
         if (it >= 0) {
             double lim = C.PLAT_W / 2 - ITEM_SIZE[it][0] / 2 - 2;
             p.item = newItem(it, rand(-lim, lim));
@@ -4481,8 +4526,16 @@ public final class Game {
     }
 
     // ---------- 旧日支配者：由 Boss 回调 ----------
+    /** 第 i 声笑：画面跟着一顿一顿地震，越往后越重 */
+    void laughBeat(int i) {
+        boolean last = i == C.LAUGH_BEATS.length - 1;
+        shake = Math.max(shake, last ? 14 : i < 3 ? 4 : 7);
+        flash = Math.max(flash, last ? 0.4 : i < 3 ? 0.08 : 0.16);
+        flashCol = 0x6a1040;
+    }
+
     void bossArrive() {
-        sfx(Snd.BOSS_ROAR);
+        sfx(Snd.BOSS_LAUGH);
         shake = Math.max(shake, 11);
         flash = Math.max(flash, 0.45);
         flashCol = 0x6a1040;

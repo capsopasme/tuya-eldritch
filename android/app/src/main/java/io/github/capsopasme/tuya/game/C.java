@@ -91,6 +91,8 @@ public final class C {
     public static final double DINO_SPRING = 1.15; // 骑恐龙踩弹簧 / 蹦床再乘上去
     public static final double BOSS_DELAY = 6.5; // 进关后多少秒旧日支配者降临
     public static final double BOSS_ENTER_T = 2.6; // 降临演出时长
+    /** 降临时笑声的节拍（秒，从现身算起）：声音、画面震动、手机震动都照着它走。前三声闷笑，后面放声大笑，最后一声长啸 */
+    public static final double[] LAUGH_BEATS = {0.05, 0.36, 0.64, 1.18, 1.47, 1.72, 1.93, 2.12, 2.31, 2.51, 2.76};
     public static final double BOSS_DIE_T = 2.4; // 伏诛演出时长（演出时钟的秒数，快慢由 Game.killRate 决定），演完开始烧回原来的场景
     public static final double SMOKE_T = 2.7; // Boss 化成的烟雾从冒出到散尽
     public static final double BURN_T = 3.4; // 末世像纸一样烧成灰、露出原来场景的时长

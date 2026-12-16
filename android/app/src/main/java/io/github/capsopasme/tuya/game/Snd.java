@@ -38,6 +38,8 @@ public final class Snd {
             INK_CLEAVE = 64, // 水墨一闪处决斩
             ZA_WARUDO = 65, // 进入岩浆末世：JOJO 时停重低音 + 时钟刹停
             BURN = 66, // 末世像纸一样烧掉：引燃的“呼”声 + 噼啪的纸灰 + 渐渐透亮的暖和弦
-            GAZE_FEAR = 67; // 凝视的眼睛看见飞龙 / 血遁：尖锐的弦乐 + 两下心跳 + 越缩越远的呜咽
-    public static final int COUNT = 68;
+            GAZE_FEAR = 67, // 凝视的眼睛看见飞龙 / 血遁：尖锐的弦乐 + 两下心跳 + 越缩越远的呜咽
+            IMPACT = 68, // 涟漪炸开：潜下去的重低音 + 破空
+            BOSS_LAUGH = 69; // 旧日支配者降临时的笑声
+    public static final int COUNT = 70;
 }

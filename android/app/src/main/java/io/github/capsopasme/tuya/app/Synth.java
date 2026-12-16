@@ -1,5 +1,6 @@
 package io.github.capsopasme.tuya.app;
 
+import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
 
 /**
@@ -343,6 +344,83 @@ final class Synth {
         int a = (int) (fadeIn * SR), b = (int) (fadeOut * SR);
         for (int i = 0; i < a && i < bufLen; i++) buf[i] *= (float) i / a;
         for (int i = 0; i < b && i < bufLen; i++) buf[bufLen - 1 - i] *= (float) i / b;
+    }
+
+    /**
+     * 人声：声门脉冲（开 - 合 - 闭）加气声，串过四个共振峰（嗓道的形状决定“啊 / 呜”）。
+     * 音高从 f0 滑到 f1；h = 开头纯气声的秒数（“哈”的 h）；vib = 颤音深度。峰值归一到 vol。
+     */
+    private void voice(double delay, double dur, double f0, double f1, double[] formants, double vol, double breath, double h, double vib) {
+        double end = delay + dur + 0.06;
+        ensure(end);
+        int i0 = (int) Math.round(delay * SR), n = (int) Math.ceil(dur * SR);
+        double[] out = new double[n];
+        double[] bw = {90, 110, 160, 220};
+        double[] ca = new double[4], cb = new double[4], cc = new double[4], y1 = new double[4], y2 = new double[4];
+        for (int k = 0; k < 4; k++) {
+            double c = -Math.exp(-2 * Math.PI * bw[k] / SR);
+            double b = 2 * Math.exp(-Math.PI * bw[k] / SR) * Math.cos(2 * Math.PI * formants[k] / SR);
+            cc[k] = c;
+            cb[k] = b;
+            ca[k] = 1 - b - c;
+        }
+        double ph = 0, last = 0, wob = 0, peak = 1e-9;
+        int seed = (int) (delay * 7919) + (int) (f0 * 31);
+        for (int i = 0; i < n; i++) {
+            double t = (double) i / SR, u = t / dur;
+            double nz = noise[(i * 3 + seed) % noise.length];
+            wob += (nz - wob) * 0.004; // 嗓音天生的不稳
+            double f = expRamp(f0, f1, u) * (1 + wob * 0.12 + vib * Math.sin(2 * Math.PI * 5.6 * t) * Math.min(1, t * 3));
+            ph += f / SR;
+            if (ph >= 1) ph -= 1;
+            double g = ph < 0.42 ? 0.5 - 0.5 * Math.cos(Math.PI * ph / 0.42) : ph < 0.58 ? Math.cos(Math.PI / 2 * (ph - 0.42) / 0.16) : 0;
+            double src = (g - last) * SR / f * 0.12;
+            last = g;
+            double voiced = h > 0 ? Math.max(0, Math.min(1, (t - h * 0.6) / (h * 0.8))) : 1;
+            double air = nz * (breath * (0.3 + 0.7 * g) + (t < h ? 0.55 * (1 - t / h * 0.5) : 0));
+            double x = src * voiced + air * 0.5;
+            for (int k = 0; k < 4; k++) {
+                double y = ca[k] * x + cb[k] * y1[k] + cc[k] * y2[k];
+                y2[k] = y1[k];
+                y1[k] = y;
+                x = y;
+            }
+            double env = Math.min(1, t / 0.014) * Math.min(1, (dur - t) / Math.min(0.09, dur * 0.4)) * (1 - 0.35 * u);
+            out[i] = x * Math.max(0, env);
+            peak = Math.max(peak, Math.abs(out[i]));
+        }
+        for (int i = 0; i < n; i++) buf[i0 + i] += (float) (out[i] / peak * vol);
+    }
+
+    /** 低沉邪气的一声：本声 + 低一个八度的影子 + 稍微跑调的叠声 */
+    private void demon(double delay, double dur, double f0, double f1, double[] formants, double vol, double h, double vib) {
+        double[] low = new double[4], high = new double[4];
+        for (int k = 0; k < 4; k++) {
+            low[k] = formants[k] * 0.82;
+            high[k] = formants[k] * 1.1;
+        }
+        voice(delay, dur, f0, f1, formants, vol, 0.09, h, vib);
+        voice(delay + 0.006, dur, f0 * 0.5, f1 * 0.5, low, vol * 0.62, 0.05, h, vib);
+        voice(delay + 0.022, dur, f0 * 1.012, f1 * 1.012, high, vol * 0.3, 0.14, h, vib);
+    }
+
+    /** 中二反派的笑：闷在喉咙里的“呵呵呵” -> 一口吸气 -> “哈、哈、哈哈哈哈哈” -> 拖长下坠的“哈啊——”，回荡在虚空里 */
+    private void laugh() {
+        double[] uh = {420, 940, 2200, 3000}, ha = {660, 1040, 2400, 3300}, ah = {720, 1100, 2450, 3350};
+        double[] at = C.LAUGH_BEATS;
+        for (int i = 0; i < 3; i++) demon(at[i], 0.2, 104 - i * 3, 82 - i * 2, uh, 0.26 + i * 0.05, 0.035, 0);
+        swell(0.34, 0.07, 500, 2400, 0.84, 0.85, 1.4); // 吸气
+        double[] f = {172, 186, 178, 168, 157, 146, 134};
+        for (int i = 0; i < 7; i++) {
+            demon(at[3 + i], i < 2 ? 0.24 : 0.17, f[i], f[i] * 0.76, i % 2 == 0 ? ha : ah, i < 2 ? 0.62 : 0.54 - (i - 2) * 0.012, 0.045, 0);
+        }
+        demon(at[10], 1.05, 196, 58, ah, 0.66, 0.06, 0.028);
+        // 喉音的毛刺：整段轻轻过一下软失真
+        for (int i = 0; i < bufLen; i++) buf[i] = (float) (Math.tanh(buf[i] * 1.7) / 1.7);
+        tone(SINE, 52, 41, 3.4, 0.1, 0);
+        growl(74, 46, 1.2, 0.07, at[10], 23, 3.4);
+        reverb(0.46, 2.4);
+        edges(0.004, 0.35);
     }
 
     /** 合成一个音效，返回 16 位 PCM */
@@ -998,6 +1076,18 @@ final class Synth {
                 edges(0.003, 0.14);
                 break;
             }
+            case Snd.IMPACT:
+                // 涟漪炸开：一记潜下去的重低音 + 裂空的脆响 + 往外荡开的风
+                tone(SINE, 165, 30, 0.55, 0.55, 0);
+                tone(TRIANGLE, 82, 34, 0.32, 0.22, 0);
+                noise(0.035, 0.34, 6800, 0);
+                swell(0.42, 0.14, 3200, 260, 0.01, 0.12, 1.1);
+                reverb(0.24, 1.1);
+                edges(0.001, 0.2);
+                break;
+            case Snd.BOSS_LAUGH:
+                laugh();
+                break;
             default:
                 break;
         }
@@ -1129,6 +1219,8 @@ final class Synth {
             case Snd.DINO: return 0.5;
             case Snd.DINOJUMP: return 0.4;
             case Snd.BOSS_ROAR: return 0.8;
+            case Snd.IMPACT: return 0.8;
+            case Snd.BOSS_LAUGH: return 0.86;
             case Snd.BOSS_BEAM: return 0.55;
             case Snd.BOSS_SLAM: return 0.6;
             case Snd.BOSS_DIE: return 0.8;

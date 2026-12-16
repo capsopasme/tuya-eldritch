@@ -8,6 +8,7 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.Log;
 
+import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
 
 /**
@@ -172,6 +173,21 @@ final class Haptics {
         return l;
     }
 
+    /** 笑声的每一声震一下，最后一声拖长 */
+    private static Cue laughCue() {
+        double[] at = C.LAUGH_BEATS;
+        int[] pairs = new int[at.length * 4];
+        for (int i = 0; i < at.length; i++) {
+            int on = i == at.length - 1 ? 420 : 55;
+            int off = i == at.length - 1 ? 0 : (int) Math.round((at[i + 1] - at[i]) * 1000) - on;
+            pairs[i * 4] = on;
+            pairs[i * 4 + 1] = i < 3 ? 90 : i == at.length - 1 ? 220 : 160;
+            pairs[i * 4 + 2] = off;
+            pairs[i * 4 + 3] = 0;
+        }
+        return new Cue(4, 0, NONE, pairs);
+    }
+
     boolean supported() {
         return has && !broken;
     }
@@ -228,6 +244,8 @@ final class Haptics {
         // 岩浆末世：恐龙的弹跳是一下比一下轻的“嘣嘣”；Boss 的咆哮和招式要有分量
         cues[Snd.DINO] = new Cue(3, 0, NONE, 14, 140, 30, 0, 14, 180, 30, 0, 22, 230);
         cues[Snd.DINOJUMP] = new Cue(2, 0, NONE, 16, 180, 34, 0, 12, 115, 38, 0, 10, 75, 40, 0, 8, 45);
+        cues[Snd.IMPACT] = new Cue(4, 150, NONE, 35, 255, 25, 0, 70, 150, 60, 70);
+        cues[Snd.BOSS_LAUGH] = laughCue();
         cues[Snd.BOSS_ROAR] = new Cue(4, 0, NONE, 60, 90, 40, 150, 60, 200, 80, 255, 80, 210, 60, 150, 40, 0, 60, 120, 50, 0, 60, 70);
         cues[Snd.BOSS_HIT] = new Cue(1, 90, TICK, 8, 90);
         cues[Snd.BOSS_WARN] = new Cue(2, 250, NONE, 14, 100, 90, 0, 14, 100);

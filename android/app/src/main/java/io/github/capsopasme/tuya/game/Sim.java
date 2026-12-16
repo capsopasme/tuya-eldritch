@@ -473,6 +473,7 @@ public final class Sim {
         g.monsters.add(m2);
         g.holes.add(new Hole(80, 300, 28));
         g.debugGive(I_DRAGON);
+        g.hitStop = 0; // 跳过涟漪的冲击定帧
         // 化龙是慢动作转场：聚气约 1 真实秒，龙吼在破身而出的那一刻才炸
         for (int i = 0; i < 120 * 3 / 2 && !(m1.dead && m2.dead); i++) g.update(DT, 0);
         if (!m1.dead || !m2.dead || !g.holes.isEmpty()) fails.add("变身时的龙吼没有清掉屏幕里的怪物 / 黑洞");
@@ -573,6 +574,7 @@ public final class Sim {
         meteorChainTests(fails);
         themeTests(fails);
         lavaTests(fails);
+        impactAndLuck(fails);
         bossBalance(fails);
         trickTests(fails);
     }
@@ -1259,6 +1261,7 @@ public final class Sim {
             op.item = new Item(I_ORB, 0);
             op.item.arg = C.TH_SNOW;
             g.debugGive(item);
+            g.hitStop = 0; // 跳过涟漪的冲击定帧
             g.update(DT, 0);
             if (!Hero.flying(g.dd.state)) fails.add("测试没飞起来：" + item);
             if (g.hasItem(I_ORB)) fails.add("起飞时应该收掉前方的水晶球：" + item);
@@ -1278,6 +1281,7 @@ public final class Sim {
             g.theme = g.themeFrom = C.TH_SPACE;
             g.gazeT = 1.5;
             g.debugGive(item);
+            g.hitStop = 0; // 跳过涟漪的冲击定帧
             boolean scared = false, sting = false;
             for (int i = 0; i < 6 * 120; i++) {
                 g.update(DT, 0, false);
@@ -1319,6 +1323,46 @@ public final class Sim {
      * 机器人真打 Boss：照常爬台阶、隔一会儿开一枪（模拟手动连点），dodge = 看到预警就躲。
      * 打出胜率和用时，检查难度在合理区间。
      */
+    /** 涟漪的冲击定帧，以及幸运果实在末世里：开打前不倒数，开打时台阶上冒出招式和生命 */
+    static void impactAndLuck(List<String> fails) {
+        Game g = bare(91);
+        g.debugGive(I_DRAGON);
+        if (!(g.hitStop > 0.05)) fails.add("拾取飞龙应有冲击定帧");
+        for (int i = 0; i < 30; i++) g.update(DT, 0);
+        if (g.hitStop > 0) fails.add("冲击定帧应很快结束");
+
+        g = new Game(new Rng(92));
+        g.H = 640;
+        g.reset();
+        g.giveFruit(I_LUCK, g.dd.x, g.dd.y);
+        g.debugLava();
+        double held = g.luckLeftT;
+        for (int i = 0; i < 120 * 40 && g.boss.phase != Boss.FIGHT; i++) {
+            g.dd.y = g.camY + g.H * 0.72;
+            g.dd.vy = -100;
+            g.update(DT, 0);
+            g.nEvents = 0;
+        }
+        if (g.boss.phase != Boss.FIGHT) fails.add("末世里 Boss 一直没开打");
+        if (!(g.luck && g.luckLeftT > held - 2.5)) fails.add("Boss 开打前幸运果实不应该白白倒数：" + held + " -> " + g.luckLeftT);
+        int skills = 0, life = 0;
+        for (Platform p : g.platforms) {
+            if (p.item == null) continue;
+            if (p.item.type >= I_LAVA_SPEAR && p.item.type <= I_LAVA_ULT) skills++;
+            if (p.item.type == I_LIFE) life++;
+        }
+        if (skills < 2 || life < 1) fails.add("带着幸运果实开打，台阶上应冒出招式和生命果实：" + skills + "," + life);
+        double before = g.luckLeftT;
+        for (int i = 0; i < 120; i++) {
+            g.dd.y = g.camY + g.H * 0.72;
+            g.dd.vy = -100;
+            g.dd.inv = 1;
+            g.update(DT, 0);
+            g.nEvents = 0;
+        }
+        if (!(g.luckLeftT < before - 0.8)) fails.add("开打以后幸运果实应当正常倒数");
+    }
+
     static void bossBalance(List<String> fails) {
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
@@ -1660,6 +1704,7 @@ public final class Sim {
         g.dd.y = g.dd.prevY = 400;
         g.dd.vy = -300;
         g.debugGive(I_DRAGON);
+        g.hitStop = 0; // 跳过涟漪的冲击定帧
         double minIntro = 9, maxVyIntro = 0, introReal = 0;
         int popStep = -1;
         for (int i = 0; i < 120 * 4; i++) {
@@ -1767,6 +1812,7 @@ public final class Sim {
         g.dd.x = 160;
         g.dd.y = g.dd.prevY = 500;
         g.debugGive(I_BLOOD);
+        g.hitStop = 0; // 跳过涟漪的冲击定帧
         int plats = 0, mons = 0;
         ArrayList<Platform> ps = new ArrayList<>();
         ArrayList<Monster> ms = new ArrayList<>();
