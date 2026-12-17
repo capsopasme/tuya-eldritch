@@ -178,6 +178,44 @@ def recolor(r, dh, sm, vm, white=0.0):
     return np.dstack([c.astype(np.uint8), r[:, :, 3]])
 
 
+PAD = 12  # 台阶贴图四周留给墨边和投影的空白（JadeArt.platform 里要对上）
+
+
+def outline(r):
+    """台阶从背景里“跳出来”：提亮提饱和、顶面描一道暖亮边、整圈深墨边、下面一团软投影"""
+    r = cv2.copyMakeBorder(r, PAD, PAD, PAD, PAD, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
+    col = r[:, :, :3].astype(np.float32)
+    al = r[:, :, 3].astype(np.float32) / 255
+    hsv = cv2.cvtColor(r[:, :, :3], cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.18, 0, 255)
+    hsv[:, :, 2] = np.clip(hsv[:, :, 2] * 1.16 + 8, 0, 255)
+    col = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
+    # 顶面亮边：自身实、往上几像素是空的地方
+    solid = (al > 0.5).astype(np.float32)
+    above = np.roll(solid, 5, axis=0)
+    rim = cv2.GaussianBlur(solid * (1 - above), (0, 0), 1.0)[:, :, None]
+    col = col * (1 - rim) + np.array([170, 255, 235], np.float32) * rim
+    ring = cv2.dilate((al * 255).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    ring = cv2.GaussianBlur(ring.astype(np.float32) / 255, (0, 0), 0.8)
+    shadow = np.roll(cv2.GaussianBlur(ring, (0, 0), 5), 5, axis=0) * 0.55
+    ink = np.array([10, 24, 8], np.float32)
+    under = np.maximum(ring * 0.96, shadow)
+    out_a = al + under * (1 - al)
+    out = (col * al[:, :, None] + ink * (under * (1 - al))[:, :, None]) / np.maximum(out_a, 1e-3)[:, :, None]
+    return np.clip(np.dstack([out, out_a * 255]) + 0.5, 0, 255).astype(np.uint8)
+
+
+def mute(a, sat, val, blur, tint=None, k=0.0):
+    """背景退后一层：降饱和、压暗、微微虚化"""
+    hsv = cv2.cvtColor(a, cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[:, :, 1] *= sat
+    hsv[:, :, 2] *= val
+    out = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
+    if tint is not None:
+        out = cv2.addWeighted(out, 1 - k, np.full_like(out, tint), k, 0)
+    return cv2.GaussianBlur(out, (0, 0), blur)
+
+
 def platforms(im, masks):
     X0, Y0, fg = masks[SPRITE_BOX]
     roi = im[Y0:Y0 + fg.shape[0] + 20, X0:X0 + fg.shape[1]]
@@ -189,14 +227,14 @@ def platforms(im, masks):
         if st[i, 4] > 25:
             keep[lab == i] = 255
     r = crop(np.dstack([roi, cv2.GaussianBlur(keep, (0, 0), 0.8)]), 1)
-    write('jade_plat', r, 94)
-    write('jade_plat_move', recolor(r, 48, 1.05, 1.08), 94)
+    write('jade_plat', outline(r), 94)
+    write('jade_plat_move', outline(recolor(r, 48, 1.05, 1.08)), 94)
     brown = recolor(r, -20, 1.1, 0.88)
     h, w = brown.shape[:2]
     for pts in ([(0.46, 0.04), (0.53, 0.16), (0.47, 0.27), (0.55, 0.40), (0.50, 0.55)], [(0.47, 0.27), (0.38, 0.36)]):
         cv2.polylines(brown, [np.array([(int(x * w), int(y * h)) for x, y in pts])], False, (14, 30, 46, 255), 3, cv2.LINE_AA)
-    write('jade_plat_brown', brown, 94)
-    write('jade_plat_white', recolor(r, 10, 0.25, 1.18, 0.30), 94)
+    write('jade_plat_brown', outline(brown), 94)
+    write('jade_plat_white', outline(recolor(r, 10, 0.25, 1.18, 0.30)), 94)
 
 
 def vine():
@@ -235,7 +273,9 @@ def vine():
 
 def arena_and_gust():
     a = load('风.png')
-    write('jade_arena', cv2.resize(a, (720, int(a.shape[0] * 720 / a.shape[1])), interpolation=cv2.INTER_AREA), 84)
+    ar = cv2.resize(a, (720, int(a.shape[0] * 720 / a.shape[1])), interpolation=cv2.INTER_AREA)
+    # 灵鹿的幻境是月夜：压成靛青，发光的招式和台阶才跳得出来
+    write('jade_arena', mute(ar, 0.82, 0.58, 1.0, (92, 40, 34), 0.26), 84)
     # 只要中间那股盘旋的风带：减去模糊底色，剩下的亮丝就是风
     col = loop(a[:, 250:620], 330, 1650, 240).astype(np.float32)
     pad = np.vstack([col[-100:], col, col[:100]])
@@ -253,7 +293,7 @@ def main():
     bg = load('背景.png')
     full, masks = segment(bg)
     platforms(bg, masks)
-    write('jade_bg', loop(clean(bg, full.copy()), 440, 1720, 240), 86)
+    write('jade_bg', mute(loop(clean(bg, full.copy()), 440, 1720, 240), 0.78, 0.74, 1.4, (60, 46, 14), 0.12), 86)
     s = load('灵种-露珠.png')
     p = black(s)
     write('jade_seed', shrink(crop(p[:, :s.shape[1] // 2]), 200), 92)

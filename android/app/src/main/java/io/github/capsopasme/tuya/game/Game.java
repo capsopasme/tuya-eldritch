@@ -392,6 +392,7 @@ public final class Game {
         p.h = C.PLAT_H;
         p.vx = p.fade = p.dip = p.dipV = 0;
         p.dead = false;
+        p.mirage = false;
         p.melt = -1;
         p.item = null;
         p.grow = 1;
@@ -955,6 +956,7 @@ public final class Game {
         if (!fly) orbPurged = false;
         else if (!orbPurged) purgeOrbs();
         double axis = clamp(axisIn, -1, 1);
+        if (jade.on && jade.deer.dreamT > 0) axis = -axis; // 庄周梦蝶：梦里左右是反的
         if (st == BLOOD && d.stateT < C.BLOOD_BURST) {
             // 入魔：披甲聚气时整个人定在半空（方向键不管用，原来的冲劲迅速卸掉），暗红能量正好聚在身上、不会和人分开
             axis = 0;
@@ -1006,8 +1008,13 @@ public final class Game {
             if (rico && d.vy < 0 && d.y - C.BODY_H < camY + 10) {
                 // 一头撞上屏幕顶：弹回来
                 d.y = camY + 10 + C.BODY_H;
-                d.vy = Math.min(620, -d.vy * 0.45);
+                d.vy = Math.min(380, -d.vy * 0.3);
+                if (!chill) d.ricoT = Math.min(d.ricoT, 0.3); // 撞完顶很快就能重新控住（畅快模式靠屏幕底部保底弹起）
                 jade.bonk(this, d.x, camY + 4, false);
+                if (jade.on) { // 撞得晕乎乎地飘下来：有时间看清台阶
+                    d.glide = C.GLIDE_T;
+                    d.glideCol = Hero.GL_GOLD;
+                }
             }
             if (d.vy > 0) landing();
         } else if (fly) {
@@ -1168,7 +1175,7 @@ public final class Game {
                     jade.bonk(this, left ? 0 : W, d.y - CENTER, true);
                 }
             }
-        } else if (st != BLACKHOLE && st != ABDUCTED && st != VINE && st != TUMBLE) {
+        } else if (st != BLACKHOLE && st != ABDUCTED && st != VINE) {
             if (d.x < 0) d.x += W;
             else if (d.x >= W) d.x -= W;
         }
@@ -1176,27 +1183,28 @@ public final class Game {
         recordComet();
         trailFx(dt);
 
-        if (d.state == NORMAL || flying(d.state) || d.state == BLINK || d.state == VINE || d.state == TUMBLE) fruits();
+        if (d.state == NORMAL || flying(d.state) || d.state == BLINK || d.state == VINE) fruits();
         if (d.state == NORMAL) {
             pickups();
             if (d.state == NORMAL) hazards();
         }
 
         // 相机只往上走，而且是缓动跟随，冲得太快时才硬拉住（飞龙时跟得更紧、把它放得更低，前方看得远）
-        boolean alive = d.state == NORMAL || flying(d.state) || d.state == BLINK || d.state == VINE || d.state == TUMBLE;
+        boolean alive = d.state == NORMAL || flying(d.state) || d.state == BLINK || d.state == VINE;
         if (alive) {
             boolean dr = d.state == DRAGON || d.state == BLOOD;
             double wantFrac = boss.active() || jade.deer.active() ? C.BOSS_CAM_FRAC : dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC;
             camFrac += (wantFrac - camFrac) * (dt == STEP ? EASE_CAM_FRAC : (1 - Math.exp(-2.2 * dt)));
             double target = d.y - H * camFrac;
             boolean loose = d.ricoT > 0 && d.state == NORMAL; // 弹壁时镜头追得慢，不硬拽
-            if (target < camY) {
+            boolean hung = d.state == VINE; // 缠在灵藤上时镜头不动：藤根留在原处，下面的台阶也还在
+            if (target < camY && !hung) {
                 double ny = camY + (target - camY) * (dt == STEP ? (dr ? EASE_DCAM : EASE_CAM) : (1 - Math.exp(-(dr ? C.DRAGON_CAM_K : C.CAM_K) * dt)));
                 camY = loose ? Math.max(ny, camY - C.RICO_CAM_V * dt) : ny;
             }
             double topLimit = d.y - H * C.CAM_TOP;
             // 神木里刚弹完壁人可能贴着屏幕顶：镜头快步追上，别瞬间跳过去
-            if (!loose && topLimit < camY) camY = jade.on ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
+            if (!loose && !hung && topLimit < camY) camY = jade.on ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
             maxH = Math.max(maxH, startY - d.y);
             score = (int) Math.floor(maxH / 2) + bonus;
         }
@@ -3134,6 +3142,10 @@ public final class Game {
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
             if (p.dead || p.grow < 0.35) continue;
+            if (p.mirage) { // 水中幻影：一脚踩空，散成蝴蝶
+                if (prev <= p.y + 0.01 && cur >= p.y && Math.abs(wrapDx(d.x, p.x)) <= p.w / 2 + C.FEET) jade.mirageBreak(this, p);
+                continue;
+            }
             if (prev <= p.y + 0.01 && cur >= p.y && Math.abs(wrapDx(d.x, p.x)) <= p.w / 2 + C.FEET) {
                 if (p.type == P_BROWN) brownHits.add(p);
                 else if (bestP == null || p.y < bestY) {
@@ -3948,6 +3960,11 @@ public final class Game {
     }
 
     /** 灵露攒满：风猛地一收，守木灵鹿踏风而来 */
+    /** 灵鹿现身时头顶放一只小恐龙 */
+    void jadeDino() {
+        placeAhead(I_DINO);
+    }
+
     void jadeSummon() {
         double x = W / 2, y = camY + Deer.HOVER_Y;
         flash = Math.max(flash, 0.4);
@@ -3969,6 +3986,35 @@ public final class Game {
         flashCol = 0xd8ffb0;
         ripple(x, y - camY, 0xd8ff9a);
         shockwave(x, y, 480, 5, 0xfff0a0, 1, 0.8, 0);
+    }
+
+    /** 镜花水月生效：屏幕里一部分台阶变成幻影 */
+    void jadeMirage(double p) {
+        jade.mirage(this, p);
+        ripple(W / 2, H * 0.62, 0x9fd8ff);
+        flash = Math.max(flash, 0.25);
+        flashCol = 0xb8e0ff;
+        shake = Math.max(shake, 6);
+    }
+
+    /** 被灵蝶碰到：入梦 */
+    void jadeDream(double x, double y) {
+        ripple(x, y, 0xd8a0ff);
+        flash = Math.max(flash, 0.34);
+        flashCol = 0xc890ff;
+        sfx(Snd.DEER);
+        burst(x, camY + y, 18, 0, 0, TAU, 60, 240, 40, 2.4, 2, 4.4, 0.4, 0.9, 10, SH_SSD, DREAM_SPARKS);
+    }
+
+    private static final int[] DREAM_SPARKS = {0xffffff, 0xd8a0ff, 0x90c8ff};
+    private static final int[] INK_SPARKS = {0x3a2a5a, 0x7a50b0, 0xc8a0ff};
+
+    /** 一鹿三影里的幻影碎掉（wrong = 打错了的那一头） */
+    void jadeShatter(double x, double y, boolean wrong) {
+        burst(x, camY + y, 26, 0, 0, TAU, 80, 320, 60, 2.4, 2.4, 5, 0.5, 1.0, 12, SH_SSD, wrong ? INK_SPARKS : DEER_SPARKS);
+        shockwave(x, camY + y, 340, 4, wrong ? 0x9060d0 : 0xd8ffb0, 1, 0.45, 0);
+        shake = Math.max(shake, 6);
+        sfx(wrong ? Snd.HURT : Snd.SPRING);
     }
 
     /** 子弹打在灵鹿身上 */
@@ -5242,9 +5288,9 @@ public final class Game {
                 found = true;
             }
         }
-        if (jade.deer.phase == Deer.FIGHT) {
-            tgX = jade.deer.x;
-            tgY = camY + jade.deer.y;
+        if (jade.deer.targetable()) {
+            tgX = jade.deer.targetX(dd.x);
+            tgY = camY + jade.deer.targetY(dd.x);
             double a = Math.atan2(tgY - by, tgX - bx), dd2 = Math.hypot(tgX - bx, tgY - by);
             if (a <= hi && a >= lo && dd2 < bd) {
                 bd = dd2;

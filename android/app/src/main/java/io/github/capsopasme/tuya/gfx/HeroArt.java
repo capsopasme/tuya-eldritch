@@ -268,7 +268,7 @@ public final class HeroArt {
         float ln = (float) d.lean;
         if (showing(d)) ln = ln * (1 - poseK(d)) - 0.13f * poseK(d);
         float roll = (float) d.roll;
-        float air = d.state == Hero.TUMBLE ? 1 : (float) d.leanAir;
+        float air = (float) d.leanAir;
         float footX = g.legs[1][0] * clamp(ln / 0.2f, -1, 1) * (1 - air);
         hasLean = Math.abs(ln) > 1e-4f;
         hasSpin = Math.abs(roll) > 1e-4f;
@@ -779,7 +779,7 @@ public final class HeroArt {
 
     /** 神木：撞晕了（蚊香眼 + 头顶转星星） */
     static boolean dizzy(Hero d) {
-        return d.dizzyT > 0 && (d.state == Hero.NORMAL || d.state == Hero.TUMBLE) && !showing(d) && !crying(d);
+        return d.dizzyT > 0 && d.state == Hero.NORMAL && !showing(d) && !crying(d);
     }
 
     private void dizzyFace(Hero d, Geom g, boolean three) {

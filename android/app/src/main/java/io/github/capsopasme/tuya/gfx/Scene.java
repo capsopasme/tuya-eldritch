@@ -298,6 +298,8 @@ public final class Scene {
     private boolean doomOn;
     /** 灵鹿身前的台阶画得透一点，别把它的脸挡住（只改透明度，踩法不变） */
     private float jadeSeeThrough = 1;
+    /** 幻影台阶现在有多“虚” 0..1 */
+    private float mirageFade;
 
     void platform(Canvas c, Platform pl, float x, int theme, double clockT) {
         Pen p = pen;
@@ -314,6 +316,12 @@ public final class Scene {
             c.scale(k, k, x, y);
         }
         p.setBmpAlpha(Pen.clamp255(a * p.ga));
+        // 灵鹿【镜花水月】：幻影台阶扭成水里的影子；快失效时慢慢凝实
+        if (mirageFade > 0 && pl.mirage && theme == C.TH_JADE
+                && themes.jade.mirage(pl.type, x, y, (float) pl.w, a * p.ga, mirageFade, (float) clockT)) {
+            if (grow < 1) c.restore();
+            return;
+        }
         if (theme != C.TH_JADE || doomOn || !themes.jade.platform(pl.type, x, y, (float) pl.w, a * p.ga))
             sprites.platform(c, theme, pl.type, x - (float) pl.w / 2, y, p, doomOn);
         Item it = pl.item;
@@ -552,16 +560,15 @@ public final class Scene {
         if (!noBlink && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         Canvas hc = pen.c;
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
-        if (d.state == Hero.TUMBLE || sq != 0) {
+        if (sq != 0) {
             float cy = y - (float) C.CENTER;
             hc.save();
-            if (d.state == Hero.TUMBLE) hc.scale(0.8f, 0.8f, x, cy);
-            else hc.scale(d.squashWall ? 1 - sq : 1 + sq, d.squashWall ? 1 + sq : 1 - sq, x, cy);
+            hc.scale(d.squashWall ? 1 - sq : 1 + sq, d.squashWall ? 1 + sq : 1 - sq, x, cy);
             heroAt(d, x, y);
             hc.restore();
         } else heroAt(d, x, y);
         if (noBlink && invNormal) drawInvWard(d, x, y);
-        if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED && d.state != Hero.VINE && d.state != Hero.TUMBLE && d.ricoT <= 0) {
+        if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED && d.state != Hero.VINE && d.ricoT <= 0) {
             // 走到屏幕边缘时另一侧也画一份（飞翼张开或章鱼触手伸展时边距跟着放大）
             float edge = d.state == Hero.DRAGON ? DragonArt.EDGE
                     : (Hero.winged(d.state) ? 84 : d.state == Hero.OCTOPUS ? 72 : 52) * HeroArt.HS;
@@ -1625,6 +1632,8 @@ public final class Scene {
                 themes.jade.deer(g, clock);
                 bc.restore();
             }
+            double mt = g.jade.on ? g.jade.deer.mirageT : 0;
+            mirageFade = mt > 0 ? (float) Math.max(0, Math.min(1, g.jade.deer.mirageAge / 0.35)) : g.jade.on ? 1 : 0;
             for (int i = 0, n = g.platforms.size(); i < n; i++) {
                 Platform pl = g.platforms.get(i);
                 if (pl.y > top && pl.y < bot) {
@@ -1639,7 +1648,7 @@ public final class Scene {
                         float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
                         if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
                     }
-                    jadeSeeThrough = th == C.TH_JADE && g.jade.deer.active()
+                    jadeSeeThrough = th == C.TH_JADE && g.jade.deer.active() && g.jade.deer.split < 0
                             && Math.abs(x - g.jade.deer.x) < 100 && pl.y - cam < g.jade.deer.y + 74 ? 0.5f : 1;
                     platform(bc, pl, x, th, clock);
                 }

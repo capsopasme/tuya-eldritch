@@ -97,6 +97,8 @@ public final class Entities {
         public int type;
         public double x, y, w = C.PLAT_W, h = C.PLAT_H, vx, fade, dip, dipV, px;
         public boolean dead;
+        /** 神木灵鹿【镜花水月】：这块是水中幻影，踩上去会落空 */
+        public boolean mirage;
         /** 新长出来的枝叶长到几成（<= 0 = 还没冒头） */
         public double grow = 1;
         /** 血遁的化灰冲击波还有多少秒到这里（< 0 = 没被波及）；到点整块脱落成墨粉 */

@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 public final class Sim {
     static final double DT = 1.0 / 120;
-    static final String[] STATES = {"normal", "propeller", "jetpack", "wings", "darkwings", "dead", "blackhole", "abducted", "fell", "gone", "dragon", "cloak", "octopus", "blood", "blink", "vine", "tumble"};
+    static final String[] STATES = {"normal", "propeller", "jetpack", "wings", "darkwings", "dead", "blackhole", "abducted", "fell", "gone", "dragon", "cloak", "octopus", "blood", "blink", "vine"};
     static final String[] SND = {"jump", "spring", "tramp", "break", "shoot", "hit", "mdie", "stomp", "pickup", "prop", "jet", "wings",
             "darkwings", "darkflap", "flap", "smash", "fall", "hole", "abduct", "over", "click",
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
@@ -100,6 +100,12 @@ public final class Sim {
             }
             double ax = Bot.axis(g);
             Bot.shoot(g);
+            // 神木里得会打灵鹿，不然机器人会一直困在那一场里，量不出爬高
+            if (g.jade.grip != null && g.jade.grip.gold) g.shootUp();
+            if (g.jade.deer.active()) {
+                ax = Bot.dodgeDeer(g, ax);
+                if (g.jade.deer.phase == Deer.FIGHT && steps % 24 == 0) g.shootUp();
+            }
             g.update(DT, ax);
             g.nEvents = 0;
             steps++;
@@ -1387,6 +1393,53 @@ public final class Sim {
         g.nEvents = 0;
     }
 
+    /** 一团已经发狂、停在原地的风滚草 */
+    private static Game wildWeed(int seed) {
+        Game g = jadeGame(seed, false);
+        g.platforms.clear();
+        g.jade.spawnWeed(g, g.camY + g.H * 0.4);
+        g.jade.weedX = 160;
+        g.jade.goWild(g);
+        g.jade.weedVx = g.jade.weedVy = 0;
+        for (int i = 0; i < 240; i++) {
+            g.dd.x = 30;
+            g.dd.y = g.camY + g.H * 0.8;
+            g.dd.vy = -30;
+            g.dd.inv = 1;
+            step(g, 0);
+        }
+        g.dd.inv = 0;
+        g.dd.shield = 0;
+        return g;
+    }
+
+    /** 把主角悬在场地中下部，不让他掉下去也不让他挨打 */
+    private static void park(Game g) {
+        g.dd.y = g.camY + g.H * 0.6;
+        g.dd.vy = -60;
+        g.dd.inv = 1;
+    }
+
+    /** 清掉灵鹿场上的东西，准备单独看一招 */
+    private static void calm(Game g) {
+        Deer d = g.jade.deer;
+        d.hp = d.maxHp;
+        d.rage = false;
+        d.hearts = 3;
+        d.tired = 0;
+        d.ultT = -1;
+        d.split = -1;
+        d.dreamT = 0;
+        d.atkCd = 99;
+        for (Deer.Fly f : d.flies) f.on = false;
+        for (Deer.Stroke st : d.strokes) st.on = false;
+        g.dd.x = C.W / 2;
+        g.dd.vx = 0;
+        g.dd.ricoT = 0;
+        g.dd.shield = 0;
+        park(g);
+    }
+
     /** 翡翠风暴 · 神木：风、灵藤、风滚草、荆棘、专属道具、守木灵鹿，以及机器人能不能稳定通关 */
     static void jade(List<String> fails) {
         Game g = jadeGame(5, false);
@@ -1449,7 +1502,7 @@ public final class Sim {
         for (int seed = 1; seed <= 40; seed++) {
             g = jadeGame(seed * 13, false);
             boolean tap = seed <= 20;
-            Jade.Vine v = g.jade.spawnVine(g, g.camY + g.H * 0.55);
+            Jade.Vine v = g.jade.spawnVine(g, g.camY + g.H * 0.3);
             g.jade.grab(g, v);
             boolean sent = false;
             double held = 0, vy = 0;
@@ -1475,7 +1528,7 @@ public final class Sim {
                 if (vy > -1100) fails.add("金光时脱手应当冲天：" + vy);
                 tapped++;
             } else if (vy < -1100) flung++;
-            else if (vy > 500) down2++;
+            else if (vy > 250) down2++;
             boolean dizzy = false;
             for (int i = 0; i < 120 * 2 && g.phase == Game.PLAY; i++) {
                 step(g, 0);
@@ -1492,27 +1545,59 @@ public final class Sim {
         if (flung < 4 || down2 < 4) fails.add("灵藤应当有时往上抛、有时往下甩：" + flung + "/" + down2);
         if (walls < 12) fails.add("甩飞以后应当经常撞边：" + walls);
 
-        // 风滚草：钻进去变弹弹球，一路往上蹦，时间到了爆开带护盾
+        // 灵藤：平时蜷着够不远；隔一会儿收紧、探出去，探到了才抓得住
+        g = jadeGame(8, false);
+        g.platforms.clear();
+        Jade.Vine iv = g.jade.spawnVine(g, g.camY + g.H * 0.5);
+        double reachX = iv.side < 0 ? 165 : C.W - 165, restFar = 0, waited = 0;
+        boolean tensed = false;
+        while (g.jade.grip == null && waited < 12) {
+            g.dd.x = reachX;
+            g.dd.y = iv.ry + C.CENTER;
+            g.dd.vx = g.dd.vy = 0;
+            g.dd.inv = 0;
+            g.platforms.clear();
+            step(g, 0);
+            waited += DT;
+            tensed |= iv.mode == Jade.V_TENSE;
+            if (g.jade.grip == null && iv.mode == Jade.V_REST) restFar = Math.max(restFar, Math.hypot(iv.tx - iv.rx, iv.ty - iv.ry));
+        }
+        if (restFar > 110) fails.add("灵藤蜷着的时候不应该伸得那么远：" + Math.round(restFar));
+        if (!tensed || g.jade.grip != iv) fails.add("灵藤应当先收紧再探出来抓人：" + waited);
+
+        // 风眼 -> 风滚草滚进去发狂，满场乱撞，最后自己散架
         g = jadeGame(9, false);
-        g.jade.enterBall(g);
-        y0 = g.dd.y;
-        double tb = 0;
-        while (g.dd.state == Hero.TUMBLE && tb < 8) {
-            step(g, Math.sin(tb * 2));
-            tb += DT;
-            if (g.dd.x < 0 || g.dd.x > C.W) fails.add("草球不应该滚出屏幕");
-        }
-        if (tb < 3 || tb > 5 || g.dd.state != Hero.NORMAL || g.dd.shield <= 0 || y0 - g.dd.y < 500)
-            fails.add(String.format(Locale.ROOT, "草球应当弹 4 秒、爬高、带护盾出来：%.1fs %.0f", tb, y0 - g.dd.y));
-        // 草球自己会滚进画面
-        g = jadeGame(10, false);
-        boolean seen = false;
-        for (int i = 0; i < 120 * 90 && !seen; i++) {
+        g.jade.spawnCore(g);
+        boolean went = false, over = false;
+        for (int i = 0; i < 120 * 20 && !over; i++) {
+            g.dd.x = 20;
+            g.dd.y = g.camY + g.H * 0.92;
+            g.dd.vy = -30;
             g.dd.inv = 1;
-            step(g, Bot.axis(g));
-            seen = g.jade.weedOn || g.dd.state == Hero.TUMBLE;
+            step(g, 0);
+            if (g.jade.wild > 0) {
+                went = true;
+                if (g.jade.weedX < 0 || g.jade.weedX > C.W) fails.add("发狂的风滚草不应该滚出屏幕");
+            } else over = went;
         }
-        if (!seen) fails.add("爬一阵应当有风滚草滚过来");
+        if (!went || !over) fails.add("风滚草应当碰到风眼发狂，一阵后散架：" + went + "/" + over);
+        // 有福：从上面踩中
+        g = wildWeed(10);
+        g.jade.dew = 5;
+        g.dd.x = g.jade.weedX;
+        g.dd.y = g.jade.weedY - 20 + C.CENTER;
+        g.dd.vy = 300;
+        step(g, 0);
+        if (g.dd.shield <= 0 || g.jade.dew < 7 || g.dd.vy > -900 || g.jade.weedOn) fails.add("踩中发狂的风滚草应当是福：" + g.jade.dew + " " + g.dd.vy);
+        // 有祸：被它撞上
+        g = wildWeed(11);
+        g.jade.dew = 10;
+        g.dd.x = g.jade.weedX + 25;
+        g.dd.y = g.jade.weedY + C.CENTER + 4;
+        g.dd.vy = -100;
+        g.dd.inv = 0;
+        step(g, 0);
+        if (g.jade.dew != 7 || g.dd.dizzyT <= 0) fails.add("被发狂的风滚草撞上应当掉灵露、发晕：" + g.jade.dew);
 
         // 荆棘：撞上弹开、掉三滴灵露、发晕
         g = jadeGame(11, false);
@@ -1534,33 +1619,129 @@ public final class Sim {
             step(g, 0);
         }
         if (g.jade.deer.phase != Deer.FIGHT) fails.add("灵鹿现身后应当开打");
-        for (int type = Deer.A_BLADE; type <= Deer.A_ULT; type++) {
-            for (Deer.Atk a : g.jade.deer.atks) a.on = false;
-            g.jade.deer.ultT = -1;
-            g.jade.deer.tired = 0;
-            g.jade.deer.hearts = 3;
-            g.jade.deer.atkCd = 99;
-            g.dd.x = C.W / 2;
-            g.dd.y = g.camY + g.H * 0.6;
-            g.dd.inv = 0;
-            g.dd.shield = 0;
-            if (type == Deer.A_ULT) { // 站在风柱必落的那一道
-                g.jade.deer.attack(g, type);
-                int k = g.jade.deer.safe[0] >= 2 ? 0 : Deer.LANES - 1;
-                g.dd.x = (k + 0.5) * Deer.LANE_W;
-            } else g.jade.deer.attack(g, type);
-            boolean hit = false;
-            for (int i = 0; i < 120 * 4 && !hit; i++) {
-                g.dd.y = g.camY + g.H * 0.6;
-                g.dd.vy = -60;
+        boolean dinoUp = g.dd.dino;
+        for (Platform p : g.platforms) dinoUp |= p.item != null && p.item.type == I_DINO;
+        if (!dinoUp) fails.add("灵鹿现身后应当照样有恐龙坐骑可骑");
+        Deer deer = g.jade.deer;
+
+        // 镜花水月：一部分台阶变成幻影，真台阶之间仍然跳得上去；踩幻影会落空
+        calm(g);
+        deer.attack(g, Deer.A_MIRROR);
+        for (int i = 0; i < 120 * 1.4; i++) {
+            park(g);
+            step(g, 0);
+        }
+        int fake = 0;
+        Platform victim = null;
+        double[] ys = new double[g.platforms.size()];
+        int nr = 0;
+        for (Platform p : g.platforms) {
+            if (p.y < g.camY || p.y > g.camY + g.H) continue;
+            if (p.mirage) {
+                fake++;
+                victim = p;
+            } else if (!p.dead && p.type != Entities.P_BROWN) ys[nr++] = p.y;
+        }
+        java.util.Arrays.sort(ys, 0, nr);
+        for (int i = 1; i < nr; i++) if (ys[i] - ys[i - 1] > 180) fails.add("幻影抽掉以后真台阶间距太大：" + Math.round(ys[i] - ys[i - 1]));
+        if (fake == 0) fails.add("镜花水月应当造出幻影台阶");
+        else {
+            g.dd.x = victim.x;
+            g.dd.y = victim.y - 4;
+            g.dd.vy = 500;
+            g.dd.vx = 0;
+            for (int i = 0; i < 4; i++) step(g, 0);
+            if (!victim.dead || g.dd.vy < 0) fails.add("踩上幻影台阶应当落空");
+        }
+        for (int i = 0; i < 120 * 7; i++) {
+            park(g);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        for (Platform p : g.platforms) if (p.mirage && !p.dead) {
+            fails.add("幻影过一阵应当消失");
+            break;
+        }
+
+        // 庄周梦蝶：被蝴蝶碰到 -> 左右颠倒
+        calm(g);
+        deer.attack(g, Deer.A_DREAM);
+        for (int i = 0; i < 120 * 5 && deer.dreamT <= 0; i++) {
+            Deer.Fly f = deer.flies[0];
+            if (f.on && f.t > 0.6) {
+                g.dd.x = f.x;
+                g.dd.y = g.camY + f.y + C.CENTER;
+                g.dd.inv = 0;
+                g.dd.shield = 0;
+            } else park(g);
+            g.dd.vy = 0;
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        if (deer.dreamT <= 0) fails.add("碰到灵蝶应当入梦");
+        g.dd.vx = 0;
+        for (int i = 0; i < 24; i++) {
+            park(g);
+            step(g, 1);
+        }
+        if (g.dd.vx >= 0) fails.add("入梦时左右应当颠倒：" + g.dd.vx);
+
+        // 一鹿三影：打中真身几下让它失神；打错会放出墨蝶
+        for (int round = 0; round < 2; round++) {
+            calm(g);
+            deer.attack(g, Deer.A_TRIPLE);
+            for (int i = 0; i < 120 * 8 && deer.split != Deer.S_SEEK; i++) {
+                park(g);
+                deer.atkCd = 99;
+                step(g, 0);
+            }
+            if (deer.split != Deer.S_SEEK) {
+                fails.add("分身换位后应当停下让人认");
+                break;
+            }
+            if (round == 0) {
+                int hp0 = deer.hp;
+                for (int i = 0; i < 12 && deer.split == Deer.S_SEEK; i++)
+                    deer.hitBody(g, deer.clones[deer.real].x, deer.clones[deer.real].y, 1);
+                if (deer.split >= 0 || deer.tired <= 0 || deer.hp >= hp0) fails.add("认对真身应当让它失神");
+            } else {
+                Deer.Clone wrong = deer.clones[(deer.real + 1) % 3];
+                int hp1 = deer.hp;
+                deer.hitBody(g, wrong.x, wrong.y, 1);
+                int dark = 0;
+                for (Deer.Fly f : deer.flies) if (f.on && f.dark) dark++;
+                if (wrong.on || dark == 0 || deer.hp != hp1) fails.add("打错分身应当放出墨蝶、不掉血");
+            }
+        }
+
+        // 月下流花：待在真的那道上会挨打，站中间没事
+        for (int round = 0; round < 2; round++) {
+            calm(g);
+            deer.attack(g, Deer.A_ULT);
+            for (int i = 0; i < 120 * 9 && deer.ultT >= 0; i++) {
+                park(g);
+                if (round == 0) {
+                    for (Deer.Stroke s : deer.strokes)
+                        if (s.on && s.real && s.t > 1) g.dd.x = Deer.strokeX(s, g.dd.y - C.CENTER - g.camY);
+                    g.dd.inv = 0;
+                    g.dd.shield = 0;
+                } else {
+                    g.dd.x = C.W / 2;
+                    g.dd.inv = 0;
+                    g.dd.shield = 0;
+                }
                 double x = g.dd.x;
                 step(g, 0);
                 g.dd.x = x;
                 g.dd.vx = 0;
-                hit = g.jade.deer.hearts < 3;
-                g.jade.deer.atkCd = 99;
+                deer.atkCd = 99;
+                if (round == 0 && deer.hearts < 3) break;
+                if (round == 1 && deer.hearts < 3 && !deer.rage) {
+                    fails.add("月下流花站在两道中间不应该挨打");
+                    break;
+                }
             }
-            if (!hit) fails.add("灵鹿第 " + type + " 招打不中站着不动的人");
+            if (round == 0 && deer.hearts >= 3) fails.add("月下流花绽开时应当打得中人");
         }
         g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
         for (int i = 0; i < 120 * 12 && g.theme == C.TH_JADE; i++) {

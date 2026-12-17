@@ -12,9 +12,9 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
  * 【翡翠风暴 · 神木】：一张带专属规则的地图，没有普通怪物和黑洞。
  *
  * 风 —— 不是匀速的：风向和力道一直在变，强上升气流能把下坠中的主角一点点托住、再吹回天上；
- * 灵藤 —— 撞上它会被缠住当鞭子甩：藤梢发金光时点屏幕脱手就借力冲天，发红光是要往下抽了；
+ * 灵藤 —— 平时蜷成一团，隔一会儿像章鱼触手那样朝人探出来；被缠住后先卷起蓄力再甩出，整条藤镶金边时点屏幕就借力冲天；
  *        甩出去以后屏幕四边是弹的，像台球一样撞来撞去，撞晕了冒星星；
- * 风滚草 —— 追着风滚过来，钻进去就变成一颗弹弹球，一路往上蹦、吸走灵露、碾碎荆棘；
+ * 风眼与风滚草 —— 风眼是风最猛的一团；风滚草碰到它就发狂满场乱弹、吞灵露：从上面踩中是福，被它撞上是祸；
  * 荆棘 —— 随风飘的刺丛，撞上弹开、掉几滴灵露；
  * 灵露攒满后守木灵鹿现身（见 {@link Deer}），打赢它神木开花，回到原来的地图。
  */
@@ -29,22 +29,34 @@ public final class Jade {
     public static final double WIND_MAX = 190;
 
     // ---------- 灵藤 ----------
-    public static final int VINES = 3, VINE_PTS = 17;
-    /** 藤梢的抓取半径、缠住以后最多甩几下 */
-    public static final double VINE_GRAB = 25;
+    public static final int VINES = 3, VINE_PTS = 28;
+    /** 整条藤舒展开有多长、伸出来时能抓住人的半径、蜷起来时卷得多紧 */
+    public static final double VINE_LEN = 228, VINE_GRAB = 21, COIL_K = 4.4;
+    /** 待机时的动作：蜷着 / 收紧蓄力（预兆）/ 探出 / 伸直停住 / 缩回 */
+    public static final int V_REST = 0, V_TENSE = 1, V_REACH = 2, V_HOLD = 3, V_RECOIL = 4;
+    public static final double TENSE_T = 0.5, REACH_T = 0.42, RECOIL_T = 0.75;
+    /** 缠住以后：收卷蓄力 -> 甩出 -> 伸直顿一下 */
+    public static final double COIL_T = 0.5, STRIKE_T = 0.54, SNAP_T = 0.2;
+    private static final int H_COIL = 0, H_STRIKE = 1, H_SNAP = 2;
 
     public static final class Vine {
         public boolean on, held, gone;
+        /** 根在屏幕哪一侧（-1 左，1 右） */
         public int side;
-        /** 根（屏幕外）、梢、中段控制点（世界坐标） */
-        public double rx, ry, tx, ty, cx, cy, cvx, cvy, hx, hy;
+        /** 根、梢（世界坐标）、梢点速度 */
+        public double rx, ry, tx, ty, vx, vy;
         public double age, phase, away;
-        /** 甩动：第几下 / 共几下 / 这一下走了多久、多长；梢点走一条随机三次曲线 */
+        /** 根部朝向（弧度）、舒展程度（0 = 蜷成团，1 = 完全伸直，< 0 = 收得更紧）、往哪边卷 */
+        public double th, ext, curl;
+        /** V_* 或缠住后的 H_*，以及它走了多久 */
+        public int mode;
+        public double mt;
+        double mdur, th0, th1, thAnti, ext0;
         int lash, lashes;
-        double lt, dur, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y;
-        /** 梢点速度 */
-        public double vx, vy;
-        /** 现在点屏幕能借力冲天（金光） / 这一下是往下抽的终结一击（红光） */
+        boolean upward;
+        /** 抓住时主角离藤梢有多远（很快收到梢上） */
+        double gx, gy;
+        /** 现在点屏幕能借力冲天（金边） / 这一下是往下抽的终结一击（红边） */
         public boolean gold, red;
         /** 画面用：整条藤的采样点（根 -> 梢，世界坐标） */
         public final float[] pts = new float[VINE_PTS * 2];
@@ -54,12 +66,22 @@ public final class Jade {
     /** 正缠着主角的那一根（没有 = null） */
     public Vine grip;
 
+    // ---------- 风眼 ----------
+    /** 风最猛的那一团：人进去会被卷着往上送，风滚草碰到会发狂 */
+    public static final double CORE_R = 40, CORE_LIFE = 8;
+    public boolean coreOn;
+    public double coreX, coreY, coreAge;
+    private double coreHome, nextCoreT;
+    private boolean coreWeed;
+
     // ---------- 风滚草 ----------
     public static final double WEED_R = 22;
     public boolean weedOn;
     public double weedX, weedY, weedVx, weedVy, weedFloor, weedRot, weedAge;
-    /** 主角钻在草球里剩多少秒（> 0 时主角是 Hero.TUMBLE） */
-    public double ballT, ballDur, ballRot, ballHit = 9;
+    /** 发狂还剩几秒（> 0 时满场乱弹）、吞了几滴灵露、离上一次弹撞多久 */
+    public double wild, weedSquash = 9;
+    public int eaten;
+    private double weedCool;
 
     // ---------- 荆棘 ----------
     public static final int THORNS = 4;
@@ -91,7 +113,7 @@ public final class Jade {
     /** 进图之前的场景，开完花回去 */
     int back;
     private int petalN;
-    private double nextVineY, nextWeedY, nextThornY;
+    private double nextVineY, nextWeedY, nextThornY, nextDinoY;
 
     private static final int[] DEW_COLS = {0xffffff, 0xc8ffe6, 0x5dffb0, 0x2fe0c8};
     private static final int[] LEAF_COLS = {0x7dffa8, 0x3fd880, 0xd8ffb0, 0x2fb89a};
@@ -119,8 +141,9 @@ public final class Jade {
         for (Thorn t : thorns) t.on = false;
         grip = null;
         weedOn = false;
-        ballT = 0;
-        ballHit = 9;
+        wild = 0;
+        coreOn = false;
+        nextCoreT = 6;
     }
 
     /** 风有多大 0..1（画面用） */
@@ -157,11 +180,12 @@ public final class Jade {
         wind = up = 0;
         bloomT = -1;
         Hero d = g.dd;
-        if (d.state == Hero.VINE || d.state == Hero.TUMBLE) d.state = Hero.NORMAL;
+        if (d.state == Hero.VINE) d.state = Hero.NORMAL;
+        if (d.dino) g.dinoLeave(false); // 恐龙只陪到这儿
         d.ricoT = 0;
         clearToys();
         deer.reset();
-        for (Platform p : g.platforms) if (p.item != null && !p.item.used && jadeItem(p.item.type)) g.drop(p);
+        for (Platform p : g.platforms) if (p.item != null && !p.item.used && (jadeItem(p.item.type) || p.item.type == I_DINO)) g.drop(p);
     }
 
     /** 神木里新长出来的台阶上放什么。幸运果实：灵露和专属道具都更多 */
@@ -179,6 +203,11 @@ public final class Jade {
         else if (r < (a += lucky ? 0.012 : fight ? 0.008 : 0.003)) it = I_LIFE;
         else if (r < (a += 0.045)) it = I_SPRING;
         else if (r < a + 0.015) it = I_TRAMP;
+        // 灵鹿战里小恐龙也来帮忙（喷的火球双倍伤害，还能替你挨一下）
+        if (fight && !g.dd.dino && p.y < nextDinoY && !g.hasItem(I_DINO)) {
+            it = I_DINO;
+            nextDinoY = p.y - 1500;
+        }
         if (it >= 0) place(g, p, it);
     }
 
@@ -200,23 +229,27 @@ public final class Jade {
         for (Vine k : vines) if (!k.on) v = k;
         if (v == null) return null;
         v.on = true;
-        v.held = v.gone = false;
+        v.held = v.gone = v.gold = v.red = false;
         v.side = g.rand(0, 1) < 0.5 ? -1 : 1;
-        v.rx = v.side < 0 ? -26 : W + 26;
-        v.ry = y - 46;
-        v.hx = v.side < 0 ? g.rand(96, 158) : W - g.rand(96, 158);
-        v.hy = y + g.rand(4, 34);
-        v.tx = v.hx;
-        v.ty = v.hy;
-        v.cx = (v.rx + v.tx) / 2;
-        v.cy = v.ry - 30;
-        v.cvx = v.cvy = v.vx = v.vy = 0;
+        v.rx = v.side < 0 ? -8 : W + 8;
+        v.ry = y - 30;
+        v.th = angle(v, g.rand(-0.45, 0.45));
+        v.curl = g.rand(0, 1) < 0.5 ? -1 : 1;
+        v.ext = 0.05;
+        v.mode = V_REST;
+        v.mt = 0;
+        v.mdur = g.rand(0.4, 1.0);
+        v.vx = v.vy = 0;
         v.age = 0;
         v.away = 0;
         v.phase = g.rand(0, C.TAU);
-        v.gold = v.red = false;
         shape(v);
         return v;
+    }
+
+    /** 仰角（负 = 向上）换成这根藤的绝对朝向 */
+    private static double angle(Vine v, double elev) {
+        return v.side < 0 ? elev : C.PI - elev;
     }
 
     void spawnThorn(Game g, double y) {
@@ -232,17 +265,36 @@ public final class Jade {
         }
     }
 
-    /** 风滚草从上风口滚进画面 */
+    void spawnCore(Game g) {
+        coreOn = true;
+        coreAge = 0;
+        coreWeed = false;
+        coreHome = g.rand(95, W - 95);
+        coreX = coreHome;
+        coreY = g.camY + g.H * g.rand(0.24, 0.42);
+        g.sfx(Snd.WIND);
+    }
+
+    /** 风眼现在有多浓 0..1 */
+    public double coreK() {
+        return coreOn ? clamp(Math.min(coreAge / 0.7, (CORE_LIFE - coreAge) / 0.7), 0, 1) : 0;
+    }
+
+    /** 风滚草从上风口滚进画面（有风眼时朝着风眼滚） */
     void spawnWeed(Game g, double y) {
         weedOn = true;
-        int dir = wind < 0 ? -1 : 1;
+        int dir = coreOn ? (coreX > W / 2 ? 1 : -1) : wind < 0 ? -1 : 1;
         weedX = dir > 0 ? -WEED_R : W + WEED_R;
-        weedVx = dir * g.rand(62, 92);
-        weedFloor = y + 40;
-        weedY = y;
-        weedVy = -120;
+        weedVx = dir * g.rand(72, 100);
+        weedY = coreOn ? coreY + g.rand(-20, 20) : y;
+        weedFloor = weedY + 30;
+        weedVy = -90;
         weedRot = 0;
         weedAge = 0;
+        wild = 0;
+        eaten = 0;
+        weedCool = 0;
+        weedSquash = 9;
     }
 
     private void place(Game g, Platform p, int type) {
@@ -263,14 +315,18 @@ public final class Jade {
     void summon(Game g) {
         Hero d = g.dd;
         if (d.state == Hero.VINE) release(g, 0, -900);
-        if (d.state == Hero.TUMBLE) burstBall(g);
         for (Vine v : vines) if (v.on) v.gone = true;
         for (Thorn t : thorns) t.on = false;
         weedOn = false;
+        wild = 0;
+        coreOn = false;
         // 台阶上剩下的灵露收掉，Boss 战里不再需要
         for (Platform p : g.platforms) if (p.item != null && !p.item.used && p.item.type >= I_DEW && p.item.type <= I_PEARL) g.drop(p);
         deer.start(g);
         g.jadeSummon();
+        // 头顶立刻放一只小恐龙
+        nextDinoY = d.y - 1500;
+        if (!d.dino) g.jadeDino();
     }
 
     /** 灵鹿退场：神木开花 */
@@ -350,7 +406,6 @@ public final class Jade {
         age += dt;
         dewT += dt;
         strikeT += dt;
-        ballHit += dt;
         for (Platform p : g.platforms) if (p.grow < 1) p.grow = Math.min(1, p.grow + dt * 3.2);
         if (bloomT >= 0) {
             bloomT += dt;
@@ -367,6 +422,7 @@ public final class Jade {
         }
         weather(g, dt);
         deer.step(g, dt);
+        stepCore(g, dt);
         stepVines(g, dt);
         stepWeed(g, dt);
         stepThorns(g, dt);
@@ -427,62 +483,126 @@ public final class Jade {
     }
 
     // ---------- 灵藤 ----------
+    private static double smooth(double u) {
+        u = clamp(u, 0, 1);
+        return u * u * (3 - 2 * u);
+    }
+
+    /** 最小加加速度曲线：起步和收尾都很柔，中段快——活物伸手就是这个样子 */
+    private static double jerk(double u) {
+        u = clamp(u, 0, 1);
+        return u * u * u * (10 + u * (-15 + 6 * u));
+    }
+
     private void stepVines(Game g, double dt) {
         Hero d = g.dd;
         for (Vine v : vines) {
             if (!v.on) continue;
             v.age += dt;
-            if (v.held) whip(g, v, dt);
-            else {
-                if (v.gone) {
-                    // 松手以后缩回屏幕外
-                    v.away += dt;
-                    double k = Math.min(1, dt * 3.4);
-                    v.tx += (v.rx - v.tx) * k;
-                    v.ty += (v.ry - v.ty) * k;
-                    if (v.away > 1.1) v.on = false;
-                } else {
-                    // 平时：像有灵气一样自己缓缓游动，风大时被吹歪
-                    double a = v.age * 1.9 + v.phase;
-                    double wantX = v.hx + Math.sin(a) * 17 + Math.sin(a * 2.3) * 6 + wind * 0.11;
-                    double wantY = v.hy + Math.cos(a * 1.4) * 13 - up * 26;
-                    v.tx += (wantX - v.tx) * Math.min(1, dt * 5);
-                    v.ty += (wantY - v.ty) * Math.min(1, dt * 5);
-                    if (d.state == Hero.NORMAL && d.inv <= 0.01 && v.age > 0.3 && grip == null && g.phase == Game.PLAY && touches(v, d)) grab(g, v);
-                }
+            if (v.held) {
+                whip(g, v, dt);
+                continue;
             }
-            // 中段拖在后面：弹簧跟随“根和梢的中点”，甩起来才有鞭子的滞后感
-            double len = Math.hypot(v.tx - v.rx, v.ty - v.ry);
-            double bend = Math.sin(v.age * 2.2 + v.phase) * 26;
-            double mx = (v.rx + v.tx) / 2 + bend * 0.4;
-            double my = (v.ry + v.ty) / 2 - 24 - Math.max(0, 190 - len) * 0.5 + bend;
-            v.cvx += ((mx - v.cx) * 90 - v.cvx * 9) * dt;
-            v.cvy += ((my - v.cy) * 90 - v.cvy * 9) * dt;
-            v.cx += v.cvx * dt;
-            v.cy += v.cvy * dt;
+            v.mt += dt;
+            if (v.gone) {
+                // 松手以后蜷回去、缩进画面外
+                v.away += dt;
+                v.ext += (-0.1 - v.ext) * Math.min(1, dt * 6);
+                v.rx += v.side * 190 * v.away * dt;
+                shape(v);
+                if (v.away > 1) v.on = false;
+                continue;
+            }
+            idle(g, v);
+            double px = v.tx, py = v.ty;
             shape(v);
-            if (!v.held && v.ry - g.camY > g.H + 160) v.on = false;
+            if (dt > 0) {
+                v.vx = (v.tx - px) / dt;
+                v.vy = (v.ty - py) / dt;
+            }
+            boolean reaching = v.mode == V_REACH && v.ext > 0.35 || v.mode == V_HOLD || v.mode == V_RECOIL && v.ext > 0.65;
+            if (reaching && d.state == Hero.NORMAL && d.inv <= 0.01 && grip == null && g.phase == Game.PLAY && touches(v, d)) grab(g, v);
+            if (v.ry - g.camY > g.H + 120) v.on = false;
         }
     }
 
-    /** 整条藤的形状：根 -> 梢的二次曲线，叠一道往梢头传的波 */
-    private void shape(Vine v) {
-        double amp = v.held ? 15 : 10;
-        double dx = v.tx - v.rx, dy = v.ty - v.ry, len = Math.max(1, Math.hypot(dx, dy));
-        double nx = -dy / len, ny = dx / len;
+    /** 平时蜷成一团慢慢呼吸；隔一会儿收紧、朝人探出去、停一拍、缩回来 */
+    private void idle(Game g, Vine v) {
+        Hero d = g.dd;
+        switch (v.mode) {
+            case V_REST: {
+                v.ext = 0.05 + 0.05 * Math.sin(v.age * 2.4 + v.phase);
+                double sy = v.ry - g.camY;
+                if (v.mt < v.mdur || sy < 20 || sy > g.H - 40) return;
+                double elev = Math.atan2(d.y - C.CENTER - v.ry, Math.max(60, Math.abs(d.x - v.rx))) + g.rand(-0.28, 0.28);
+                v.th0 = v.th;
+                v.th1 = angle(v, clamp(elev, -1.05, 0.85));
+                v.ext0 = v.ext;
+                v.mode = V_TENSE;
+                v.mt = 0;
+                g.sfx(Snd.VINE);
+                return;
+            }
+            case V_TENSE: {
+                double u = smooth(v.mt / TENSE_T);
+                v.th = lerp(v.th0, v.th1, u);
+                v.ext = lerp(v.ext0, -0.14, u);
+                if (v.mt >= TENSE_T) {
+                    v.mode = V_REACH;
+                    v.mt = 0;
+                    g.sfx(Snd.WHOOSH);
+                }
+                return;
+            }
+            case V_REACH:
+                v.ext = lerp(-0.14, 1, jerk(v.mt / REACH_T));
+                if (v.mt >= REACH_T) {
+                    v.mode = V_HOLD;
+                    v.mt = 0;
+                }
+                return;
+            case V_HOLD:
+                v.ext = 1;
+                if (v.mt >= (g.chill ? 0.75 : 0.5)) {
+                    v.mode = V_RECOIL;
+                    v.mt = 0;
+                }
+                return;
+            default:
+                v.ext = lerp(1, 0.05, jerk(v.mt / RECOIL_T));
+                if (v.mt >= RECOIL_T) {
+                    v.mode = V_REST;
+                    v.mt = 0;
+                    v.mdur = g.rand(0.7, 1.5);
+                }
+        }
+    }
+
+    /**
+     * 整条藤的形状：从根往梢一节节积分。章鱼伸手的样子——一个弯从根往梢“滚”过去，
+     * 弯前面的部分已经伸直，弯后面的部分还卷着。
+     */
+    private static void shape(Vine v) {
+        double ds = VINE_LEN / (VINE_PTS - 1), front = 0.2 + v.ext * 1.05;
+        double x = v.rx, y = v.ry, bend = 0;
         for (int i = 0; i < VINE_PTS; i++) {
-            double u = i / (VINE_PTS - 1.0), q = 1 - u;
-            double x = q * q * v.rx + 2 * q * u * v.cx + u * u * v.tx;
-            double y = q * q * v.ry + 2 * q * u * v.cy + u * u * v.ty;
-            double w = Math.sin(u * 9 - v.age * (v.held ? 17 : 4.6) + v.phase) * amp * Math.sin(Math.PI * u);
-            v.pts[i * 2] = (float) (x + nx * w);
-            v.pts[i * 2 + 1] = (float) (y + ny * w);
+            v.pts[i * 2] = (float) x;
+            v.pts[i * 2 + 1] = (float) y;
+            v.tx = x;
+            v.ty = y;
+            double s = i / (VINE_PTS - 1.0);
+            bend += smooth((s - front + 0.1) / 0.25) * COIL_K / (1.1 - s) / (VINE_PTS - 1);
+            double sway = Math.sin(s * 6.4 - v.age * (v.held ? 7 : 3) + v.phase) * (0.08 + 0.15 * s);
+            double a = v.th + v.curl * bend + sway;
+            x += Math.cos(a) * ds;
+            y += Math.sin(a) * ds;
         }
     }
 
+    /** 藤的外半截碰到主角 */
     private boolean touches(Vine v, Hero d) {
         double hx = d.x, hy = d.y - C.CENTER;
-        for (int i = (int) (VINE_PTS * 0.62); i < VINE_PTS; i++) {
+        for (int i = VINE_PTS / 2; i < VINE_PTS; i++) {
             double ex = v.pts[i * 2] - hx, ey = v.pts[i * 2 + 1] - hy;
             if (ex * ex + ey * ey < VINE_GRAB * VINE_GRAB) return true;
         }
@@ -498,44 +618,46 @@ public final class Jade {
         d.ricoT = 0;
         d.trick = Hero.TRICK_NONE;
         d.glide = 0;
-        v.tx = d.x;
-        v.ty = d.y - C.CENTER;
+        v.gx = d.x - v.tx;
+        v.gy = d.y - C.CENTER - v.ty;
         v.vx = v.vy = 0;
-        v.lash = -1;
-        v.lashes = 2 + (int) g.rand(0, 2.99);
-        nextLash(g, v);
+        v.lash = 0;
+        v.lashes = 2 + (int) g.rand(0, 1.99);
+        plan(g, v);
         g.sfx(Snd.VINE);
-        g.burst(v.tx, v.ty, 12, 0, 0, C.PI * 2, 60, 200, 80, 2.2, 2.6, 4.6, 0.4, 0.8, 14, Game.SH_LEAF, LEAF_COLS);
+        g.burst(d.x, d.y - C.CENTER, 12, 0, 0, C.PI * 2, 60, 200, 80, 2.2, 2.6, 4.6, 0.4, 0.8, 14, Game.SH_LEAF, LEAF_COLS);
     }
 
-    /** 下一记鞭子：目标随机，先往反方向蓄一下再猛地抽过去 */
-    private void nextLash(Game g, Vine v) {
-        v.lash++;
-        v.lt = 0;
-        boolean last = v.lash >= v.lashes;
-        boolean upward;
-        boolean low = v.ty > g.camY + g.H * 0.6; // 已经在屏幕下半截：不许再往下抽，免得直接甩出画面
-        if (last) {
-            upward = low || g.rand(0, 1) >= (g.chill ? 0.25 : 0.5);
-            v.red = !upward;
-        } else {
-            upward = low || (v.lash == 0 ? g.rand(0, 1) < 0.5 : v.ty > v.hy - 30);
-            v.red = false;
+    /** 定下一下往哪甩，然后先卷起来蓄力（往反方向带一点，像挥鞭前先扬手） */
+    private void plan(Game g, Vine v) {
+        boolean last = v.lash == v.lashes - 1;
+        boolean low = v.ry > g.camY + g.H * 0.6; // 根太低就不往下抽
+        boolean up = low || (last ? g.rand(0, 1) < (g.chill ? 0.75 : 0.5) : v.lash == 0 ? g.rand(0, 1) < 0.6 : !v.upward);
+        double elev = up ? -g.rand(0.45, 1.2) : g.rand(0.3, 0.9);
+        if (!up && !catchable(g, v.ry + VINE_LEN * Math.sin(elev))) {
+            up = true;
+            elev = -g.rand(0.45, 1.2);
         }
-        v.dur = last ? 0.62 : g.rand(0.46, 0.68);
-        double base = v.hy;
-        double x = v.side < 0 ? g.rand(52, 236) : W - g.rand(52, 236);
-        double y = upward ? base - g.rand(96, 168) : base + g.rand(52, 108);
-        y = Math.min(y, g.camY + g.H - (v.red ? 235 : 150)); // 往下抽的终结点留出余地，甩下去还有台阶可接
-        v.p0x = v.tx;
-        v.p0y = v.ty;
-        v.p3x = x;
-        v.p3y = y;
-        v.p1x = clamp(v.tx - (x - v.tx) * 0.35 + g.rand(-80, 80), 20, W - 20);
-        v.p1y = v.ty - (y - v.ty) * 0.45 + g.rand(-30, 30);
-        v.p2x = clamp(x + g.rand(-90, 90), 20, W - 20);
-        v.p2y = y - (y - v.ty) * 0.35 + g.rand(-40, 40);
-        g.sfx(Snd.WHOOSH);
+        v.upward = up;
+        v.red = last && !up;
+        v.gold = false;
+        v.th0 = v.th;
+        v.th1 = angle(v, elev);
+        v.thAnti = angle(v, -elev * 0.4);
+        v.ext0 = v.ext;
+        v.mode = H_COIL;
+        v.mt = 0;
+    }
+
+    /** 在高度 y 脱手往下掉，下面还有没有两块接得住人的台阶 */
+    private static boolean catchable(Game g, double y) {
+        if (y > g.camY + g.H - 150) return false;
+        int n = 0;
+        for (int i = 0; i < g.platforms.size(); i++) {
+            Platform p = g.platforms.get(i);
+            if (!p.dead && !p.mirage && p.type != P_BROWN && p.y > y + 50 && p.y < g.camY + g.H - 20) n++;
+        }
+        return n >= 2; // 至少两块
     }
 
     private void whip(Game g, Vine v, double dt) {
@@ -543,54 +665,82 @@ public final class Jade {
         if (d.state != Hero.VINE) { // 被别的东西打断了
             v.held = false;
             v.gone = true;
+            v.away = 0;
             grip = null;
             return;
         }
-        v.lt += dt;
-        double u = Math.min(1, v.lt / v.dur);
-        // 前四成慢慢蓄、后面猛抽
-        double e = Math.pow(u, 1.7);
-        e = e * e * (3 - 2 * e);
-        double q = 1 - e;
-        double nx = q * q * q * v.p0x + 3 * q * q * e * v.p1x + 3 * q * e * e * v.p2x + e * e * e * v.p3x;
-        double ny = q * q * q * v.p0y + 3 * q * q * e * v.p1y + 3 * q * e * e * v.p2y + e * e * e * v.p3y;
-        ny = Math.min(ny, g.camY + g.H - (v.red ? 220 : 130)); // 缠着的时候永远留在屏幕里
-        if (dt > 0) {
-            v.vx = (nx - v.tx) / dt;
-            v.vy = (ny - v.ty) / dt;
+        v.mt += dt;
+        double slow = g.chill ? 1.2 : 1;
+        boolean last = v.lash == v.lashes - 1;
+        double px = v.tx, py = v.ty;
+        switch (v.mode) {
+            case H_COIL: {
+                double u = jerk(v.mt / (COIL_T * slow));
+                v.th = lerp(v.th0, v.thAnti, u);
+                v.ext = lerp(v.ext0, 0.3, u);
+                if (v.mt >= COIL_T * slow) {
+                    v.mode = H_STRIKE;
+                    v.mt = 0;
+                    g.sfx(Snd.WHOOSH);
+                }
+                break;
+            }
+            case H_STRIKE: {
+                double u = v.mt / (STRIKE_T * slow);
+                v.th = lerp(v.thAnti, v.th1, jerk(u));
+                v.ext = lerp(0.3, 1, jerk(u * 1.1));
+                boolean gold = v.upward && u > 0.45;
+                if (gold && !v.gold) g.sfx(Snd.DEW);
+                v.gold = gold;
+                if (v.mt >= STRIKE_T * slow) {
+                    v.mode = H_SNAP;
+                    v.mt = 0;
+                }
+                break;
+            }
+            default:
+                v.ext = 1;
+                if (v.mt >= SNAP_T * slow) {
+                    if (!last) {
+                        v.lash++;
+                        plan(g, v);
+                    }
+                }
         }
-        v.tx = nx;
-        v.ty = ny;
-        boolean was = v.gold;
-        v.gold = !v.red && v.vy < -240 && u > 0.34 && u < 0.97;
-        if (v.gold && !was) g.sfx(Snd.DEW);
-        d.x = clamp(v.tx, C.HALF_W, W - C.HALF_W);
-        d.y = v.ty + C.CENTER;
+        shape(v);
+        if (dt > 0) {
+            v.vx = (v.tx - px) / dt;
+            v.vy = (v.ty - py) / dt;
+        }
+        double k = Math.exp(-9 * dt);
+        v.gx *= k;
+        v.gy *= k;
+        d.x = clamp(v.tx + v.gx, C.HALF_W, W - C.HALF_W);
+        d.y = clamp(v.ty + v.gy, g.camY + 56, g.camY + g.H - (v.red ? 190 : 120)) + C.CENTER; // 缠着的时候永远留在屏幕里
         d.vx = v.vx;
         d.vy = v.vy;
         d.armPose = -1;
         d.look = clamp(v.vx / 300, -1, 1);
-        d.roll = Math.atan2(v.tx - v.rx, v.ry - v.ty + 200) * 0.6 + Math.sin(v.age * 13) * 0.12;
-        boolean last = v.lash >= v.lashes;
-        if (last && u >= 0.8) {
-            // 终结一击：金的把人抛上天，红的往下抽
-            double side = g.rand(0, 1) < 0.5 ? -1 : 1;
-            if (v.red) release(g, side * g.rand(260, 560), g.rand(560, 720));
+        d.roll = clamp(v.vx / 900, -0.6, 0.6) + Math.sin(v.age * 13) * 0.1;
+        if (last && v.mode == H_SNAP && v.mt >= SNAP_T * slow) {
+            // 终结一击：往上的把人抛上天，往下的把人抽下去
+            double side = Math.cos(v.th1) >= 0 ? 1 : -1;
+            if (v.red) release(g, side * g.rand(90, 220), g.rand(320, 420));
             else release(g, side * g.rand(320, 760), -g.rand(1250, 1500));
-        } else if (u >= 1) nextLash(g, v);
+        }
     }
 
-    /** 缠住时点屏幕：按梢点此刻的走向脱手（金光时脱手是冲天） */
+    /** 缠住时点屏幕：金边亮着就借力冲天，否则顺着藤梢的势头脱手 */
     void tap(Game g) {
         Vine v = grip;
         if (v == null || g.dd.stateT < 0.16) return;
         if (v.gold) {
-            double vx = clamp(v.vx * 1.1, -720, 720);
-            if (Math.abs(vx) < 240) vx = v.tx < W / 2 ? 380 : -380;
-            release(g, vx, -clamp(-v.vy * 1.5, 1300, 1700));
+            double vx = Math.cos(v.th1) * 620 + g.rand(-80, 80);
+            if (Math.abs(vx) < 240) vx = vx < 0 ? -240 : 240;
+            release(g, vx, -g.rand(1450, 1700));
             g.shockwave(g.dd.x, g.dd.y - C.CENTER, 420, 5, 0xffe27a, 1, 0.5, 0);
             g.sfx(Snd.SPRING);
-        } else release(g, clamp(v.vx * 1.05, -700, 700), clamp(v.vy * 1.05, -760, 820));
+        } else release(g, clamp(v.vx * 0.8, -600, 600), clamp(v.vy * 0.8, -700, 700));
     }
 
     private void release(Game g, double vx, double vy) {
@@ -610,126 +760,224 @@ public final class Jade {
         d.vy = vy;
         d.roll = 0;
         // 往下抽的那种很快就能重新控住身子：看清台阶、赶紧倾斜手机
-        d.ricoT = vy > 0 ? (g.chill ? 0.9 : 0.4) : C.RICO_T;
+        d.ricoT = vy > 0 ? (g.chill ? 0.9 : 0.1) : C.RICO_T;
         d.inv = Math.max(d.inv, 0.35);
         g.sfx(Snd.WHIP);
+    }
+
+    // ---------- 风眼 ----------
+    private void stepCore(Game g, double dt) {
+        if (!coreOn) {
+            if (deer.active() || g.phase != Game.PLAY) return;
+            nextCoreT -= dt;
+            if (nextCoreT <= 0) spawnCore(g);
+            return;
+        }
+        coreAge += dt;
+        coreX = coreHome + Math.sin(coreAge * 0.9) * 55;
+        if (coreY - g.camY > g.H * 0.46) coreY -= (coreY - g.camY - g.H * 0.46) * Math.min(1, dt * 2.5);
+        if (coreAge >= CORE_LIFE) {
+            coreOn = false;
+            nextCoreT = g.rand(6, 10);
+            return;
+        }
+        Hero d = g.dd;
+        if (d.state == Hero.NORMAL && d.ricoT <= 0 && coreK() > 0.5 && Math.hypot(d.x - coreX, d.y - C.CENTER - coreY) < CORE_R + 6
+                && d.vy > -640) d.vy -= (d.vy + 640) * Math.min(1, dt * 3.5); // 被风眼卷着往上送
+        // 风眼成形不久，就有一团风滚草朝它滚过来
+        if (!coreWeed && !weedOn && coreAge > 0.8) {
+            coreWeed = true;
+            spawnWeed(g, coreY);
+        }
     }
 
     // ---------- 风滚草 ----------
     private void stepWeed(Game g, double dt) {
         Hero d = g.dd;
-        if (d.state == Hero.TUMBLE) {
-            stepBall(g, dt);
-            return;
-        }
         if (!weedOn) {
-            if (!deer.active() && g.camY < nextWeedY && d.state == Hero.NORMAL) {
+            if (!deer.active() && !coreOn && g.camY < nextWeedY && d.state == Hero.NORMAL) {
                 spawnWeed(g, g.camY + g.H * g.rand(0.22, 0.45));
-                nextWeedY = g.camY - (g.chill ? g.rand(750, 1100) : g.rand(1000, 1500));
+                nextWeedY = g.camY - (g.chill ? g.rand(900, 1300) : g.rand(1100, 1600));
             }
             return;
         }
         weedAge += dt;
-        // 追着风滚：风顺就快，逆风就慢，但总归往对面去
-        double dir = weedVx > 0 ? 1 : -1;
-        double vx = weedVx + wind * 0.45;
-        if (vx * dir < 30) vx = dir * 30;
-        weedX += vx * dt;
-        weedVy += (460 - up * 700) * dt;
-        weedY += weedVy * dt;
-        if (weedY > weedFloor && weedVy > 0) {
-            weedY = weedFloor;
-            weedVy = -g.rand(150, 240);
+        weedSquash += dt;
+        if (weedCool > 0) weedCool -= dt;
+        if (wild > 0) stepWild(g, dt);
+        else {
+            // 追着风滚：风顺就快，逆风就慢，但总归往对面去
+            double dir = weedVx > 0 ? 1 : -1;
+            double vx = weedVx + wind * 0.45;
+            if (vx * dir < 40) vx = dir * 40;
+            weedX += vx * dt;
+            weedVy += (460 - up * 700) * dt;
+            weedY += weedVy * dt;
+            if (weedY > weedFloor && weedVy > 0) {
+                weedY = weedFloor;
+                weedVy = -g.rand(110, 190);
+            }
+            weedRot += vx * dt / WEED_R;
+            if (coreOn && Math.abs(coreX - weedX) < 140) { // 被风眼吸过去
+                double pull = clamp(coreY - weedY, -110 * dt, 110 * dt);
+                weedY += pull;
+                weedFloor += pull;
+            }
+            // 镜头往上走时跟着飘一点，别一下子就掉出画面
+            if (weedY - g.camY > g.H * 0.62) {
+                double lift = (weedY - g.camY - g.H * 0.62) * Math.min(1, dt * 2.5);
+                weedY -= lift;
+                weedFloor -= lift;
+            }
+            if (coreOn && coreK() > 0.5 && Math.hypot(coreX - weedX, coreY - weedY) < CORE_R * 0.75 + WEED_R * 0.5) goWild(g);
+            else if (weedX < -60 || weedX > W + 60) weedOn = false;
         }
-        weedRot += vx * dt / WEED_R;
-        // 镜头往上走时跟着飘一点，别一下子就掉出画面
-        if (weedY - g.camY > g.H * 0.62) {
-            double lift = (weedY - g.camY - g.H * 0.62) * Math.min(1, dt * 2.5);
-            weedY -= lift;
-            weedFloor -= lift;
-        }
-        if (weedX < -60 || weedX > W + 60) weedOn = false;
-        else if (d.state == Hero.NORMAL && g.phase == Game.PLAY) {
-            double ex = weedX - d.x, ey = weedY - (d.y - C.CENTER), rr = WEED_R + C.HALF_W;
-            if (ex * ex + ey * ey < rr * rr) enterBall(g);
-        }
-    }
-
-    void enterBall(Game g) {
-        Hero d = g.dd;
-        weedOn = false;
-        d.state = Hero.TUMBLE;
-        d.stateT = 0;
-        d.ricoT = 0;
-        d.trick = Hero.TRICK_NONE;
-        d.glide = 0;
-        d.x = clamp(d.x, WEED_R, W - WEED_R);
-        d.vx = (d.x < W / 2 ? 1 : -1) * 390;
-        d.vy = -940;
-        ballT = ballDur = g.chill ? 4.6 : 4.0;
-        ballRot = 0;
-        ballHit = 9;
-        g.sfx(Snd.BOING);
-        g.shockwave(d.x, d.y - C.CENTER, 380, 5, 0xffe0a0, 1, 0.45, 0);
-        g.burst(d.x, d.y - C.CENTER, 18, 0, 0, C.PI * 2, 90, 300, 200, 2, 2.4, 4.6, 0.4, 0.8, 14, Game.SH_LEAF, WEED_COLS);
-    }
-
-    /** 弹弹球：两边墙上撞，屏幕下段有一道看不见的地板，一下一下往上蹦 */
-    private void stepBall(Game g, double dt) {
-        Hero d = g.dd;
-        ballT -= dt;
-        d.vx = clamp(d.vx + (d.axis * 900 + wind * 1.1) * dt, -520, 520);
-        d.vy += C.GRAVITY * dt;
-        d.x += d.vx * dt;
-        d.y += d.vy * dt;
-        ballRot += d.vx * dt / WEED_R;
-        if (d.x < WEED_R && d.vx < 0 || d.x > W - WEED_R && d.vx > 0) {
-            d.x = clamp(d.x, WEED_R, W - WEED_R);
-            d.vx = -d.vx;
-            d.vy -= 90;
-            bonk(g, d.x + (d.vx > 0 ? -WEED_R : WEED_R), d.y - C.CENTER, true);
-        }
-        if (d.vy > 0 && d.y > g.camY + g.H * 0.74) {
-            d.vy = -940;
-            ballHit = 0;
+        if (!weedOn || weedCool > 0 || d.state != Hero.NORMAL || g.phase != Game.PLAY) return;
+        double ex = d.x - weedX, ey = d.y - C.CENTER - weedY, rr = WEED_R + C.HALF_W;
+        if (ex * ex + ey * ey >= rr * rr) return;
+        boolean above = ey < -8 && d.vy > -160;
+        if (wild > 0) {
+            if (above) stomp(g); // 有福：从上面踩中它
+            else if (d.inv <= 0.01 && d.shield <= 0) clobber(g, ex >= 0 ? 1 : -1); // 有祸：被它撞上
+        } else if (above && d.vy > 0) { // 没发狂的风滚草就是个会滚的软垫子
+            g.bounce(C.JUMP_V, 1);
+            weedCool = 0.4;
+            weedSquash = 0;
             g.sfx(Snd.BOING);
-            g.shake = Math.max(g.shake, 4);
-            g.burst(d.x, d.y, 10, 0, -C.PI * 0.95, -C.PI * 0.05, 80, 240, 300, 1.8, 2.4, 4.4, 0.3, 0.6, 14, Game.SH_LEAF, WEED_COLS);
+        } else {
+            d.vx = (ex >= 0 ? 1 : -1) * 190;
+            weedCool = 0.5;
         }
-        // 草球吸走附近的灵露、碾碎荆棘
-        double cx = d.x, cy = d.y - C.CENTER;
-        for (int i = 0; i < g.platforms.size(); i++) {
+    }
+
+    void goWild(Game g) {
+        wild = g.chill ? 4.2 : 5.0;
+        eaten = 0;
+        double a = g.rand(0.5, 1.1) * (g.rand(0, 1) < 0.5 ? 1 : -1), sp = g.chill ? 390 : 450;
+        weedVx = (g.rand(0, 1) < 0.5 ? -1 : 1) * Math.cos(a) * sp;
+        weedVy = Math.sin(a) * sp;
+        weedSquash = 0;
+        weedCool = 0.35;
+        g.shake = Math.max(g.shake, 7);
+        g.sfx(Snd.BOING);
+        g.sfx(Snd.WIND);
+        g.shockwave(weedX, weedY, 420, 5, 0xffb060, 1, 0.5, 0);
+        g.burst(weedX, weedY, 20, 0, 0, C.PI * 2, 120, 380, 120, 2, 2.4, 4.8, 0.4, 0.8, 14, Game.SH_LEAF, WEED_COLS);
+    }
+
+    private void stepWild(Game g, double dt) {
+        wild -= dt;
+        weedX += weedVx * dt;
+        weedY += weedVy * dt;
+        weedRot += (weedVx >= 0 ? 1 : -1) * 16 * dt;
+        double top = g.camY + 48, bottom = g.camY + g.H * 0.86;
+        boolean hit = false;
+        if (weedX < WEED_R && weedVx < 0 || weedX > W - WEED_R && weedVx > 0) {
+            weedX = clamp(weedX, WEED_R, W - WEED_R);
+            weedVx = -weedVx;
+            hit = true;
+        }
+        if (weedY < top && weedVy < 0 || weedY > bottom && weedVy > 0) {
+            weedY = clamp(weedY, top, bottom);
+            weedVy = -weedVy;
+            hit = true;
+        }
+        if (hit) { // 每撞一下拐个没谱的弯
+            double sp = Math.hypot(weedVx, weedVy), a = Math.atan2(weedVy, weedVx) + g.rand(-0.45, 0.45);
+            double ny = Math.sin(a), nx = Math.cos(a);
+            if (Math.abs(ny) < 0.38) ny = weedVy >= 0 ? 0.38 : -0.38;
+            nx = (weedVx >= 0 ? 1 : -1) * Math.sqrt(1 - Math.min(0.92, ny * ny));
+            weedVx = nx * sp;
+            weedVy = ny * sp;
+            weedSquash = 0;
+            g.sfx(Snd.BOING);
+            g.shake = Math.max(g.shake, 3);
+        }
+        for (int i = 0; i < g.platforms.size(); i++) { // 一路吞灵露
             Platform p = g.platforms.get(i);
             Item it = p.item;
             if (it == null || it.used || it.type != I_DEW) continue;
-            double ex = p.x + it.ox - cx, ey = p.y - it.h * 0.5 - cy;
-            if (ex * ex + ey * ey < 70 * 70) {
-                g.dewFly(p.x + it.ox, p.y - it.h * 0.5);
+            double ex = p.x + it.ox - weedX, ey = p.y - it.h * 0.5 - weedY, rr = WEED_R + 16;
+            if (ex * ex + ey * ey < rr * rr) {
                 g.drop(p);
-                gather(g, 1, cx, cy);
-                if (d.state != Hero.TUMBLE) return;
+                eaten++;
+                g.sfx(Snd.DEW);
             }
         }
-        for (Thorn t : thorns) if (t.on && Math.hypot(t.x - cx, t.y - cy) < 42) smash(g, t);
-        if (ballT <= 0) burstBall(g);
+        for (Thorn t : thorns) if (t.on && Math.hypot(t.x - weedX, t.y - weedY) < WEED_R + THORN_R) smash(g, t);
+        if (wild <= 0) { // 发完疯自己散架，吞掉的灵露也跟着没了
+            wild = 0;
+            weedOn = false;
+            g.burst(weedX, weedY, 24, 0, 0, C.PI * 2, 80, 300, 260, 2, 2.6, 5, 0.5, 1.0, 16, Game.SH_LEAF, WEED_COLS);
+        }
     }
 
-    void burstBall(Game g) {
+    private void stomp(Game g) {
         Hero d = g.dd;
-        if (d.state != Hero.TUMBLE) return;
-        ballT = 0;
-        d.state = Hero.NORMAL;
-        d.stateT = 0;
-        d.roll = 0;
-        d.vx *= 0.4;
-        g.bounce(C.JUMP_V * 1.25, 2);
+        int got = eaten + 2;
+        weedOn = false;
+        wild = 0;
+        g.bounce(C.JUMP_V * 1.4, 2);
         d.shield = 1.3;
         d.shieldKind = Hero.SHIELD_GOLD;
         d.glide = C.GLIDE_T;
         d.glideCol = Hero.GL_GOLD;
+        g.shake = Math.max(g.shake, 8);
         g.sfx(Snd.SPROUT);
-        g.burst(d.x, d.y - C.CENTER, 30, 0, 0, C.PI * 2, 100, 360, 260, 2, 2.6, 5, 0.5, 1.0, 16, Game.SH_LEAF, WEED_COLS);
+        g.sfx(Snd.BOING);
+        g.shockwave(weedX, weedY, 460, 5, 0xffe27a, 1, 0.5, 0);
+        g.burst(weedX, weedY, 30, 0, 0, C.PI * 2, 100, 360, 260, 2, 2.6, 5, 0.5, 1.0, 16, Game.SH_LEAF, WEED_COLS);
+        gather(g, got, weedX, weedY);
     }
+
+    private void clobber(Game g, int dir) {
+        Hero d = g.dd;
+        d.vx = dir * 460;
+        d.vy = -520; // 往上弹一下，留出找落脚点的时间
+        d.ricoT = g.chill ? 0.9 : 0.55;
+        d.inv = 1.2;
+        d.dizzyT = C.DIZZY_T;
+        d.squashT = 0;
+        d.squashWall = true;
+        dew = Math.max(0, dew - 3);
+        dewT = 0;
+        weedVx = -dir * Math.abs(weedVx);
+        weedSquash = 0;
+        weedCool = 1.0;
+        g.shake = Math.max(g.shake, 9);
+        g.flash = Math.max(g.flash, 0.3);
+        g.flashCol = 0xff9a40;
+        g.sfx(Snd.HURT);
+        g.burst(d.x, d.y - C.CENTER, 14, 0, -C.PI, 0, 120, 320, 420, 2, 3, 5, 0.5, 0.9, 6, Game.SH_SSD, DEW_COLS);
+    }
+
+    // ---------- 镜花水月 ----------
+    /**
+     * 头顶的一部分台阶照出“水中分身”：同一高度隔半个屏幕多出一块，两块里只有一块是真的。
+     * 高度不变，所以真台阶永远跳得上去——考的是认得出哪块是水里的影子。
+     */
+    void mirage(Game g, double chance) {
+        Hero d = g.dd;
+        for (int i = 0, n = g.platforms.size(); i < n; i++) {
+            Platform p = g.platforms.get(i);
+            // 脚下的、带道具的（恐龙坐骑之类）、会动会碎的都不照
+            if (p.dead || p.mirage || p.item != null || p.type == P_BROWN || p.type == P_MOVING || p.y > d.y - 30
+                    || p.y < g.camY - 120 || g.rand(0, 1) >= chance) continue;
+            double x = clamp((p.x + W / 2.0) % W, p.w / 2, W - p.w / 2);
+            Platform twin = g.addPlatform(p.type, x, p.y);
+            if (g.rand(0, 1) < 0.5) twin.mirage = true;
+            else p.mirage = true;
+        }
+    }
+
+    void mirageBreak(Game g, Platform p) {
+        p.dead = true;
+        p.fade = 0;
+        g.sfx(Snd.BREAK);
+        g.burst(p.x, p.y, 16, 0, -C.PI, 0, 50, 200, 90, 2, 2.4, 4.6, 0.4, 0.9, 10, Game.SH_SSD, MIRAGE_COLS);
+    }
+
+    private static final int[] MIRAGE_COLS = {0xffffff, 0x9fd8ff, 0xc8a0ff};
 
     /** 撞墙 / 撞顶：Q 弹一下、冒星星、晕一会儿 */
     void bonk(Game g, double x, double y, boolean wall) {

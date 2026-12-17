@@ -6,8 +6,7 @@ public final class Hero {
     public static final int NORMAL = 0, PROPELLER = 1, JETPACK = 2, WINGS = 3, DARKWINGS = 4,
             DEAD = 5, BLACKHOLE = 6, ABDUCTED = 7, FELL = 8, GONE = 9, DRAGON = 10, CLOAK = 11, OCTOPUS = 12, BLOOD = 13,
             BLINK = 14, // 闪现：踩到 UFO，先蓄力再以极快的速度冲向上方的落点（途中看不到本体）
-            VINE = 15, // 神木：被灵藤缠着甩
-            TUMBLE = 16; // 神木：钻进风滚草变成弹弹球
+            VINE = 15; // 神木：被灵藤缠着甩
     // 慢落的颜色
     public static final int GL_GOLD = 0, GL_DARK = 1, GL_SKY = 2, GL_FIRE = 3, GL_LIFE = 4, GL_MOON = 5, GL_OCTO = 6, GL_BLOOD = 7, GL_METEOR = 8;
     // 护盾的颜色

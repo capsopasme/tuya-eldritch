@@ -16,7 +16,7 @@ public final class Bot {
         double bestScore = 0, bestT = 0;
         for (int i = 0; i < g.platforms.size(); i++) {
             Platform p = g.platforms.get(i);
-            if (p.dead || p.type == Entities.P_BROWN || p.grow < 0.35) continue;
+            if (p.dead || p.mirage || p.type == Entities.P_BROWN || p.grow < 0.35) continue;
             double a = C.GRAVITY / 2;
             double b = d.vy;
             double c = d.y - p.y;
@@ -44,9 +44,10 @@ public final class Bot {
     private static final double[] PAST = new double[2];
     private static final double[] TRY = {-1, -0.6, -0.3, 0, 0.3, 0.6, 1};
 
-    /** 灵鹿战躲招：预估零点几秒后的位置，避开风刃、花印、横扫和风柱 */
+    /** 灵鹿战应对：躲蝴蝶和会绽开的流光，分身时靠向真身；入梦时把方向反过来按 */
     public static double dodgeDeer(Game g, double want) {
         Hero d = g.dd;
+        Deer deer = g.jade.deer;
         double hy = d.y - C.CENTER - g.camY;
         double best = want, bestCost = Double.MAX_VALUE;
         for (int i = -1; i < TRY.length; i++) {
@@ -54,29 +55,23 @@ public final class Bot {
             double x = d.x + (d.vx * 0.3 + ax * C.MAX_VX * 0.7 + g.jade.wind * 0.6) * 0.3;
             x = ((x % C.W) + C.W) % C.W;
             double cost = Math.abs(ax - want) * (d.vy > 0 ? 22 : 2); // 落脚第一
-            for (Deer.Atk a : g.jade.deer.atks) {
-                if (!a.on) continue;
-                double urgent = a.t > a.warn - 0.6 ? 4 : 1;
-                if (a.type == Deer.A_PILLAR) {
-                    double over = Deer.LANE_W * 0.5 + 6 - Math.abs(x - a.x);
-                    if (over > 0) cost += urgent * over * 0.4;
-                } else if (a.type == Deer.A_BLOOM) {
-                    double over = Deer.BLOOM_R + 16 - Math.hypot(x - a.x, hy - a.y);
-                    if (over > 0) cost += urgent * over * 0.25;
-                } else if (a.type == Deer.A_WHIP) {
-                    double from = a.side == 0 ? x : C.W - x;
-                    if (from < Deer.WHIP_REACH && Math.abs(hy - a.y) < 70) cost += urgent * (Deer.WHIP_REACH - from) * 0.05;
-                } else if (a.t > a.warn) {
-                    double over = 46 - Math.hypot(x - (a.px + a.vx * 0.25), hy - (a.py + a.vy * 0.25));
-                    if (over > 0) cost += over * 0.5;
-                }
+            for (Deer.Fly f : deer.flies) {
+                if (!f.on || f.t < 0.3) continue;
+                double over = 46 - Math.hypot(x - (f.x + f.vx * 0.25), hy + d.vy * 0.15 - (f.y + f.vy * 0.25));
+                if (over > 0) cost += over * 0.4;
             }
+            for (Deer.Stroke s : deer.strokes) {
+                if (!s.on || !s.real || s.t > Deer.DRAW_T + Deer.HOLD_T + Deer.BLOOM_ON) continue;
+                double over = Deer.STROKE_HW + 16 - Math.abs(x - Deer.strokeX(s, hy));
+                if (over > 0) cost += (s.t > Deer.DRAW_T - 0.3 ? 5 : 1) * over * 0.4;
+            }
+            if (deer.split == Deer.S_SEEK) cost += Math.abs(x - deer.clones[deer.real].x) * 0.02;
             if (cost < bestCost - 1e-9) {
                 bestCost = cost;
                 best = ax;
             }
         }
-        return best;
+        return deer.dreamT > 0 ? -best : best;
     }
 
     /** Boss 战躲招：在几个候选方向里挑危险最小、又最接近原本打算（去够下一块台阶）的那个 */
