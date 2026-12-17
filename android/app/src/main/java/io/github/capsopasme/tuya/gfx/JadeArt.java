@@ -709,10 +709,13 @@ final class JadeArt {
     }
 
     /** 真身头顶的金莲（只亮这一下），和分身时子弹正瞄着哪一头 */
+    private float hudTop = 62;
+
     private void trueMark(Deer d, float t, Hero hero) {
         if (d.split == Deer.S_MARK || d.split == Deer.S_SPLIT && d.splitT > Deer.SPLIT_T * 0.6) {
             Deer.Clone o = d.clones[d.real];
-            float x = (float) o.x, y = (float) o.y - 76;
+            // 金莲不能钻到血条和名字底下
+            float x = (float) o.x, y = Math.max((float) o.y - 76, hudTop + 58);
             float u = d.split == Deer.S_MARK ? (float) (d.splitT / Deer.MARK_T) : 0;
             float a = 1 - ease((u - 0.8f) / 0.2f);
             p.glowCircle(x, y, 40, Grad.glow(GOLD), 0.95f * a);
@@ -1031,6 +1034,7 @@ final class JadeArt {
 
     /** 顶栏下面一条小槽：平时是灵露进度，灵鹿现身后是它的血条和你的心 */
     void hud(Game g, float viewH, float top, float t) {
+        hudTop = top;
         Jade j = g.jade;
         if (!j.on || j.bloomT >= 0) return;
         build();
