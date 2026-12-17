@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """神木的素材处理：src/ 里放原图，产物写到 res/drawable-nodpi/jade_*.webp。
 用法：python3 build_jade.py   （依赖 opencv-python、numpy）
-原图（不入库，放到 src/）：背景.png（画着台阶的概念图）、风.png、藤曼.png、灵种-露珠.png、青雷珠.png、荆棘-风滚草.png、boss.png"""
+原图（不入库，放到 src/）：背景.png（画着台阶的概念图）、风.png、藤曼.png、灵种-露珠.png、青雷珠.png、荆棘-风滚草.png、boss.png、boss2.png（二阶段化身）"""
 import os
 import cv2
 import numpy as np
@@ -304,6 +304,7 @@ def main():
     write('jade_thorn', shrink(crop(t[:, :int(W * 0.52)]), 360), 92)
     write('jade_weed', shrink(crop(t[:, int(W * 0.52):]), 300), 92)
     write('jade_deer', shrink(crop(black(load('boss.png'), k=2.3), 2), 900), 90)
+    write('jade_deer2', shrink(crop(black(load('boss2.png'), k=2.1, solid=True), 2), 760), 90)
     vine()
     arena_and_gust()
 

@@ -1393,24 +1393,39 @@ public final class Sim {
         g.nEvents = 0;
     }
 
-    /** 一团已经发狂、停在原地的风滚草 */
-    private static Game wildWeed(int seed) {
-        Game g = jadeGame(seed, false);
-        g.platforms.clear();
-        g.jade.spawnWeed(g, g.camY + g.H * 0.4);
-        g.jade.weedX = 160;
-        g.jade.goWild(g);
-        g.jade.weedVx = g.jade.weedVy = 0;
-        for (int i = 0; i < 240; i++) {
-            g.dd.x = 30;
-            g.dd.y = g.camY + g.H * 0.8;
-            g.dd.vy = -30;
-            g.dd.inv = 1;
+    /** 从原地起跳能跳多高（台阶清空了的时候量） */
+    private static double jumpHeight(Game g) {
+        g.dd.ricoT = 0;
+        g.dd.glide = 0;
+        g.jade.wind = g.jade.up = g.jade.tWind = g.jade.tUp = 0;
+        g.jade.gustLeft = 10;
+        g.jade.jetOn = false;
+        g.dd.y = g.camY + g.H * 0.8;
+        g.bounce(C.JUMP_V, 1);
+        double y0 = g.dd.y, top = y0;
+        for (int i = 0; i < 120 * 2; i++) {
             step(g, 0);
+            top = Math.min(top, g.dd.y);
+            if (g.dd.vy > 0) break;
         }
+        return y0 - top;
+    }
+
+    /** 让主角钉在屏幕坐标 (x, 0.6H) 上、可以挨打 */
+    private static void stand(Game g, double x) {
+        g.dd.x = x;
+        g.dd.y = g.camY + g.H * 0.6 + C.CENTER;
+        g.dd.vx = g.dd.vy = 0;
         g.dd.inv = 0;
         g.dd.shield = 0;
-        return g;
+        g.dd.ricoT = 0;
+    }
+
+    /** 上一招收干净、心加满 */
+    private static void settle(Game g) {
+        calm(g);
+        g.jade.deer.hearts = g.jade.deer.maxHearts;
+        g.jade.deer.spirit.clear();
     }
 
     /** 把主角悬在场地中下部，不让他掉下去也不让他挨打 */
@@ -1497,8 +1512,9 @@ public final class Sim {
         if (!slowing || g.dd.vy > -100 || g.dd.y >= lowest - 40)
             fails.add(String.format(Locale.ROOT, "强上升气流应当把下坠的人托住再吹上去：vy=%.0f 回升 %.0f", g.dd.vy, lowest - g.dd.y));
 
-        // 灵藤：缠住 -> 甩 -> 金光时点屏幕冲天；屏幕四边是弹的，撞了会晕
+        // 灵藤：缠住 -> 蜷起 -> 舒展甩出；整条金边（= 整条绷直）时点屏幕飞得最高；屏幕两边是弹的
         int tapped = 0, flung = 0, down2 = 0, walls = 0;
+        double minRise = 1e9, maxAuto = 0;
         for (int seed = 1; seed <= 40; seed++) {
             g = jadeGame(seed * 13, false);
             boolean tap = seed <= 20;
@@ -1507,11 +1523,11 @@ public final class Sim {
             boolean sent = false;
             double held = 0, vy = 0;
             while (g.dd.state == Hero.VINE && held < 8) {
+                if (v.gold && v.ext < 0.9) fails.add("藤还卷着就整条亮金边了：" + v.ext);
                 if (tap && v.gold && !sent) {
                     g.shootAt(100, 100);
                     sent = true;
                 }
-                vy = g.dd.vy;
                 step(g, 0);
                 held += DT;
                 if (g.dd.state == Hero.VINE && (g.dd.x < 0 || g.dd.x > C.W)) {
@@ -1524,26 +1540,32 @@ public final class Sim {
                 continue;
             }
             vy = g.dd.vy;
+            double from = g.dd.y, top = from;
             if (sent) {
-                if (vy > -1100) fails.add("金光时脱手应当冲天：" + vy);
+                if (vy > -1700) fails.add("整条金边时脱手应当是最高抛射：" + vy);
                 tapped++;
-            } else if (vy < -1100) flung++;
+            } else if (vy < -600) flung++;
             else if (vy > 250) down2++;
-            boolean dizzy = false;
+            boolean dizzy = false, rising = true;
             for (int i = 0; i < 120 * 2 && g.phase == Game.PLAY; i++) {
                 step(g, 0);
+                if (rising) top = Math.min(top, g.dd.y); // 只量这一下抛出去能到多高
+                rising &= g.dd.vy < 0;
                 dizzy |= g.dd.dizzyT > 0;
                 if (g.dd.x < 0 || g.dd.x > C.W) {
                     fails.add("弹壁时主角跑出屏幕：" + g.dd.x);
                     break;
                 }
             }
+            if (sent) minRise = Math.min(minRise, from - top);
+            else if (vy < 0) maxAuto = Math.max(maxAuto, from - top);
             if (dizzy) walls++;
         }
-        System.out.println("神木灵藤：抓准金光脱手 " + tapped + "/20；不点时 被抛上天 " + flung + "、往下抽 " + down2 + "；撞边撞晕 " + walls + "/40");
-        if (tapped < 12) fails.add("灵藤的金光窗口太少：" + tapped);
-        if (flung < 4 || down2 < 4) fails.add("灵藤应当有时往上抛、有时往下甩：" + flung + "/" + down2);
-        if (walls < 12) fails.add("甩飞以后应当经常撞边：" + walls);
+        System.out.println("神木灵藤：整条金边时点中 " + tapped + "/20，实际升高至少 " + Math.round(minRise) + " px（不点最多 "
+                + Math.round(maxAuto) + " px）；不点时 被抛上天 " + flung + "、往下抽 " + down2 + "；撞晕 " + walls + "/40");
+        if (tapped < 20) fails.add("每根灵藤都应当有金边窗口：" + tapped);
+        if (minRise < 800 || minRise < maxAuto + 300) fails.add("金边抛射应当远远高过不点：" + minRise + " / " + maxAuto);
+        if (flung < 4 || down2 < 3) fails.add("灵藤应当有时往上抛、有时往下甩：" + flung + "/" + down2);
 
         // 灵藤：平时蜷着够不远；隔一会儿收紧、探出去，探到了才抓得住
         g = jadeGame(8, false);
@@ -1565,39 +1587,51 @@ public final class Sim {
         if (restFar > 110) fails.add("灵藤蜷着的时候不应该伸得那么远：" + Math.round(restFar));
         if (!tensed || g.jade.grip != iv) fails.add("灵藤应当先收紧再探出来抓人：" + waited);
 
-        // 风眼 -> 风滚草滚进去发狂，满场乱撞，最后自己散架
-        g = jadeGame(9, false);
-        g.jade.spawnCore(g);
-        boolean went = false, over = false;
-        for (int i = 0; i < 120 * 20 && !over; i++) {
+        // 强风带：窄窄一条竖着吹；撞进去猛弹一大跳，多数朝上、少数朝下
+        int jetUp = 0, jetDown = 0;
+        for (int seed = 1; seed <= 40; seed++) {
+            g = jadeGame(seed * 7 + 2, false);
+            g.dd.y = g.camY + g.H * 0.45;
             g.dd.x = 20;
-            g.dd.y = g.camY + g.H * 0.92;
-            g.dd.vy = -30;
+            g.jade.spawnJet(g);
+            for (int i = 0; i < 120 * 2; i++) {
+                g.dd.x = 20;
+                g.dd.y = g.camY + g.H * 0.45;
+                g.dd.vy = -10;
+                step(g, 0);
+                if (Math.abs(C.wrapDx(20, g.jade.jetX)) < Jade.JET_HALF) g.jade.jetX = 200;
+            }
+            g.dd.x = g.jade.jetX;
+            g.dd.vy = 100;
+            g.dd.ricoT = 0;
+            step(g, 0);
+            if (g.dd.vy < -1000) jetUp++;
+            else if (g.dd.vy > 300) jetDown++;
+            if (g.dd.dizzyT <= 0) fails.add("撞进强风带应当被弹飞");
+        }
+        System.out.println("神木强风带：40 次里朝上 " + jetUp + "、朝下 " + jetDown);
+        if (jetUp + jetDown != 40 || jetUp < 22 || jetDown < 3) fails.add("强风带应当多数朝上、偶尔朝下：" + jetUp + "/" + jetDown);
+
+        // 风滚草：钻进去以后照常倾斜操控、照常踩台阶，弹得更高、飘得更久，最后散开送一跳
+        g = jadeGame(9, false);
+        g.jade.enterBall(g);
+        if (g.jade.rideT <= 0 || g.dd.state != Hero.NORMAL) fails.add("钻进草球以后应当照常操控");
+        g.dd.vx = 0;
+        for (int i = 0; i < 40; i++) {
+            step(g, 1);
+        }
+        if (g.dd.vx < 150) fails.add("草球里倾斜操控应当照常：" + g.dd.vx);
+        g.platforms.clear();
+        double rideJump = jumpHeight(g);
+        g.jade.rideT = 0;
+        double plainJump = jumpHeight(g);
+        if (rideJump < plainJump * 1.3) fails.add("草球里应当弹得更高：" + rideJump + " / " + plainJump);
+        g.jade.enterBall(g);
+        for (int i = 0; i < 120 * 10 && g.jade.rideT > 0; i++) {
             g.dd.inv = 1;
             step(g, 0);
-            if (g.jade.wild > 0) {
-                went = true;
-                if (g.jade.weedX < 0 || g.jade.weedX > C.W) fails.add("发狂的风滚草不应该滚出屏幕");
-            } else over = went;
         }
-        if (!went || !over) fails.add("风滚草应当碰到风眼发狂，一阵后散架：" + went + "/" + over);
-        // 有福：从上面踩中
-        g = wildWeed(10);
-        g.jade.dew = 5;
-        g.dd.x = g.jade.weedX;
-        g.dd.y = g.jade.weedY - 20 + C.CENTER;
-        g.dd.vy = 300;
-        step(g, 0);
-        if (g.dd.shield <= 0 || g.jade.dew < 7 || g.dd.vy > -900 || g.jade.weedOn) fails.add("踩中发狂的风滚草应当是福：" + g.jade.dew + " " + g.dd.vy);
-        // 有祸：被它撞上
-        g = wildWeed(11);
-        g.jade.dew = 10;
-        g.dd.x = g.jade.weedX + 25;
-        g.dd.y = g.jade.weedY + C.CENTER + 4;
-        g.dd.vy = -100;
-        g.dd.inv = 0;
-        step(g, 0);
-        if (g.jade.dew != 7 || g.dd.dizzyT <= 0) fails.add("被发狂的风滚草撞上应当掉灵露、发晕：" + g.jade.dew);
+        if (g.jade.rideT > 0 || g.dd.shield <= 0) fails.add("草球到时间应当散开送一跳");
 
         // 荆棘：撞上弹开、掉三滴灵露、发晕
         g = jadeGame(11, false);
@@ -1743,23 +1777,115 @@ public final class Sim {
             }
             if (round == 0 && deer.hearts >= 3) fails.add("月下流花绽开时应当打得中人");
         }
+        // 血条打空：不死，化身进入二阶段
+        calm(g);
+        int heartsBefore = deer.hearts = 2;
+        deer.damage(g, 9999, deer.x, deer.y);
+        if (deer.phase != Deer.TURN || deer.targetable()) fails.add("一阶段血条打空应当进入化身");
+        for (int i = 0; i < 120 * 5 && deer.phase == Deer.TURN; i++) {
+            park(g);
+            step(g, 0);
+        }
+        if (deer.phase != Deer.FIGHT || deer.form != 2 || deer.hp < 80 || deer.hp != deer.maxHp || deer.hearts != heartsBefore + 1)
+            fails.add("化身后应当满血开打并回一颗心：" + deer.phase + " " + deer.form + " " + deer.hp + " " + deer.hearts);
+        Spirit sp = deer.spirit;
+
+        // 步步生莲：站着不动会被绽开的莲打中
+        settle(g);
+        deer.attack(g, Deer.B_LOTUS);
+        for (int i = 0; i < 120 * 3 && deer.hearts == deer.maxHearts; i++) {
+            stand(g, 160);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        if (deer.hearts >= deer.maxHearts) fails.add("站在莲印上应当挨打");
+
+        // 花幕：走真缺口没事，走假缺口挨打
+        for (int round = 0; round < 2; round++) {
+            settle(g);
+            deer.attack(g, Deer.B_CURTAIN);
+            int passed = 0;
+            for (int i = 0; i < 120 * 9; i++) {
+                double x = 160;
+                double low = -1e9;
+                for (Spirit.Curtain c : sp.curtains)
+                    if (c.on && !c.passed && !c.hit && c.y > low) {
+                        low = c.y;
+                        x = round == 0 ? c.gap : c.fake;
+                    }
+                stand(g, x);
+                deer.atkCd = 99;
+                step(g, 0);
+                for (Spirit.Curtain c : sp.curtains) if (c.on && c.passed) passed++;
+                if (round == 1 && deer.hearts < deer.maxHearts) break;
+            }
+            if (round == 0 && (deer.hearts < deer.maxHearts || passed == 0)) fails.add("走真缺口应当穿得过花帘：" + deer.hearts);
+            if (round == 1 && deer.hearts >= deer.maxHearts) fails.add("假缺口应当挡人");
+        }
+
+        // 镜中心魔：左右相反地重走你的路，走到它上面掉心
+        settle(g);
+        deer.attack(g, Deer.B_SHADOW);
+        for (int i = 0; i < 120 * 3; i++) {
+            stand(g, 70);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        if (Math.abs(sp.shadowX - (C.W - 70)) > 2) fails.add("心魔应当在左右相反的位置：" + sp.shadowX);
+        if (deer.hearts < deer.maxHearts) fails.add("离心魔很远不应该挨打");
+        stand(g, sp.shadowX);
+        step(g, 0);
+        if (deer.hearts >= deer.maxHearts || !sp.shadowSpent) fails.add("碰到心魔应当掉心");
+
+        // 天弦归墟：踩在弦上挨打；躲在弦中间没事；放完力竭
+        for (int round = 0; round < 2; round++) {
+            settle(g);
+            deer.attack(g, Deer.B_STRINGS);
+            for (int i = 0; i < 120 * 16 && sp.ultT >= 0; i++) {
+                double x = -1;
+                double hy = g.H * 0.6;
+                if (round == 0) {
+                    for (Spirit.Cord c : sp.cords) if (c.on && c.at >= sp.ultT - 0.05 && x < 0) x = Spirit.cordX(c, hy);
+                } else {
+                    double best = -1;
+                    for (int q = 0; q < C.W; q += 4) {
+                        double near = 1e9;
+                        for (Spirit.Cord c : sp.cords)
+                            if (c.on && c.at - sp.ultT < 0.3 && sp.ultT - c.at < Spirit.STRIKE_SHOW)
+                                near = Math.min(near, Math.abs(C.wrapDx(q, Spirit.cordX(c, hy))));
+                        if (near > best) {
+                            best = near;
+                            x = q;
+                        }
+                    }
+                }
+                stand(g, x < 0 ? 160 : ((x % C.W) + C.W) % C.W);
+                deer.atkCd = 99;
+                step(g, 0);
+                if (round == 0 && deer.hearts < deer.maxHearts) break;
+            }
+            if (round == 0 && deer.hearts >= deer.maxHearts) fails.add("金弦割响时应当打得中人");
+            if (round == 1 && (deer.hearts < deer.maxHearts || deer.tired <= 0))
+                fails.add("躲开金弦应当没事，放完它力竭：" + deer.hearts + " " + deer.tired);
+        }
+
         g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
         for (int i = 0; i < 120 * 12 && g.theme == C.TH_JADE; i++) {
             g.dd.y = g.camY + g.H * 0.6;
             g.dd.vy = -60;
             step(g, 0);
         }
-        if (g.theme == C.TH_JADE || g.jade.on || g.bonus < Jade.SCORE + C.BOSS_SCORE) fails.add("打败灵鹿后应开花、离开神木并加分");
+        if (g.theme == C.TH_JADE || g.jade.on || g.bonus < Jade.SCORE + C.BOSS_SCORE) fails.add("打败真身后应开花、离开神木并加分");
 
         // 机器人通关（跟台阶、躲招、按住开火、藤上看金光点一下）
         for (boolean chill : new boolean[]{false, true}) {
-            int done = 0, met = 0, noDeer = 0;
+            int done = 0, met = 0, reborn = 0;
             double sum = 0, worst = 0, fight = 0;
             for (int seed = 1; seed <= 30; seed++) {
                 g = jadeGame(seed * 31 + 7, chill);
                 double t = 0, tf = 0, shot = 0;
-                boolean saw = false;
-                while (t < 240 && g.theme == C.TH_JADE && g.phase == Game.PLAY) {
+                boolean saw = false, second = false;
+                while (t < 260 && g.theme == C.TH_JADE && g.phase == Game.PLAY) {
                     double ax = Bot.axis(g);
                     if (g.jade.deer.active()) {
                         ax = Bot.dodgeDeer(g, ax);
@@ -1773,9 +1899,11 @@ public final class Sim {
                         shot = 0;
                     }
                     step(g, ax);
+                    second |= g.jade.deer.form == 2 && g.jade.deer.active();
                     t += DT;
                 }
                 if (saw) met++;
+                if (second) reborn++;
                 if (g.theme != C.TH_JADE) {
                     done++;
                     sum += t;
@@ -1784,8 +1912,8 @@ public final class Sim {
                 }
                 if (g.theme != C.TH_JADE && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
             }
-            System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：见到灵鹿 %d，开花 %d；平均 %.0f 秒（其中打鹿 %.0f 秒），最慢 %.0f 秒%n",
-                    chill ? "畅快" : "普通", met, done, sum / Math.max(1, done), fight / Math.max(1, done), worst);
+            System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：见到灵鹿 %d，打到真身 %d，开花 %d；平均 %.0f 秒（其中打鹿 %.0f 秒），最慢 %.0f 秒%n",
+                    chill ? "畅快" : "普通", met, reborn, done, sum / Math.max(1, done), fight / Math.max(1, done), worst);
             if (met < 24) fails.add("神木里应当能稳定攒满灵露：" + met + "/30");
             if (done < (chill ? 18 : 14)) fails.add("神木通关率太低：" + done + "/30");
         }

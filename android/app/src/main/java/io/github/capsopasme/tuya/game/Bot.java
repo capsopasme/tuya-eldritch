@@ -65,6 +65,7 @@ public final class Bot {
                 double over = Deer.STROKE_HW + 16 - Math.abs(x - Deer.strokeX(s, hy));
                 if (over > 0) cost += (s.t > Deer.DRAW_T - 0.3 ? 5 : 1) * over * 0.4;
             }
+            if (deer.form == 2) cost += spiritCost(g, deer.spirit, x, hy);
             if (deer.split == Deer.S_SEEK) cost += Math.abs(x - deer.clones[deer.real].x) * 0.02;
             if (cost < bestCost - 1e-9) {
                 bestCost = cost;
@@ -72,6 +73,30 @@ public final class Bot {
             }
         }
         return deer.dreamT > 0 ? -best : best;
+    }
+
+    /** 二阶段：站在 x 处有多危险 */
+    private static double spiritCost(Game g, Spirit k, double x, double hy) {
+        double cost = 0;
+        for (Spirit.Lotus l : k.lotus) {
+            if (!l.on || l.t > l.arm + Spirit.LOTUS_BLOOM) continue;
+            double over = Spirit.LOTUS_R + 14 - Math.hypot(C.wrapDx(x, l.x), hy - l.y);
+            if (over > 0) cost += (l.t > l.arm - 0.45 ? 4 : 1) * over * 0.3;
+        }
+        Spirit.Curtain next = null;
+        for (Spirit.Curtain c : k.curtains)
+            if (c.on && !c.passed && !c.hit && c.y < hy + 30 && (next == null || c.y > next.y)) next = c;
+        if (next != null) cost += Math.max(0, Math.abs(C.wrapDx(x, next.gap)) - (next.w / 2 - 18)) * 0.25;
+        for (Spirit.Cord c : k.cords) {
+            if (!c.on || c.at - k.ultT > 0.45 || k.ultT - c.at > Spirit.STRIKE_SHOW) continue;
+            double over = 30 - Math.abs(C.wrapDx(x, Spirit.cordX(c, hy)));
+            if (over > 0) cost += over * 0.9;
+        }
+        if (k.shadowT >= 0 && !k.shadowSpent) {
+            double over = 44 - Math.hypot(C.wrapDx(x, k.shadowX), hy - k.shadowY);
+            if (over > 0) cost += over * 0.3;
+        }
+        return cost;
     }
 
     /** Boss 战躲招：在几个候选方向里挑危险最小、又最接近原本打算（去够下一块台阶）的那个 */

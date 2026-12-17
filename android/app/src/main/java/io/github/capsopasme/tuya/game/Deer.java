@@ -15,9 +15,17 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
  *  庄周梦蝶 —— 灵蝶满场翩飞，被碰到就“入梦”：几秒里左右颠倒（不掉心）；
  *  大招·月下流花 —— 月亮升起，两道左右对称的流光从天上画下来，只有带花苞的那道会绽开；
  *             连画三回，放完它力竭，这几秒伤害翻倍。
+ *
+ * 血条打空并不死：鹿身碎成漫天光蝶，化出真身（二阶段，招式在 {@link Spirit}），血条回满、招式换一套。
  */
 public final class Deer {
-    public static final int NONE = 0, ENTER = 1, FIGHT = 2, DYING = 3;
+    public static final int NONE = 0, ENTER = 1, FIGHT = 2, DYING = 3, TURN = 4;
+    /** 二阶段的招式 */
+    public static final int B_LOTUS = 4, B_SHADOW = 5, B_CURTAIN = 6, B_STRINGS = 7;
+    /** 化身演出多长；过了这一刻换成真身 */
+    public static final double TURN_T = 3.4, REBORN_AT = 1.5;
+    /** 真身受击椭圆的半轴 */
+    public static final double RX2 = 48, RY2 = 82;
     public static final int A_MIRROR = 0, A_TRIPLE = 1, A_DREAM = 2, A_ULT = 3;
     public static final double ENTER_T = 2.6, DIE_T = 2.3;
     public static final double HOVER_Y = 132;
@@ -62,6 +70,9 @@ public final class Deer {
     public final Clone[] clones = {new Clone(), new Clone(), new Clone()};
     public final Fly[] flies = new Fly[24];
     public final Stroke[] strokes = new Stroke[6];
+    public final Spirit spirit = new Spirit();
+    /** 1 = 灵鹿，2 = 真身 */
+    public int form = 1;
 
     public int phase = NONE;
     public double t, x = W / 2, y = -150;
@@ -109,6 +120,7 @@ public final class Deer {
         sinceUlt = 0;
         last = -1;
         tired = 0;
+        form = 1;
         clearMoves();
     }
 
@@ -121,6 +133,7 @@ public final class Deer {
         for (Clone c : clones) c.on = false;
         for (Fly f : flies) f.on = false;
         for (Stroke s : strokes) s.on = false;
+        spirit.clear();
     }
 
     public boolean active() {
@@ -129,7 +142,7 @@ public final class Deer {
 
     /** 大招期间风由它接管 */
     boolean stormy() {
-        return ultT >= 0;
+        return ultT >= 0 || spirit.ultT >= 0;
     }
 
     void start(Game g) {
@@ -175,9 +188,19 @@ public final class Deer {
             }
             return;
         }
+        if (phase == TURN) {
+            turn(g, dt);
+            return;
+        }
         if (tired > 0) tired = Math.max(0, tired - dt);
         if (split >= 0) stepSplit(g, dt);
-        else {
+        else if (form == 2) {
+            boolean ulting = spirit.ultT >= 0;
+            double tx = tired > 0 || ulting ? W / 2 : W / 2 + Math.sin(t * 0.5) * 52 + Math.sin(t * 1.3) * 10;
+            double ty = HOVER_Y + 16 + (tired > 0 ? 46 : ulting ? -14 : Math.sin(t * 1.1) * 7);
+            x += (tx - x) * Math.min(1, dt * 2.4);
+            y += (ty - recoil - y) * Math.min(1, dt * 4);
+        } else {
             double tx = tired > 0 || ultT >= 0 ? W / 2 : W / 2 + Math.sin(t * 0.62) * 68 + Math.sin(t * 1.7) * 14;
             double ty = tired > 0 ? HOVER_Y + 54 : ultT >= 0 ? HOVER_Y - 30 : HOVER_Y + Math.sin(t * 1.35) * 9;
             x += (tx - x) * Math.min(1, dt * 2.6);
@@ -190,6 +213,7 @@ public final class Deer {
             split = -1;
             mirrorT = -1;
             dreamT = 0;
+            spirit.clear();
             return;
         }
         if (mirrorT >= 0) {
@@ -202,13 +226,50 @@ public final class Deer {
             }
             if (mirrorT > MIRROR_WARN + 0.5) mirrorT = -1;
         }
+        if (form == 2) {
+            if (spirit.ultT >= 0) breeze(g, dt, spirit.ultT);
+            if (spirit.step(g, dt, rage)) {
+                tired = TIRED_T;
+                atkCd = TIRED_T + 0.4;
+                cast = -1;
+            }
+        }
         if (ultT >= 0) ult(g, dt);
-        else if (tired <= 0 && split < 0) {
+        else if (tired <= 0 && split < 0 && spirit.ultT < 0) {
             atkCd -= dt;
             if (atkCd <= 0) attack(g, pick(g));
         }
         stepFlies(g, dt);
         stepStrokes(g, dt);
+    }
+
+    /** 化身：飘到正中，鹿身散成光蝶，真身升起来，血条回满 */
+    private void turn(Game g, double dt) {
+        x += (W / 2 - x) * Math.min(1, dt * 3);
+        y += (HOVER_Y + 16 - y) * Math.min(1, dt * 3);
+        breeze(g, dt, t * 2);
+        if (form == 1 && t >= REBORN_AT) {
+            form = 2;
+            maxHp = hp = g.chill ? 85 : 115;
+            hpShown = hp;
+            g.deerReborn();
+        }
+        if (t >= TURN_T) {
+            phase = FIGHT;
+            t = 0;
+            rage = false;
+            atkCd = 0.8;
+            casts = sinceUlt = 0;
+            last = cast = -1;
+            hearts = Math.min(maxHearts, hearts + 1);
+            g.sfx(Snd.DEER);
+        }
+    }
+
+    private void breeze(Game g, double dt, double phaseT) {
+        Jade j = g.jade;
+        j.wind += (Math.sin(phaseT * 1.4) * 55 - j.wind) * Math.min(1, dt * 3);
+        j.driftX += j.wind * dt;
     }
 
     /** 水面平复：影子们化掉（真的那一块一直都在） */
@@ -224,6 +285,13 @@ public final class Deer {
     }
 
     private int pick(Game g) {
+        if (form == 2) {
+            if (casts < 3) return casts == 0 ? B_LOTUS : casts == 1 ? B_CURTAIN : B_SHADOW;
+            if (casts == 3 || sinceUlt >= 3) return B_STRINGS;
+            int b = last;
+            for (int i = 0; i < 12 && (b == last || b == B_SHADOW && spirit.shadowT >= 0); i++) b = B_LOTUS + (int) (g.rng.next() * 3) % 3;
+            return b;
+        }
         if (casts < 3) return casts == 0 ? A_MIRROR : casts == 1 ? A_DREAM : A_TRIPLE;
         if (hp < maxHp * 0.65 && (sinceUlt >= 3 || casts == 3)) return A_ULT;
         int a = last;
@@ -237,7 +305,7 @@ public final class Deer {
         cast = type;
         castT = 0;
         casts++;
-        if (type == A_ULT) sinceUlt = 0;
+        if (type == A_ULT || type == B_STRINGS) sinceUlt = 0;
         else sinceUlt++;
         last = type;
         double fast = rage ? 0.8 : 1;
@@ -247,6 +315,32 @@ public final class Deer {
                 atkCd = (chill ? 4.2 : 3.6) * fast;
                 g.sfx(Snd.DEW);
                 g.sfx(Snd.DEER);
+                break;
+            }
+            case B_LOTUS: {
+                spirit.startLotus(g, rage);
+                atkCd = (chill ? 4.6 : 4.0) * fast;
+                g.sfx(Snd.SPROUT);
+                break;
+            }
+            case B_CURTAIN: {
+                spirit.startCurtain(g, rage);
+                atkCd = (chill ? 6.0 : 5.2) * fast;
+                g.sfx(Snd.DEER);
+                break;
+            }
+            case B_SHADOW: {
+                spirit.startShadow(g, rage);
+                atkCd = (chill ? 4.0 : 2.6) * fast; // 心魔还在场上，下一招就来了
+                g.sfx(Snd.DEER);
+                g.jadeDream(W - g.dd.x, g.dd.y - C.CENTER - g.camY, false);
+                break;
+            }
+            case B_STRINGS: {
+                spirit.startStrings(g);
+                g.sfx(Snd.DEER);
+                g.deerUlt();
+                atkCd = 2.0;
                 break;
             }
             case A_DREAM: {
@@ -564,7 +658,7 @@ public final class Deer {
             }
             return false;
         }
-        double ex = (bx - x) / RX, ey = (by - y) / RY;
+        double ex = (bx - x) / (form == 2 ? RX2 : RX), ey = (by - y) / (form == 2 ? RY2 : RY);
         if (ex * ex + ey * ey > 1) return false;
         damage(g, dmg * (tired > 0 ? 2 : 1), bx, by);
         return true;
@@ -585,7 +679,15 @@ public final class Deer {
             g.sfx(Snd.DEER);
             g.shockwave(x, g.camY + y, 620, 6, 0xd8ff9a, 1, 0.6, 0);
         }
-        if (hp <= 0) {
+        if (hp <= 0 && form == 1) { // 灵鹿不死：化身
+            phase = TURN;
+            t = 0;
+            tired = 0;
+            cast = -1;
+            clearMoves();
+            endMirage(g);
+            g.deerTurn();
+        } else if (hp <= 0) {
             phase = DYING;
             t = 0;
             tired = 0;

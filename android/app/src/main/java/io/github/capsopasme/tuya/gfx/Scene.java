@@ -32,6 +32,7 @@ import io.github.capsopasme.tuya.game.Entities.Spark;
 import io.github.capsopasme.tuya.game.Fx;
 import io.github.capsopasme.tuya.game.Game;
 import io.github.capsopasme.tuya.game.Hero;
+import io.github.capsopasme.tuya.game.Jade;
 
 /** 整个游戏场景的绘制。每帧在 UI 线程录制一次显示列表，真正的光栅化在 RenderThread 上由 GPU 完成。 */
 public final class Scene {
@@ -560,7 +561,14 @@ public final class Scene {
         if (!noBlink && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         Canvas hc = pen.c;
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
-        if (sq != 0) {
+        Jade jade = themes.jade.state;
+        if (jade != null && jade.on && jade.rideT > 0 && d.state == Hero.NORMAL) { // 钻在草球里：缩起身子
+            float cy = y - (float) C.CENTER;
+            hc.save();
+            hc.scale(0.8f, 0.8f, x, cy);
+            heroAt(d, x, y);
+            hc.restore();
+        } else if (sq != 0) {
             float cy = y - (float) C.CENTER;
             hc.save();
             hc.scale(d.squashWall ? 1 - sq : 1 + sq, d.squashWall ? 1 + sq : 1 - sq, x, cy);

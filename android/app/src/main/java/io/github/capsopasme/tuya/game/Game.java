@@ -968,7 +968,7 @@ public final class Game {
         posture(dt, st, fly);
 
         // 水平方向
-        boolean rico = st == NORMAL && d.ricoT > 0;
+        boolean rico = st == NORMAL && d.ricoT > 0, riding = jade.on && jade.rideT > 0, soaring = jade.on && jade.soarT > 0;
         if (st == VINE) {
             // 缠着的时候点屏幕 = 脱手（位置由 Jade 带着走）
             if (nShots > 0) jade.tap(this);
@@ -996,7 +996,8 @@ public final class Game {
             if (d.glideK < 0.002) d.glideK = 0;
             d.fallK = d.glideK * clamp((d.vy + 320) / 320, 0, 1);
             double maxFall = lerp(C.MAX_FALL, C.GLIDE_FALL, d.glideK);
-            d.vy += C.GRAVITY * lerp(1, C.GLIDE_G, d.fallK) * (rico ? 0.75 : 1) * dt;
+            d.vy += C.GRAVITY * lerp(1, C.GLIDE_G, d.fallK) * (rico ? 0.75 : 1) * (riding ? Jade.RIDE_G : 1) * dt;
+            if (riding) maxFall = Math.min(maxFall, Jade.RIDE_FALL);
             if (jade.on) d.vy = jade.lift(d.vy, dt); // 上升气流托人，下压风往下摁
             if (d.vy > maxFall) d.vy = Math.max(maxFall, d.vy - 2600 * dt);
             d.y += d.vy * dt;
@@ -1005,7 +1006,7 @@ public final class Game {
                 d.vy = -C.JUMP_V;
                 jade.bonk(this, d.x, camY + H - 2, false);
             }
-            if (rico && d.vy < 0 && d.y - C.BODY_H < camY + 10) {
+            if (rico && !soaring && d.vy < 0 && d.y - C.BODY_H < camY + 10) {
                 // 一头撞上屏幕顶：弹回来
                 d.y = camY + 10 + C.BODY_H;
                 d.vy = Math.min(380, -d.vy * 0.3);
@@ -1196,7 +1197,8 @@ public final class Game {
             double wantFrac = boss.active() || jade.deer.active() ? C.BOSS_CAM_FRAC : dr ? C.DRAGON_CAM_FRAC : C.CAM_FRAC;
             camFrac += (wantFrac - camFrac) * (dt == STEP ? EASE_CAM_FRAC : (1 - Math.exp(-2.2 * dt)));
             double target = d.y - H * camFrac;
-            boolean loose = d.ricoT > 0 && d.state == NORMAL; // 弹壁时镜头追得慢，不硬拽
+            boolean soar = jade.on && jade.soarT > 0;
+            boolean loose = d.ricoT > 0 && d.state == NORMAL && !soar; // 弹壁时镜头追得慢，不硬拽
             boolean hung = d.state == VINE; // 缠在灵藤上时镜头不动：藤根留在原处，下面的台阶也还在
             if (target < camY && !hung) {
                 double ny = camY + (target - camY) * (dt == STEP ? (dr ? EASE_DCAM : EASE_CAM) : (1 - Math.exp(-(dr ? C.DRAGON_CAM_K : C.CAM_K) * dt)));
@@ -1204,7 +1206,7 @@ public final class Game {
             }
             double topLimit = d.y - H * C.CAM_TOP;
             // 神木里刚弹完壁人可能贴着屏幕顶：镜头快步追上，别瞬间跳过去
-            if (!loose && !hung && topLimit < camY) camY = jade.on ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
+            if (!loose && !hung && topLimit < camY) camY = jade.on && !soar ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
             maxH = Math.max(maxH, startY - d.y);
             score = (int) Math.floor(maxH / 2) + bonus;
         }
@@ -3120,6 +3122,10 @@ public final class Game {
 
     void bounce(double v, double kick) {
         Hero d = dd;
+        if (jade.on && jade.rideT > 0) { // 草球里：起跳软一点（重力轻得更多，所以反而跳得更高更久）
+            v *= Jade.RIDE_V;
+            jade.ballHit = 0;
+        }
         // 脚一下子被平台挡住，身体靠惯性往前栽一下
         d.leanV += clamp(d.vx / C.MAX_VX, -1.5, 1.5) * 2.5;
         // 速度从“下落”突变成“上冲”，肚子跟不上，先被甩下去再弹回来
@@ -3997,10 +4003,44 @@ public final class Game {
         shake = Math.max(shake, 6);
     }
 
+    /** 灵鹿血条见底：时间一顿，鹿身碎成漫天光蝶 */
+    void deerTurn() {
+        double x = jade.deer.x, y = camY + jade.deer.y;
+        hitStop = Math.max(hitStop, 0.2);
+        flash = Math.max(flash, 0.55);
+        flashCol = 0xe8fff0;
+        shake = Math.max(shake, 12);
+        shockwave(x, y, 620, 7, 0xffffff, 1, 0.7, 0);
+        rays(x, y, 20, 0, TAU * 19 / 20, 280, 3.6, 0xd8ffc8, 0.8, 0.05);
+        burst(x, y, 46, 0, 0, TAU, 80, 420, 40, 1.4, 2.6, 6, 0.8, 1.8, 22, SH_LEAF, JADE_PETALS);
+        sfx(Snd.BOSS_DIE);
+        for (int i = 0; i < bullets.size(); i++) bullets.get(i).life = 0;
+    }
+
+    /** 真身升起 */
+    void deerReborn() {
+        double x = jade.deer.x, y = camY + jade.deer.y;
+        flash = Math.max(flash, 0.65);
+        flashCol = 0xfff8d8;
+        shake = Math.max(shake, 12);
+        shockwave(x, y, 700, 8, 0xfff0a0, 1, 0.9, 0);
+        shockwave(x, y, 460, 5, 0x9dffd0, 1, 0.8, 0.2);
+        rays(x, y, 26, 0, TAU * 25 / 26, 340, 4.4, 0xfff6c0, 1.0, 0.08);
+        ripple(dd.x, dd.y - CENTER - camY, 0xfff0a0);
+        for (int i = 0; i < 8; i++) petals(rand(20, W - 20), camY + rand(40, H * 0.7));
+        sfx(Snd.BLOOM);
+        sfx(Snd.DEER);
+    }
+
     /** 被灵蝶碰到：入梦 */
     void jadeDream(double x, double y) {
+        jadeDream(x, y, true);
+    }
+
+    /** dreamt = 真的入梦（否则只是水面起一圈涟漪） */
+    void jadeDream(double x, double y, boolean dreamt) {
         ripple(x, y, 0xd8a0ff);
-        flash = Math.max(flash, 0.34);
+        flash = Math.max(flash, dreamt ? 0.34 : 0.2);
         flashCol = 0xc890ff;
         sfx(Snd.DEER);
         burst(x, camY + y, 18, 0, 0, TAU, 60, 240, 40, 2.4, 2, 4.4, 0.4, 0.9, 10, SH_SSD, DREAM_SPARKS);
