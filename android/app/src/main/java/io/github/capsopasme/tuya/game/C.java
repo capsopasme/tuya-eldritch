@@ -81,6 +81,8 @@ public final class C {
     //（没吃到就顺延到下一个球，直到进去为止）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
     public static final int LAVA_FIRST = 3, LAVA_EVERY = 6;
     // 神木：开局后第 JADE_FIRST 个水晶球装着它，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
+    /** 灵藤甩飞以后弹壁的时长、撞晕的时长、弹壁时镜头最快追多快（要慢一点，人才撞得到屏幕顶） */
+    public static final double RICO_T = 1.35, DIZZY_T = 1.25, RICO_CAM_V = 820;
     public static final int JADE_FIRST = 2, JADE_EVERY = 5;
     public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）

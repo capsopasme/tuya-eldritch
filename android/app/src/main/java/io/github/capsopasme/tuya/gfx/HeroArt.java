@@ -268,7 +268,7 @@ public final class HeroArt {
         float ln = (float) d.lean;
         if (showing(d)) ln = ln * (1 - poseK(d)) - 0.13f * poseK(d);
         float roll = (float) d.roll;
-        float air = (float) d.leanAir;
+        float air = d.state == Hero.TUMBLE ? 1 : (float) d.leanAir;
         float footX = g.legs[1][0] * clamp(ln / 0.2f, -1, 1) * (1 - air);
         hasLean = Math.abs(ln) > 1e-4f;
         hasSpin = Math.abs(roll) > 1e-4f;
@@ -777,6 +777,65 @@ public final class HeroArt {
         return d.cryT < C.CRY_T && d.state == Hero.NORMAL && !showing(d);
     }
 
+    /** 神木：撞晕了（蚊香眼 + 头顶转星星） */
+    static boolean dizzy(Hero d) {
+        return d.dizzyT > 0 && (d.state == Hero.NORMAL || d.state == Hero.TUMBLE) && !showing(d) && !crying(d);
+    }
+
+    private void dizzyFace(Hero d, Geom g, boolean three) {
+        float t = (float) d.t;
+        float k = clamp((float) d.dizzyT / 0.25f, 0, 1);
+        float sxB = g.sxB, syB = g.syB, by = g.by;
+        float re = clamp(5.8f + (sxB - 1) * 1.2f, 5, 7) * (three ? 1.14f : 1.05f);
+        float yaw = g.look * 0.32f, cy = by - 5 * syB;
+        float co = (float) Math.cos(yaw), si = (float) Math.sin(yaw);
+        float depth = 13 * (float) Math.sqrt(sxB) * 0.62f;
+        float f = 3.4f * g.look;
+        float ex0 = three ? -7 * sxB * co + depth * si : (-7 + f) * sxB;
+        float ex1 = three ? 7 * sxB * co + depth * si : (7 + f) * sxB;
+        float mx = (ex0 + ex1) * 0.5f, my = by + 7.5f * syB;
+        for (int i = 0; i < 2; i++) {
+            float ex = i == 0 ? ex0 : ex1;
+            int side = i == 0 ? 1 : -1;
+            p.circleInk(ex, cy, re, 0xffffffff, 1.6f);
+            // 蚊香圈：一直在转
+            Path s = p.begin();
+            float a0 = t * 14 * side;
+            for (int n = 0; n <= 26; n++) {
+                float u = n / 26f, a = a0 + side * u * 2.2f * TAU, r = re * 0.86f * u;
+                float x = ex + (float) Math.cos(a) * r, y = cy + (float) Math.sin(a) * r;
+                if (n == 0) s.moveTo(x, y);
+                else s.lineTo(x, y);
+            }
+            p.stroke(s, INK, 1.5f);
+        }
+        // 波浪嘴
+        Path m = p.begin();
+        for (int n = 0; n <= 12; n++) {
+            float x = mx - 6 + n, y = my + (float) Math.sin(n * 1.55f + t * 16) * 1.5f;
+            if (n == 0) m.moveTo(x, y);
+            else m.lineTo(x, y);
+        }
+        p.stroke(m, INK, 1.9f);
+        // 头顶转着小星星
+        float top = g.top[1] - 9;
+        for (int i = 0; i < 3; i++) {
+            float a = t * 7 + i * TAU / 3;
+            float x = (float) Math.cos(a) * 19, y = top + (float) Math.sin(a) * 6;
+            float r = 3.4f + 1.2f * (float) Math.sin(a);
+            Path star = p.begin();
+            for (int n = 0; n < 10; n++) {
+                float an = n * TAU / 10 - TAU / 4 + t * 4, rr = (n % 2 == 0 ? r * 1.5f : r * 0.65f) * k;
+                float px = x + (float) Math.cos(an) * rr, py = y + (float) Math.sin(an) * rr;
+                if (n == 0) star.moveTo(px, py);
+                else star.lineTo(px, py);
+            }
+            star.close();
+            p.fill(star, 0xffffe27a);
+            p.stroke(star, INK, 1);
+        }
+    }
+
     /** 前半段哇哇大哭（> <），后半段泪汪汪地憋着 */
     static boolean wailing(Hero d) {
         return crying(d) && d.cryT < 1.15;
@@ -963,7 +1022,7 @@ public final class HeroArt {
         }
         boolean squint = wailing(d) || st == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22; // 跟恐龙一起挤成 > < / 大哭
         boolean happy = happyFace(d);
-        if (noFace) return;
+        if (noFace || dizzy(d)) return; // 晕的时候整张脸由 dizzyFace 画
         if (smirk) {
             px = 2;
             py = 1;
@@ -1286,6 +1345,7 @@ public final class HeroArt {
             showRibbons(d, g, true);
         }
         if (crying(d)) cryFace(d, g, three);
+        if (dizzy(d)) dizzyFace(d, g, three);
         if (d.dino && st == Hero.NORMAL) goggles(d, g);
         if (st == Hero.DARKWINGS) darkFront(d, g);
         if (st == Hero.OCTOPUS) octopusFront(d, g);

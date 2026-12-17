@@ -18,13 +18,14 @@ import java.util.Locale;
  */
 public final class Sim {
     static final double DT = 1.0 / 120;
-    static final String[] STATES = {"normal", "propeller", "jetpack", "wings", "darkwings", "dead", "blackhole", "abducted", "fell", "gone", "dragon", "cloak", "octopus", "blood", "blink"};
+    static final String[] STATES = {"normal", "propeller", "jetpack", "wings", "darkwings", "dead", "blackhole", "abducted", "fell", "gone", "dragon", "cloak", "octopus", "blood", "blink", "vine", "tumble"};
     static final String[] SND = {"jump", "spring", "tramp", "break", "shoot", "hit", "mdie", "stomp", "pickup", "prop", "jet", "wings",
             "darkwings", "darkflap", "flap", "smash", "fall", "hole", "abduct", "over", "click",
             "life", "revive", "luck", "dragon", "dragonflap", "fireball", "boom", "cloak", "whoosh", "octopus", "octojet",
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
-            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear"};
+            "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear",
+            "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -93,6 +94,7 @@ public final class Sim {
             if (noHazards) {
                 g.monsters.clear();
                 g.holes.clear();
+                noJade(g);
                 // 史诗宝箱可能开出诅咒，也算障碍（这组只验证平台能不能一路爬上去）
                 for (Platform p : g.platforms) if (p.item != null && p.item.type == I_CHEST) p.item.used = true;
             }
@@ -107,7 +109,7 @@ public final class Sim {
                 r.nan = true;
                 break;
             }
-            if (d.state == Hero.NORMAL || Hero.flying(d.state)) r.minRel = Math.min(r.minRel, d.y - g.camY);
+            if (!g.jade.on && (d.state == Hero.NORMAL || Hero.flying(d.state))) r.minRel = Math.min(r.minRel, d.y - g.camY);
         }
         r.score = g.score;
         return r;
@@ -1364,30 +1366,38 @@ public final class Sim {
         if (!(g.luckLeftT < before - 0.8)) fails.add("开打以后幸运果实应当正常倒数");
     }
 
-    /** 翡翠风暴 · 神木：进图、风、催生、三件专属道具、开花离开，以及机器人能不能稳定通关 */
-    static void jade(List<String> fails) {
-        Game g = new Game(new Rng(5));
+    /** 只量台阶走不走得通的几组测试不进神木（它有自己的藤鞭和荆棘，另有专门的测试） */
+    private static void noJade(Game g) {
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB && p.item.arg == C.TH_JADE) p.item.used = true;
+    }
+
+    private static Game jadeGame(int seed, boolean chill) {
+        Game g = new Game(new Rng(seed));
         g.H = 640;
+        g.chill = chill;
         g.reset();
+        g.chill = chill;
         g.jumpToJade();
         g.hitStop = 0;
+        return g;
+    }
+
+    private static void step(Game g, double axis) {
+        g.update(DT, axis);
+        g.nEvents = 0;
+    }
+
+    /** 翡翠风暴 · 神木：风、灵藤、风滚草、荆棘、专属道具、守木灵鹿，以及机器人能不能稳定通关 */
+    static void jade(List<String> fails) {
+        Game g = jadeGame(5, false);
         if (g.theme != C.TH_JADE || !g.jade.on) fails.add("直达神木没有生效");
         if (!g.monsters.isEmpty() || !g.holes.isEmpty()) fails.add("神木里不应该有怪物和黑洞");
-        int dew = 0, bud = 0;
-        for (Platform p : g.platforms) {
-            if (p.item != null && p.item.type == I_DEW) dew++;
-            if (p.bud) bud++;
-        }
+        int dew = 0;
+        for (Platform p : g.platforms) if (p.item != null && p.item.type == I_DEW) dew++;
         if (dew == 0) fails.add("进神木时头顶台阶上应当已经有灵露");
 
-        // 催生：踩嫩芽长出两节带灵露的台阶
-        Platform b = g.addPlatform(P_NORMAL, 100, g.dd.y - 200);
-        b.bud = true;
-        int n = g.platforms.size();
-        g.jade.sprout(g, b);
-        if (g.platforms.size() != n + 2 || b.bud) fails.add("嫩芽应当抽出两节台阶");
         // 灵种：六节藤梯；青雷珠：屏幕里的灵露全部收走
-        n = g.platforms.size();
+        int n = g.platforms.size();
         g.jade.use(g, I_SEED, g.dd.x, g.dd.y);
         if (g.platforms.size() != n + 6) fails.add("灵种应当长出六节藤梯");
         int before = g.jade.dew, onScreen = 0;
@@ -1399,48 +1409,204 @@ public final class Sim {
         g.debugGive(I_ORB);
         if (g.theme != C.TH_JADE) fails.add("神木里水晶球不应该换场景");
 
-        // 风：两个周期里应当出现预告和阵风，正反两边都能吹到
-        boolean warn = false, gust = false;
-        g = new Game(new Rng(6));
-        g.H = 640;
-        g.reset();
-        g.jumpToJade();
-        for (int i = 0; i < 120 * 20 && g.jade.on; i++) {
-            g.dd.y = g.camY + g.H * 0.7;
+        // 风：不是匀速的——应当有强风（两个方向）、有停顿、有上升气流和下压风
+        g = jadeGame(6, false);
+        double lo = 0, hi = 0, up = 0, down = 0, still = 0;
+        for (int i = 0; i < 120 * 60; i++) {
+            g.dd.y = g.camY + g.H * 0.6;
             g.dd.vy = -100;
-            g.update(DT, 0);
-            g.nEvents = 0;
-            warn |= g.jade.windState == Jade.WARN;
-            gust |= Math.abs(g.jade.wind) > 60;
+            g.dd.inv = 1;
+            step(g, 0);
+            lo = Math.min(lo, g.jade.wind);
+            hi = Math.max(hi, g.jade.wind);
+            up = Math.max(up, g.jade.up);
+            down = Math.min(down, g.jade.up);
+            if (Math.abs(g.jade.wind) < 20 && Math.abs(g.jade.up) < 0.1) still += DT;
         }
-        if (!warn || !gust) fails.add("神木应当有风的预告和阵风：" + warn + "," + gust);
+        if (lo > -130 || hi < 130 || up < 0.75 || down > -0.25 || still < 0.5)
+            fails.add(String.format(Locale.ROOT, "神木的风应当变幻莫测：%.0f..%.0f 气流 %.2f..%.2f 静风 %.1fs", lo, hi, down, up, still));
 
-        // 机器人通关
+        // 上升气流：往下掉的人先减速，再被吹回上面
+        g = jadeGame(7, false);
+        g.platforms.clear();
+        g.jade.up = g.jade.tUp = 1;
+        g.jade.gustLeft = 10;
+        g.dd.y = g.camY + g.H * 0.3;
+        g.dd.vy = 620;
+        double y0 = g.dd.y, lowest = y0;
+        boolean slowing = false;
+        for (int i = 0; i < 120; i++) {
+            double v = g.dd.vy;
+            step(g, 0);
+            if (g.dd.vy > 0 && g.dd.vy < v) slowing = true;
+            lowest = Math.max(lowest, g.dd.y);
+        }
+        if (!slowing || g.dd.vy > -100 || g.dd.y >= lowest - 40)
+            fails.add(String.format(Locale.ROOT, "强上升气流应当把下坠的人托住再吹上去：vy=%.0f 回升 %.0f", g.dd.vy, lowest - g.dd.y));
+
+        // 灵藤：缠住 -> 甩 -> 金光时点屏幕冲天；屏幕四边是弹的，撞了会晕
+        int tapped = 0, flung = 0, down2 = 0, walls = 0;
+        for (int seed = 1; seed <= 40; seed++) {
+            g = jadeGame(seed * 13, false);
+            boolean tap = seed <= 20;
+            Jade.Vine v = g.jade.spawnVine(g, g.camY + g.H * 0.55);
+            g.jade.grab(g, v);
+            boolean sent = false;
+            double held = 0, vy = 0;
+            while (g.dd.state == Hero.VINE && held < 8) {
+                if (tap && v.gold && !sent) {
+                    g.shootAt(100, 100);
+                    sent = true;
+                }
+                vy = g.dd.vy;
+                step(g, 0);
+                held += DT;
+                if (g.dd.state == Hero.VINE && (g.dd.x < 0 || g.dd.x > C.W)) {
+                    fails.add("缠在藤上不应该甩出屏幕");
+                    break;
+                }
+            }
+            if (g.dd.state == Hero.VINE) {
+                fails.add("灵藤最后应当自己把人甩出去");
+                continue;
+            }
+            vy = g.dd.vy;
+            if (sent) {
+                if (vy > -1100) fails.add("金光时脱手应当冲天：" + vy);
+                tapped++;
+            } else if (vy < -1100) flung++;
+            else if (vy > 500) down2++;
+            boolean dizzy = false;
+            for (int i = 0; i < 120 * 2 && g.phase == Game.PLAY; i++) {
+                step(g, 0);
+                dizzy |= g.dd.dizzyT > 0;
+                if (g.dd.x < 0 || g.dd.x > C.W) {
+                    fails.add("弹壁时主角跑出屏幕：" + g.dd.x);
+                    break;
+                }
+            }
+            if (dizzy) walls++;
+        }
+        System.out.println("神木灵藤：抓准金光脱手 " + tapped + "/20；不点时 被抛上天 " + flung + "、往下抽 " + down2 + "；撞边撞晕 " + walls + "/40");
+        if (tapped < 12) fails.add("灵藤的金光窗口太少：" + tapped);
+        if (flung < 4 || down2 < 4) fails.add("灵藤应当有时往上抛、有时往下甩：" + flung + "/" + down2);
+        if (walls < 12) fails.add("甩飞以后应当经常撞边：" + walls);
+
+        // 风滚草：钻进去变弹弹球，一路往上蹦，时间到了爆开带护盾
+        g = jadeGame(9, false);
+        g.jade.enterBall(g);
+        y0 = g.dd.y;
+        double tb = 0;
+        while (g.dd.state == Hero.TUMBLE && tb < 8) {
+            step(g, Math.sin(tb * 2));
+            tb += DT;
+            if (g.dd.x < 0 || g.dd.x > C.W) fails.add("草球不应该滚出屏幕");
+        }
+        if (tb < 3 || tb > 5 || g.dd.state != Hero.NORMAL || g.dd.shield <= 0 || y0 - g.dd.y < 500)
+            fails.add(String.format(Locale.ROOT, "草球应当弹 4 秒、爬高、带护盾出来：%.1fs %.0f", tb, y0 - g.dd.y));
+        // 草球自己会滚进画面
+        g = jadeGame(10, false);
+        boolean seen = false;
+        for (int i = 0; i < 120 * 90 && !seen; i++) {
+            g.dd.inv = 1;
+            step(g, Bot.axis(g));
+            seen = g.jade.weedOn || g.dd.state == Hero.TUMBLE;
+        }
+        if (!seen) fails.add("爬一阵应当有风滚草滚过来");
+
+        // 荆棘：撞上弹开、掉三滴灵露、发晕
+        g = jadeGame(11, false);
+        g.jade.dew = 10;
+        g.jade.spawnThorn(g, g.dd.y - C.CENTER);
+        g.jade.thorns[0].x = g.dd.x;
+        g.jade.thorns[0].vx = 0;
+        step(g, 0);
+        if (g.jade.dew != 7 || g.dd.dizzyT <= 0) fails.add("荆棘应当让人掉灵露、发晕：" + g.jade.dew);
+
+        // 守木灵鹿：灵露攒满现身 -> 招式打得中人 -> 打败它开花、离开、加分
+        g = jadeGame(12, false);
+        g.jade.gather(g, Jade.GOAL, g.dd.x, g.dd.y);
+        if (!g.jade.deer.active()) fails.add("灵露攒满应当召出灵鹿");
+        for (int i = 0; i < 120 * 4; i++) {
+            g.dd.y = g.camY + g.H * 0.6;
+            g.dd.vy = -60;
+            g.dd.inv = 1;
+            step(g, 0);
+        }
+        if (g.jade.deer.phase != Deer.FIGHT) fails.add("灵鹿现身后应当开打");
+        for (int type = Deer.A_BLADE; type <= Deer.A_ULT; type++) {
+            for (Deer.Atk a : g.jade.deer.atks) a.on = false;
+            g.jade.deer.ultT = -1;
+            g.jade.deer.tired = 0;
+            g.jade.deer.hearts = 3;
+            g.jade.deer.atkCd = 99;
+            g.dd.x = C.W / 2;
+            g.dd.y = g.camY + g.H * 0.6;
+            g.dd.inv = 0;
+            g.dd.shield = 0;
+            if (type == Deer.A_ULT) { // 站在风柱必落的那一道
+                g.jade.deer.attack(g, type);
+                int k = g.jade.deer.safe[0] >= 2 ? 0 : Deer.LANES - 1;
+                g.dd.x = (k + 0.5) * Deer.LANE_W;
+            } else g.jade.deer.attack(g, type);
+            boolean hit = false;
+            for (int i = 0; i < 120 * 4 && !hit; i++) {
+                g.dd.y = g.camY + g.H * 0.6;
+                g.dd.vy = -60;
+                double x = g.dd.x;
+                step(g, 0);
+                g.dd.x = x;
+                g.dd.vx = 0;
+                hit = g.jade.deer.hearts < 3;
+                g.jade.deer.atkCd = 99;
+            }
+            if (!hit) fails.add("灵鹿第 " + type + " 招打不中站着不动的人");
+        }
+        g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
+        for (int i = 0; i < 120 * 12 && g.theme == C.TH_JADE; i++) {
+            g.dd.y = g.camY + g.H * 0.6;
+            g.dd.vy = -60;
+            step(g, 0);
+        }
+        if (g.theme == C.TH_JADE || g.jade.on || g.bonus < Jade.SCORE + C.BOSS_SCORE) fails.add("打败灵鹿后应开花、离开神木并加分");
+
+        // 机器人通关（跟台阶、躲招、按住开火、藤上看金光点一下）
         for (boolean chill : new boolean[]{false, true}) {
-            int done = 0, fell = 0;
-            double sum = 0, worst = 0;
+            int done = 0, met = 0, noDeer = 0;
+            double sum = 0, worst = 0, fight = 0;
             for (int seed = 1; seed <= 30; seed++) {
-                g = new Game(new Rng(seed * 31 + 7));
-                g.H = 640;
-                g.chill = chill;
-                g.reset();
-                g.chill = chill;
-                g.jumpToJade();
-                double t = 0;
-                while (t < 180 && g.theme == C.TH_JADE && g.phase == Game.PLAY) {
-                    g.update(DT, Bot.axis(g));
-                    g.nEvents = 0;
+                g = jadeGame(seed * 31 + 7, chill);
+                double t = 0, tf = 0, shot = 0;
+                boolean saw = false;
+                while (t < 240 && g.theme == C.TH_JADE && g.phase == Game.PLAY) {
+                    double ax = Bot.axis(g);
+                    if (g.jade.deer.active()) {
+                        ax = Bot.dodgeDeer(g, ax);
+                        saw = true;
+                        tf += DT;
+                    }
+                    shot += DT;
+                    if (g.jade.grip != null && g.jade.grip.gold) g.shootUp();
+                    else if (g.jade.deer.phase == Deer.FIGHT && shot > 0.2) {
+                        g.shootUp();
+                        shot = 0;
+                    }
+                    step(g, ax);
                     t += DT;
                 }
+                if (saw) met++;
                 if (g.theme != C.TH_JADE) {
                     done++;
                     sum += t;
+                    fight += tf;
                     worst = Math.max(worst, t);
-                } else fell++;
+                }
                 if (g.theme != C.TH_JADE && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
             }
-            System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：开花 %d，没开花 %d；平均 %.0f 秒，最慢 %.0f 秒%n", chill ? "畅快" : "普通", done, fell, sum / Math.max(1, done), worst);
-            if (done < 24) fails.add("神木通关率太低：" + done + "/30");
+            System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：见到灵鹿 %d，开花 %d；平均 %.0f 秒（其中打鹿 %.0f 秒），最慢 %.0f 秒%n",
+                    chill ? "畅快" : "普通", met, done, sum / Math.max(1, done), fight / Math.max(1, done), worst);
+            if (met < 24) fails.add("神木里应当能稳定攒满灵露：" + met + "/30");
+            if (done < (chill ? 18 : 14)) fails.add("神木通关率太低：" + done + "/30");
         }
     }
 
@@ -2103,6 +2269,7 @@ public final class Sim {
                 gr.holes.clear();
                 // 只测“路有没有被劈光”：宝箱（0 条命赌命会死）和倒霉蘑菇拿掉
                 for (Platform pp : gr.platforms) if (pp.item != null && (pp.item.type == I_CHEST || pp.item.type == I_DOOM)) pp.item.used = true;
+                noJade(gr);
                 gr.update(DT, Bot.axis(gr));
                 gr.nEvents = 0;
                 if (endScore < 0 && gr.dd.state == Hero.NORMAL) endScore = gr.score;

@@ -262,16 +262,18 @@ final class GameView extends View implements Choreographer.FrameCallback {
         goScreen(Ui.PLAY, false);
     }
 
-    /** 这一局是从"直达邪神 / 直达神木"进来的 */
+    /** 这一局是从"直达邪神 / 直达神木 / 直达灵鹿"进来的 */
     private boolean testRun;
     /** 测试局"再玩一次"时回到哪一个 */
-    private boolean testJade;
+    private boolean testJade, testDeer;
 
-    private void startJadeTest() {
+    private void startJadeTest(boolean deer) {
         startGame();
         testRun = true;
         testJade = true;
-        game.jumpToJade();
+        testDeer = deer;
+        if (deer) game.jumpToDeer();
+        else game.jumpToJade();
     }
 
     private void startBossTest() {
@@ -317,12 +319,15 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 startGame();
                 break;
             case Ui.B_AGAIN:
-                if (testRun && testJade) startJadeTest();
+                if (testRun && testJade) startJadeTest(testDeer);
                 else if (testRun) startBossTest();
                 else startGame();
                 break;
             case Ui.B_JADE:
-                startJadeTest();
+                startJadeTest(false);
+                break;
+            case Ui.B_DEER:
+                startJadeTest(true);
                 break;
             case Ui.B_BOSS:
                 startBossTest();

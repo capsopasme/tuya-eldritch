@@ -16,9 +16,9 @@ public final class Entities {
             I_LAVA_VOLLEY = 18, // 苍星万剑阵（岩浆末世专属：身后神阵七剑齐射）
             I_LAVA_ULT = 19, // 奥义·星海湮灭（岩浆末世专属：清场慢动作星海巨炮）
             I_DEW = 20, // 灵露（神木专属：攒满就开花）
-            I_FEATHER = 21, // 风灵羽（神木专属：乘龙卷直升）
+            I_FEATHER = 21, // 风灵羽（神木专属：唤来一股最猛的上升气流）
             I_SEED = 22, // 灵种（神木专属：长出一道藤梯）
-            I_PEARL = 23; // 青雷珠（神木专属：灵露全部飞来、嫩芽一齐抽枝）
+            I_PEARL = 23; // 青雷珠（神木专属：灵露全部飞来、荆棘劈碎）
     public static final int ITEM_COUNT = 24;
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
@@ -97,8 +97,6 @@ public final class Entities {
         public int type;
         public double x, y, w = C.PLAT_W, h = C.PLAT_H, vx, fade, dip, dipV, px;
         public boolean dead;
-        /** 神木：台阶上结着一颗嫩芽，踩上去会抽出新的枝叶 */
-        public boolean bud;
         /** 新长出来的枝叶长到几成（<= 0 = 还没冒头） */
         public double grow = 1;
         /** 血遁的化灰冲击波还有多少秒到这里（< 0 = 没被波及）；到点整块脱落成墨粉 */

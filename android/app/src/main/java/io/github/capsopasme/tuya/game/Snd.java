@@ -43,7 +43,11 @@ public final class Snd {
             BOSS_LAUGH = 69, // 旧日支配者降临时的笑声
             DEW = 70, // 收到一颗灵露
             WIND = 71, // 神木起风
-            SPROUT = 72, // 嫩芽抽枝
-            BLOOM = 73; // 神木开花
-    public static final int COUNT = 74;
+            SPROUT = 72, // 藤叶抽枝
+            BLOOM = 73, // 神木开花
+            VINE = 74, // 被灵藤缠住
+            WHIP = 75, // 鞭梢炸响
+            BOING = 76, // Q 弹的一撞
+            DEER = 77; // 灵鹿长鸣
+    public static final int COUNT = 78;
 }

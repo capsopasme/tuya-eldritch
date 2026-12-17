@@ -51,6 +51,7 @@ public final class Scene {
     public void initResources(android.content.res.Resources res) {
         eldritch.initResources(res);
         dinoSprite.initResources(res);
+        themes.jade.initResources(res);
     }
 
     /** Android 12+（API 31）GPU 景深模糊节点：仅在进入岩浆末世与 Boss 斩杀演出期间激活，日常帧零额外开销 */
@@ -295,13 +296,16 @@ public final class Scene {
     // ---------- 平台与道具 ----------
     // 倒霉蘑菇生效时，平台整体染成病恹恹的紫色（最后 3 秒一闪一闪地恢复）
     private boolean doomOn;
+    /** 灵鹿身前的台阶画得透一点，别把它的脸挡住（只改透明度，踩法不变） */
+    private float jadeSeeThrough = 1;
 
     void platform(Canvas c, Platform pl, float x, int theme, double clockT) {
         Pen p = pen;
         float y = (float) (pl.y + pl.dip);
         float a = pl.dead ? Math.max(0, 1 - (float) pl.fade / 0.22f) : 1;
         if (a <= 0) return;
-        // 神木催生出来的台阶：弹着长出来
+        a *= jadeSeeThrough;
+        // 神木藤梯长出来的台阶：弹着长出来
         float grow = (float) pl.grow;
         if (grow < 1) {
             if (grow <= 0.02f) return;
@@ -310,7 +314,8 @@ public final class Scene {
             c.scale(k, k, x, y);
         }
         p.setBmpAlpha(Pen.clamp255(a * p.ga));
-        sprites.platform(c, theme, pl.type, x - (float) pl.w / 2, y, p, doomOn);
+        if (theme != C.TH_JADE || doomOn || !themes.jade.platform(pl.type, x, y, (float) pl.w, a * p.ga))
+            sprites.platform(c, theme, pl.type, x - (float) pl.w / 2, y, p, doomOn);
         Item it = pl.item;
         if (it != null && !it.used) {
             if (ThemeArt.dark(theme)) {
@@ -322,7 +327,6 @@ public final class Scene {
             }
             item(c, it, x + (float) it.ox, y, x, clockT);
         }
-        if (pl.bud && !pl.dead) themes.jade.bud(x, y, (float) clockT);
         if (grow < 1) c.restore();
     }
 
@@ -546,9 +550,18 @@ public final class Scene {
         // 挨了 Boss 一下的无敌时间里：普通主题闪烁，岩浆末世常显不闪以免看不清主角（改用清透受击保护环标识无敌态）
         boolean invNormal = d.inv > 0 && d.state == Hero.NORMAL;
         if (!noBlink && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
-        heroAt(d, x, y);
+        Canvas hc = pen.c;
+        float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
+        if (d.state == Hero.TUMBLE || sq != 0) {
+            float cy = y - (float) C.CENTER;
+            hc.save();
+            if (d.state == Hero.TUMBLE) hc.scale(0.8f, 0.8f, x, cy);
+            else hc.scale(d.squashWall ? 1 - sq : 1 + sq, d.squashWall ? 1 + sq : 1 - sq, x, cy);
+            heroAt(d, x, y);
+            hc.restore();
+        } else heroAt(d, x, y);
         if (noBlink && invNormal) drawInvWard(d, x, y);
-        if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED) {
+        if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED && d.state != Hero.VINE && d.state != Hero.TUMBLE && d.ricoT <= 0) {
             // 走到屏幕边缘时另一侧也画一份（飞翼张开或章鱼触手伸展时边距跟着放大）
             float edge = d.state == Hero.DRAGON ? DragonArt.EDGE
                     : (Hero.winged(d.state) ? 84 : d.state == Hero.OCTOPUS ? 72 : 52) * HeroArt.HS;
@@ -1473,6 +1486,7 @@ public final class Scene {
         blinkChain = g.meteorChain;
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
+        themes.jade.state = g.jade;
 
         boolean lavaEnterFocus = g.theme == C.TH_LAVA && g.lavaEnterT < C.LAVA_PEEK_T;
         Boss boss = g.boss;
@@ -1608,6 +1622,7 @@ public final class Scene {
                 bc.save();
                 bc.translate(0, cam);
                 bossArt.body(g, (float) clock);
+                themes.jade.deer(g, clock);
                 bc.restore();
             }
             for (int i = 0, n = g.platforms.size(); i < n; i++) {
@@ -1624,9 +1639,13 @@ public final class Scene {
                         float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
                         if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
                     }
+                    jadeSeeThrough = th == C.TH_JADE && g.jade.deer.active()
+                            && Math.abs(x - g.jade.deer.x) < 100 && pl.y - cam < g.jade.deer.y + 74 ? 0.5f : 1;
                     platform(bc, pl, x, th, clock);
                 }
             }
+            jadeSeeThrough = 1;
+            themes.jade.under(g, clock); // 灵藤、荆棘、风滚草
             for (int i = 0, n = g.holes.size(); i < n; i++) {
                 Hole h = g.holes.get(i);
                 if (h.y > top - 60 && h.y < bot + 60) {
@@ -1739,7 +1758,7 @@ public final class Scene {
         letterbox(c);
         hud(c, shownScore, g);
         bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
-        themes.jade.hud(g, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
+        themes.jade.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         if (!frozen && perfText != null) perf(c, perfText);
         c.restore();
     }

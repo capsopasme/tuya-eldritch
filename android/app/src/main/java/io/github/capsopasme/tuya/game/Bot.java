@@ -36,12 +36,48 @@ public final class Bot {
         }
         if (best == null) return 0;
         double px = best.x + best.vx * bestT;
+        if (g.jade.on) px -= g.jade.wind * Math.min(bestT, 0.5); // 神木有风：往上风口多靠一点
         double dx = C.wrapDx(px, d.x);
         return C.clamp(dx / 18, -1, 1);
     }
 
     private static final double[] PAST = new double[2];
     private static final double[] TRY = {-1, -0.6, -0.3, 0, 0.3, 0.6, 1};
+
+    /** 灵鹿战躲招：预估零点几秒后的位置，避开风刃、花印、横扫和风柱 */
+    public static double dodgeDeer(Game g, double want) {
+        Hero d = g.dd;
+        double hy = d.y - C.CENTER - g.camY;
+        double best = want, bestCost = Double.MAX_VALUE;
+        for (int i = -1; i < TRY.length; i++) {
+            double ax = i < 0 ? want : TRY[i];
+            double x = d.x + (d.vx * 0.3 + ax * C.MAX_VX * 0.7 + g.jade.wind * 0.6) * 0.3;
+            x = ((x % C.W) + C.W) % C.W;
+            double cost = Math.abs(ax - want) * (d.vy > 0 ? 22 : 2); // 落脚第一
+            for (Deer.Atk a : g.jade.deer.atks) {
+                if (!a.on) continue;
+                double urgent = a.t > a.warn - 0.6 ? 4 : 1;
+                if (a.type == Deer.A_PILLAR) {
+                    double over = Deer.LANE_W * 0.5 + 6 - Math.abs(x - a.x);
+                    if (over > 0) cost += urgent * over * 0.4;
+                } else if (a.type == Deer.A_BLOOM) {
+                    double over = Deer.BLOOM_R + 16 - Math.hypot(x - a.x, hy - a.y);
+                    if (over > 0) cost += urgent * over * 0.25;
+                } else if (a.type == Deer.A_WHIP) {
+                    double from = a.side == 0 ? x : C.W - x;
+                    if (from < Deer.WHIP_REACH && Math.abs(hy - a.y) < 70) cost += urgent * (Deer.WHIP_REACH - from) * 0.05;
+                } else if (a.t > a.warn) {
+                    double over = 46 - Math.hypot(x - (a.px + a.vx * 0.25), hy - (a.py + a.vy * 0.25));
+                    if (over > 0) cost += over * 0.5;
+                }
+            }
+            if (cost < bestCost - 1e-9) {
+                bestCost = cost;
+                best = ax;
+            }
+        }
+        return best;
+    }
 
     /** Boss 战躲招：在几个候选方向里挑危险最小、又最接近原本打算（去够下一块台阶）的那个 */
     public static double dodge(Game g, double want) {

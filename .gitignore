@@ -9,3 +9,4 @@ android/app/build/
 android/local.properties
 *.apk
 *.aab
+tools/jade_art/src/

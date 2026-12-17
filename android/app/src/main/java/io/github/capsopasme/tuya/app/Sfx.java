@@ -81,6 +81,7 @@ final class Sfx {
             case Snd.BLINK_LAND:
             case Snd.THEME:
             case Snd.BLOOM:
+            case Snd.DEER:
             case Snd.METEOR:
             case Snd.REVIVE:
             case Snd.GAZE:

@@ -332,7 +332,7 @@ final class Hero3D {
                 ppy = 1;
             }
             boolean cry = HeroArt.crying(d);
-            if (cry) mode = 3; // 哭脸的嘴由 HeroArt.cryFace 画
+            if (cry || HeroArt.dizzy(d)) mode = 3; // 哭脸 / 晕脸的嘴由 HeroArt 画
 
             body.getValues(b9);
             float sx = g.sxB, sy = g.syB, b2 = g.b2;

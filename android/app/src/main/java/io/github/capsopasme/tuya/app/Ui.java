@@ -20,7 +20,7 @@ final class Ui {
     static final int MENU = 0, PLAY = 1, PAUSE = 2, OVER = 3, SCORES = 4, SETTINGS = 5;
     // 按钮
     static final int B_PLAY = 1, B_SCORES = 2, B_SETTINGS = 3, B_RESUME = 4, B_MENU = 5, B_AGAIN = 6, B_BACK = 7,
-            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16;
+            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16, B_DEER = 17;
     static final String[] SENS_LABEL = {"低", "中", "高"};
 
     static final class Btn {
@@ -77,7 +77,7 @@ final class Ui {
         return H < 520 ? 38 : H < 600 ? 42 : H < 760 ? 48 : 54;
     }
 
-    /** 设置页的行数（内测版多一行：左"直达邪神"、右"直达神木"） */
+    /** 设置页的行数（内测版多一行："直达邪神""直达神木""直达灵鹿"） */
     static final int SET_N = C.BOSS_BETA ? 8 : 7;
 
     /** 切换界面：所有进场动画从头开始。quiet = 不要进场动画 */
@@ -148,9 +148,10 @@ final class Ui {
             btn(B_PERF, "性能信息：" + (store.perf ? "开" : "关"), y0 + R * 6, 190, bh, false, false);
             if (C.BOSS_BETA) {
                 btn(B_BOSS, "直达邪神", y0 + R * 7, 92, bh, false, true);
-                buttons[nButtons - 1].x -= 49;
+                buttons[nButtons - 1].x -= 98;
                 btn(B_JADE, "直达神木", y0 + R * 7, 92, bh, false, true);
-                buttons[nButtons - 1].x += 49;
+                btn(B_DEER, "直达灵鹿", y0 + R * 7, 92, bh, false, true);
+                buttons[nButtons - 1].x += 98;
             }
             btn(B_BACK, "返回", y0 + R * (SET_N - 1) + R + 4, 140, bh < 42 ? 38 : 42, false, false);
         }

@@ -241,9 +241,13 @@ final class Haptics {
         cues[Snd.DRAGON_OUT] = dragonOut();
         cues[Snd.THEME] = new Cue(3, 0, NONE, 12, 70, 34, 0, 14, 100, 34, 0, 16, 130, 34, 0, 20, 170);
         cues[Snd.METEOR] = new Cue(3, 0, NONE, 14, 120);
-        // 神木：风起时两下闷的，抽芽轻点，开花一串往上
+        // 神木：风起时两下闷的，缠藤一顿、鞭梢一抽、撞壁一弹，灵鹿长鸣，开花一串往上
         cues[Snd.WIND] = new Cue(1, 600, NONE, 40, 60, 50, 0, 60, 90);
         cues[Snd.SPROUT] = new Cue(2, 120, TICK, 10, 90);
+        cues[Snd.VINE] = new Cue(2, 0, NONE, 18, 120, 30, 0, 14, 90);
+        cues[Snd.WHIP] = new Cue(3, 0, NONE, 30, 200);
+        cues[Snd.BOING] = new Cue(2, 90, NONE, 16, 140, 30, 0, 10, 70);
+        cues[Snd.DEER] = new Cue(3, 0, NONE, 50, 70, 40, 130, 60, 190, 80, 120, 60, 60);
         cues[Snd.BLOOM] = new Cue(3, 0, NONE, 20, 80, 60, 0, 25, 120, 60, 0, 30, 160, 60, 0, 50, 220);
         // 岩浆末世：恐龙的弹跳是一下比一下轻的“嘣嘣”；Boss 的咆哮和招式要有分量
         cues[Snd.DINO] = new Cue(3, 0, NONE, 14, 140, 30, 0, 14, 180, 30, 0, 22, 230);
