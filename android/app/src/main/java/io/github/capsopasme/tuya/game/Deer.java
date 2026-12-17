@@ -21,7 +21,7 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
 public final class Deer {
     public static final int NONE = 0, ENTER = 1, FIGHT = 2, DYING = 3, TURN = 4;
     /** 二阶段的招式 */
-    public static final int B_LOTUS = 4, B_SHADOW = 5, B_CURTAIN = 6, B_STRINGS = 7;
+    public static final int B_PETALS = 4, B_FLIP = 5, B_STRINGS = 6, B_WHEEL = 7;
     /** 化身演出多长；过了这一刻换成真身 */
     public static final double TURN_T = 3.4, REBORN_AT = 1.5;
     /** 真身受击椭圆的半轴 */
@@ -142,7 +142,7 @@ public final class Deer {
 
     /** 大招期间风由它接管 */
     boolean stormy() {
-        return ultT >= 0 || spirit.ultT >= 0;
+        return ultT >= 0 || spirit.wheelT >= 0;
     }
 
     void start(Game g) {
@@ -195,7 +195,7 @@ public final class Deer {
         if (tired > 0) tired = Math.max(0, tired - dt);
         if (split >= 0) stepSplit(g, dt);
         else if (form == 2) {
-            boolean ulting = spirit.ultT >= 0;
+            boolean ulting = spirit.wheelT >= 0;
             double tx = tired > 0 || ulting ? W / 2 : W / 2 + Math.sin(t * 0.5) * 52 + Math.sin(t * 1.3) * 10;
             double ty = HOVER_Y + 16 + (tired > 0 ? 46 : ulting ? -14 : Math.sin(t * 1.1) * 7);
             x += (tx - x) * Math.min(1, dt * 2.4);
@@ -227,7 +227,7 @@ public final class Deer {
             if (mirrorT > MIRROR_WARN + 0.5) mirrorT = -1;
         }
         if (form == 2) {
-            if (spirit.ultT >= 0) breeze(g, dt, spirit.ultT);
+            if (spirit.wheelT >= 0) breeze(g, dt, spirit.wheelT);
             if (spirit.step(g, dt, rage)) {
                 tired = TIRED_T;
                 atkCd = TIRED_T + 0.4;
@@ -235,7 +235,7 @@ public final class Deer {
             }
         }
         if (ultT >= 0) ult(g, dt);
-        else if (tired <= 0 && split < 0 && spirit.ultT < 0) {
+        else if (tired <= 0 && split < 0 && spirit.wheelT < 0 && spirit.flipT < 0) {
             atkCd -= dt;
             if (atkCd <= 0) attack(g, pick(g));
         }
@@ -286,10 +286,12 @@ public final class Deer {
 
     private int pick(Game g) {
         if (form == 2) {
-            if (casts < 3) return casts == 0 ? B_LOTUS : casts == 1 ? B_CURTAIN : B_SHADOW;
-            if (casts == 3 || sinceUlt >= 3) return B_STRINGS;
+            if (casts < 3) return casts == 0 ? B_PETALS : casts == 1 ? B_FLIP : B_STRINGS;
+            // 时轮是独占全场的：花雨还在飞就先别开
+            if ((casts == 3 || sinceUlt >= 3) && spirit.petalU < 0 && spirit.cordT < 0) return B_WHEEL;
             int b = last;
-            for (int i = 0; i < 12 && (b == last || b == B_SHADOW && spirit.shadowT >= 0); i++) b = B_LOTUS + (int) (g.rng.next() * 3) % 3;
+            for (int i = 0; i < 12 && (b == last || b == B_PETALS && spirit.petalU >= 0 || b == B_FLIP && spirit.cordT >= 0
+                    || b == B_STRINGS && spirit.cordT >= 0); i++) b = B_PETALS + (int) (g.rng.next() * 3) % 3;
             return b;
         }
         if (casts < 3) return casts == 0 ? A_MIRROR : casts == 1 ? A_DREAM : A_TRIPLE;
@@ -305,7 +307,7 @@ public final class Deer {
         cast = type;
         castT = 0;
         casts++;
-        if (type == A_ULT || type == B_STRINGS) sinceUlt = 0;
+        if (type == A_ULT || type == B_WHEEL) sinceUlt = 0;
         else sinceUlt++;
         last = type;
         double fast = rage ? 0.8 : 1;
@@ -317,27 +319,26 @@ public final class Deer {
                 g.sfx(Snd.DEER);
                 break;
             }
-            case B_LOTUS: {
-                spirit.startLotus(g, rage);
-                atkCd = (chill ? 4.6 : 4.0) * fast;
+            case B_PETALS: {
+                spirit.startPetals(g, x, y - 10, rage);
+                atkCd = (chill ? 5.4 : rage ? 2.6 : 4.6); // 狂暴后花雨还在飞，下一招就来了
                 g.sfx(Snd.SPROUT);
                 break;
             }
-            case B_CURTAIN: {
-                spirit.startCurtain(g, rage);
-                atkCd = (chill ? 6.0 : 5.2) * fast;
+            case B_FLIP: {
+                spirit.startFlip(g, rage);
+                atkCd = 0.9; // 倒悬期间不出新招（见 step），结束后缓一口气
                 g.sfx(Snd.DEER);
-                break;
-            }
-            case B_SHADOW: {
-                spirit.startShadow(g, rage);
-                atkCd = (chill ? 4.0 : 2.6) * fast; // 心魔还在场上，下一招就来了
-                g.sfx(Snd.DEER);
-                g.jadeDream(W - g.dd.x, g.dd.y - C.CENTER - g.camY, false);
                 break;
             }
             case B_STRINGS: {
-                spirit.startStrings(g);
+                spirit.startStrings(g, rage);
+                atkCd = (chill ? 4.4 : 3.6) * fast;
+                g.sfx(Snd.DEER);
+                break;
+            }
+            case B_WHEEL: {
+                spirit.startWheel(g);
                 g.sfx(Snd.DEER);
                 g.deerUlt();
                 atkCd = 2.0;
@@ -495,6 +496,42 @@ public final class Deer {
     /** 现在打得着吗（分身穿梭的时候打不着） */
     public boolean targetable() {
         return phase == FIGHT && (split < 0 || split == S_SEEK);
+    }
+
+    /** 定格时灵鹿只剩受击的闪烁还在走 */
+    void hold(double dt) {
+        if (flash > 0) flash = Math.max(0, flash - dt);
+    }
+
+    /** 借星环：把这个圈里的花刃和蝴蝶收走，返回收了几个 */
+    int catchNear(Game g, double hx, double hy, double r, int room) {
+        int n = 0;
+        for (Spirit.Petal p : spirit.petals) {
+            if (n >= room) return n;
+            if (p.on && p.out && Math.hypot(C.wrapDx(p.x, hx), p.y - hy) < r) {
+                p.on = false;
+                n++;
+                g.deerSpark(p.x, g.camY + p.y);
+                g.sfx(Snd.DEW);
+            }
+        }
+        for (Fly f : flies) {
+            if (n >= room) return n;
+            if (f.on && f.t > 0 && Math.hypot(C.wrapDx(f.x, hx), f.y - hy) < r) {
+                f.on = false;
+                n++;
+                g.deerSpark(f.x, g.camY + f.y);
+                g.sfx(Snd.DEW);
+            }
+        }
+        return n;
+    }
+
+    /** 陨星坠砸中：场上飞着的东西震散 */
+    void scatter(Game g) {
+        for (Fly f : flies) f.on = false;
+        for (Spirit.Petal p : spirit.petals) p.on = false;
+        spirit.petalU = -1;
     }
 
     // ---------- 蝴蝶 ----------
@@ -665,6 +702,12 @@ public final class Deer {
     }
 
     void damage(Game g, int dmg, double bx, double by) {
+        if (g.jade.relic.frozen()) { // 定格中：伤害先攒着
+            g.jade.relic.bank += dmg;
+            flash = 0.04;
+            g.deerSpark(bx, g.camY + by);
+            return;
+        }
         hp = Math.max(0, hp - dmg);
         flash = 0.1;
         recoil = Math.min(7, recoil + 2.4);

@@ -23,6 +23,7 @@ import io.github.capsopasme.tuya.game.Entities;
 import io.github.capsopasme.tuya.game.Game;
 import io.github.capsopasme.tuya.game.Hero;
 import io.github.capsopasme.tuya.game.Jade;
+import io.github.capsopasme.tuya.game.Relic;
 import io.github.capsopasme.tuya.game.Spirit;
 
 /**
@@ -68,8 +69,8 @@ final class JadeArt {
     private final LightingColorFilter mistF = new LightingColorFilter(0x8cc0ff, 0x203860);
     private final float[] deerMesh = new float[(DGX + 1) * (DGY + 1) * 2];
 
-    private static Path leaf, flower, feather, bolt, heart, wingHi, wingLo;
-    private final Path leafShape = new Path(), mimic = new Path();
+    private static Path leaf, flower, feather, bolt, heart, wingHi, wingLo, blade, glass;
+    private final Path leafShape = new Path();
 
     JadeArt(Pen pen) {
         p = pen;
@@ -201,6 +202,20 @@ final class JadeArt {
         wingLo.close();
         leaf = new Path();
         leafShape(leaf, -1, 0, 2, 0.72f, 0);
+        blade = new Path();
+        blade.moveTo(-1, 0);
+        blade.quadTo(-0.05f, -0.82f, 1, 0);
+        blade.quadTo(-0.05f, 0.4f, -1, 0);
+        blade.close();
+        glass = new Path();
+        glass.moveTo(-0.62f, -0.92f);
+        glass.lineTo(0.62f, -0.92f);
+        glass.cubicTo(0.62f, -0.4f, 0.12f, -0.2f, 0.07f, 0);
+        glass.cubicTo(0.12f, 0.2f, 0.62f, 0.4f, 0.62f, 0.92f);
+        glass.lineTo(-0.62f, 0.92f);
+        glass.cubicTo(-0.62f, 0.4f, -0.12f, 0.2f, -0.07f, 0);
+        glass.cubicTo(-0.12f, -0.2f, -0.62f, -0.4f, -0.62f, -0.92f);
+        glass.close();
     }
 
     private void begin(View2 v, float camY, double clock) {
@@ -350,6 +365,10 @@ final class JadeArt {
             return;
         }
         float cy = y - 19 + bob;
+        if (Entities.skillItem(type)) {
+            skillIcon(type, x, y, cy, t);
+            return;
+        }
         p.glowCircle(x, cy, 31 + 3 * sin(t * 5), Grad.glow(type == Entities.I_PEARL ? 0x8dffd0 : type == Entities.I_SEED ? 0xd8ff6a : 0xe8fff4), 0.8f);
         for (int i = 0; i < 3; i++) {
             float a = t * 2.6f + i * 2.094f;
@@ -368,6 +387,41 @@ final class JadeArt {
             for (int i = 0; i < 4; i++) p.line(-1 + i * 1.8f, 8 - i * 6, -7 + i * 1.4f, 3 - i * 6, 0x992fbf8c, 1);
             c.restore();
         }
+    }
+
+    /** 本事道具：脚下一圈金座、头顶一道光，一眼看得出“这个能吃、很厉害” */
+    private void skillIcon(int type, float x, float y, float cy, float t) {
+        int col = type == Entities.I_STOP ? 0x8ac8ff : type == Entities.I_PLUNGE ? 0xffa050 : type == Entities.I_SLING ? 0xb890ff : 0xff90c8;
+        p.glowOval(x, cy - 16, 11, 44, Grad.glow(col), 0.75f);
+        p.glowCircle(x, cy, 33 + 3 * sin(t * 5), Grad.glow(col), 0.85f);
+        p.ovalStroke(x, y - 2, 19 + 2 * sin(t * 4), 5, Pen.rgba(0xffe27a, 0.95f), 1.8f);
+        p.circle(x, cy, 17, Pen.rgba(0x120a34, 0.78f));
+        p.circleStroke(x, cy, 17, Pen.rgba(0xffd860, 1), 1.8f);
+        for (int i = 0; i < 3; i++) {
+            float a = t * 2.6f + i * 2.094f;
+            star(x + cos(a) * 22, cy + sin(a) * 10, 2.6f, 0xfff0b0, 0.95f);
+        }
+        if (type == Entities.I_STOP) hourglass(x, cy, 11.5f, sin(t * 1.6) * 10, 0.5f, 1);
+        else if (type == Entities.I_PLUNGE) { // 一颗往下砸的重星
+            for (int i = -1; i <= 1; i++) p.line(x + i * 5, cy - 13 + Math.abs(i) * 3, x + i * 2.4f, cy, Pen.rgba(0xffc070, 0.9f), 2.2f);
+            Canvas c = p.c;
+            c.save();
+            c.translate(x, cy + 4);
+            c.rotate(t * 90);
+            c.scale(8.5f, 8.5f);
+            p.fill(flower, 0xffffd060);
+            c.restore();
+            p.circle(x, cy + 4, 3.6f, 0xff5a1a80);
+            p.line(x - 7, cy + 11, x, cy + 15, 0xffffffff, 2);
+            p.line(x + 7, cy + 11, x, cy + 15, 0xffffffff, 2);
+        } else if (type == Entities.I_SLING) {
+            p.ovalStroke(x, cy, 13, 6, Pen.rgba(0xd8c0ff, 1), 1.6f);
+            p.circle(x, cy, 4.6f, 0xffffe890);
+            for (int i = 0; i < 3; i++) {
+                float a = t * 4 + i * 2.094f;
+                orb(x + cos(a) * 13, cy + sin(a) * 6, i, 1);
+            }
+        } else watch(x, cy + 1.5f, 9, t * 160, 1);
     }
 
     // ---------- 灵藤：像章鱼的腕足，一根由粗到细、会卷会伸的活藤 ----------
@@ -422,14 +476,14 @@ final class JadeArt {
             vnx[i] = len < 1e-3f ? 0 : -dy / len;
             vny[i] = len < 1e-3f ? 1 : dx / len;
         }
-        float fade = v.gone ? clamp(1 - (float) v.away / 1.0f, 0, 1) : clamp((float) v.age / 0.3f, 0, 1);
+        float fade = v.gone ? clamp((1.0f - (float) v.away) / 0.55f, 0, 1) : clamp((float) v.age / 0.3f, 0, 1);
         if (fade <= 0) return;
         float ga0 = p.ga;
         p.ga = ga0 * fade;
         float tel = !v.held && !v.gone && v.mode == Jade.V_TENSE ? clamp((float) (v.mt / Jade.TENSE_T), 0, 1) : 0;
         float side = v.curl > 0 ? 1 : -1;
         int lit = Math.round(clamp((float) v.goldFill, 0, 1) * VSEG); // 金边从根铺到了第几节
-        boolean full = v.gold;
+        boolean full = v.gold || v.held && v.mode == Jade.H_SNAP;
         if (v.red) {
             halo(6, Pen.rgba(0xff3060, 0.36f), VSEG);
             body(3.2f, 0xffff4a68, VSEG);
@@ -594,6 +648,7 @@ final class JadeArt {
             image(art(THORN), x + 1, y, 44, 28, deg + 96, 0.95f, bmp);
         }
         weed(j, t);
+        launchTrail(g, t);
         ballBack(j, (float) g.dd.x, (float) (g.dd.y - C.CENTER));
     }
 
@@ -676,6 +731,7 @@ final class JadeArt {
         }
         if (d.form == 2 || d.phase == Deer.TURN) {
             spiritForm(d, a, s, t);
+            wheel(g, d.spirit, t);
             return;
         }
         boolean tired = d.tired > 0, ult = d.ultT >= 0;
@@ -755,8 +811,8 @@ final class JadeArt {
         float night = turning ? ease(u / 1.2f) : d.phase == Deer.DYING ? a : 1;
         // 第二重幻境：天色沉下去，身后一轮缓缓转动的花环
         p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x060c24, 0.34f * night));
-        if (d.spirit.ultT >= 0) {
-            float k = ease((float) d.spirit.ultT / 1.1f);
+        if (d.spirit.wheelT >= 0) {
+            float k = ease((float) d.spirit.wheelT / 1.1f);
             p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x02040e, 0.52f * k));
         }
         float born = turning ? ease((u - (float) Deer.REBORN_AT) / 1.1f) : 1;
@@ -820,97 +876,168 @@ final class JadeArt {
         }
     }
 
-    /** 步步生莲：地上一圈莲印往里收，收到底就绽开 */
-    private void lotus(Spirit.Lotus l, float t) {
-        float x = (float) l.x, y = (float) l.y, r = (float) Spirit.LOTUS_R;
-        float u = (float) (l.t / l.arm), after = (float) (l.t - l.arm);
+    // ---------- 时间的小零件 ----------
+    /** 一只钟面：刻度、两根指针。hand = 分针角度（度） */
+    private void clockFace(float x, float y, float r, float hand, int col, float a) {
+        p.circleStroke(x, y, r, Pen.rgba(col, 0.9f * a), 1.8f);
+        p.circleStroke(x, y, r * 0.86f, Pen.rgba(col, 0.35f * a), 1);
+        for (int i = 0; i < 12; i++) {
+            float an = i * 0.5236f, in = i % 3 == 0 ? 0.68f : 0.77f;
+            p.line(x + cos(an) * r * in, y + sin(an) * r * in, x + cos(an) * r * 0.84f, y + sin(an) * r * 0.84f, Pen.rgba(col, 0.8f * a), i % 3 == 0 ? 2.2f : 1.1f);
+        }
+        float m = (float) Math.toRadians(hand - 90), h = (float) Math.toRadians(hand / 12 - 30);
+        p.line(x, y, x + cos(m) * r * 0.72f, y + sin(m) * r * 0.72f, Pen.rgba(0xffffff, a), 1.8f);
+        p.line(x, y, x + cos(h) * r * 0.46f, y + sin(h) * r * 0.46f, Pen.rgba(col, a), 2.8f);
+        p.circle(x, y, 2.6f, Pen.rgba(0xffffff, a));
+    }
+
+    /** 沙漏：s = 半高，deg = 翻了多少度，sand = 漏下去多少 */
+    private void hourglass(float x, float y, float s, float deg, float sand, float a) {
         Canvas c = p.c;
-        if (after < 0) {
-            float a = clamp(u * 4, 0, 1);
-            p.circle(x, y, r, Pen.rgba(0xff5a9a, (0.08f + 0.2f * u) * a));
-            p.circleStroke(x, y, r, Pen.rgba(0xffc0dc, 0.9f * a), 1.6f);
-            p.circleStroke(x, y, r * (2.1f - 1.1f * u), Pen.rgba(0xfff0c0, 0.8f * a), 1.4f); // 往里收的计时圈
-            for (int i = 0; i < 8; i++) {
-                c.save();
-                c.translate(x, y);
-                c.rotate(i * 45 + t * 30);
-                c.scale(r * 0.78f * (0.5f + 0.5f * u), r * 0.78f * (0.5f + 0.5f * u));
-                leafShape.rewind();
-                JadeArt.leafShape(leafShape, 0.15f, 0, 0.85f, 0.3f, 0);
-                p.stroke(leafShape, Pen.rgba(0xffd0e4, 0.85f * a), 1.3f / (r * 0.6f));
-                c.restore();
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg);
+        c.scale(s, s);
+        p.fill(glass, Pen.rgba(0x1a1450, 0.75f * a));
+        float top = 1 - clamp(sand, 0, 1), bot = clamp(sand, 0, 1);
+        arc.rewind();
+        arc.moveTo(0, -0.04f);
+        arc.lineTo(-0.5f * top, -0.04f - 0.7f * top);
+        arc.lineTo(0.5f * top, -0.04f - 0.7f * top);
+        arc.close();
+        p.fill(arc, Pen.rgba(0xffd860, a));
+        arc.rewind();
+        arc.moveTo(-0.56f, 0.86f);
+        arc.lineTo(0.56f, 0.86f);
+        arc.lineTo(0, 0.86f - 0.75f * bot);
+        arc.close();
+        p.fill(arc, Pen.rgba(0xffd860, a));
+        p.line(0, 0, 0, 0.8f, Pen.rgba(0xfff0b0, a), 0.07f);
+        p.stroke(glass, Pen.rgba(0xfff4d0, a), 0.11f);
+        p.line(-0.74f, -0.96f, 0.74f, -0.96f, Pen.rgba(0xffc830, a), 0.2f);
+        p.line(-0.74f, 0.96f, 0.74f, 0.96f, Pen.rgba(0xffc830, a), 0.2f);
+        c.restore();
+    }
+
+    /** 一片花刃：尖朝 deg 方向 */
+    private void bladeAt(float x, float y, float len, float deg, int argb) {
+        Canvas c = p.c;
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg);
+        c.scale(len, len);
+        p.fill(blade, argb);
+        c.restore();
+    }
+
+    // ---------- 逆时花雨 ----------
+    private void petalRain(Spirit k, float t) {
+        if (k.petalU < 0) return;
+        float u = (float) k.petalU, out = (float) Spirit.PETAL_OUT, still = (float) Spirit.PETAL_FREEZE;
+        boolean frozen = u >= out && u < out + still, back = u >= out + still;
+        double tm = Spirit.petalClock(k.petalU);
+        float ox = (float) k.petalOx, oy = (float) k.petalOy;
+        int glow = frozen ? 0x9ad8ff : back ? 0xb070ff : 0xff7ac0;
+        int body = frozen ? 0xeaf8ff : back ? 0xecd8ff : 0xffd8ee;
+        int edge = frozen ? 0x3a6ab0 : back ? 0x4a1c8c : 0xa82868;
+        if (frozen) { // 时间定住：中心亮出钟面，指针往回拨
+            float f = (u - out) / still;
+            float a = ease(f * 5) * (1 - ease((f - 0.85f) / 0.15f));
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x6080ff, 0.12f * a));
+            clockFace(ox, oy, 46 + 12 * ease(f * 3), -ease(f) * 900, 0xcfeaff, a);
+        }
+        for (Spirit.Petal q : k.petals) {
+            if (!q.on || !q.out) continue;
+            float x = (float) q.x, y = (float) q.y;
+            double tau = tm - q.born;
+            if (frozen) { // 归路先亮给你看：沿着这条旋线原样飞回去
+                for (int i = 1; i <= 16; i += 2) {
+                    double t0 = tau * (1 - (i - 1) / 16.0), t1 = tau * (1 - i / 16.0);
+                    double r0 = Spirit.PETAL_R0 + q.v * t0, a0 = q.th + q.om * t0, r1 = Spirit.PETAL_R0 + q.v * t1, a1 = q.th + q.om * t1;
+                    float px = (float) (ox + Math.cos(a0) * r0), py = (float) (oy + Math.sin(a0) * r0);
+                    float qx = (float) (ox + Math.cos(a1) * r1), qy = (float) (oy + Math.sin(a1) * r1);
+                    p.line(px, py, qx, qy, Pen.rgba(0xbfe4ff, 0.5f), 1.3f);
+                }
+            } else {
+                for (int i = 5; i >= 1; i--) { // 拖尾：它刚刚待过的地方
+                    double tb = tau + (back ? 0.04 : -0.04) * i;
+                    if (tb < 0) continue;
+                    double r = Spirit.PETAL_R0 + q.v * tb, an = q.th + q.om * tb;
+                    p.circle((float) (ox + Math.cos(an) * r), (float) (oy + Math.sin(an) * r), 5.2f - i * 0.7f, Pen.rgba(glow, 0.62f - i * 0.1f));
+                }
+            }
+            double r = Spirit.PETAL_R0 + q.v * tau, th = q.th + q.om * tau;
+            double dx = q.v * Math.cos(th) - r * q.om * Math.sin(th), dy = q.v * Math.sin(th) + r * q.om * Math.cos(th);
+            float deg = (float) Math.toDegrees(Math.atan2(dy, dx)) + (back ? 180 : 0);
+            p.glowCircle(x, y, 19, Grad.glow(glow), 0.95f);
+            bladeAt(x, y, 13.5f, deg, Pen.rgba(edge, 1));
+            bladeAt(x, y, 10.5f, deg, Pen.rgba(body, 1));
+            p.circle(x, y, 1.9f, 0xffffffff);
+            if (frozen) p.circleStroke(x, y, 10.5f, Pen.rgba(0xcfeaff, 0.8f), 1);
+        }
+    }
+
+    // ---------- 乾坤倒悬 ----------
+    private void flip(Game g, Spirit k, float t) {
+        float fk = (float) g.jade.flipK;
+        if (k.flipT < 0 && fk <= 0) return;
+        float f = (float) k.flipT, warn = (float) Spirit.FLIP_WARN;
+        boolean telling = k.flipT >= 0 && f < warn;
+        float a = telling ? ease(f / warn * 2) : fk;
+        p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x5020a0, 0.17f * a));
+        float h = y1 - y0;
+        for (int i = 0; i < 34; i++) { // 万物往上落
+            float sp = (telling ? 40 : 150) + 130 * hash(i + 1300);
+            float y = y1 - wrap(hash(i + 1310) * h + t * sp, h);
+            float x = x0 + hash(i + 1320) * (x1 - x0);
+            float len = telling ? 3 : 10 + 22 * hash(i + 1330);
+            p.line(x, y, x, y + len, Pen.rgba(i % 3 == 0 ? 0xfff0c0 : 0xd8c0ff, a * (0.35f + 0.45f * hash(i + 1340))), 1.2f + hash(i + 1350));
+        }
+        float ceil = (float) Jade.THORN_SKY;
+        float in = telling ? ease((f / warn - 0.3f) / 0.7f) : fk; // 天顶的荆棘天幕
+        if (in > 0.01f) {
+            float base = ceil - 40 * (1 - in);
+            for (int i = 0; i < 4; i++)
+                p.rectFill(x0, y0, x1 - x0, base - y0 - i * 13, Pen.rgba(0x50062c, 0.26f * in));
+            p.glowOval(160, base - 4, 250, 30, Grad.glow(0xff2a78), 0.75f * in);
+            Bitmap b = art(THORN);
+            for (int i = 0; i < 9; i++) {
+                float x = i * 40 + sin(t * 1.3 + i) * 3, y = base - 15 + sin(t * 2.1 + i * 1.7) * 3;
+                image(b, x, y, i % 2 == 0 ? 56 : 46, i % 2 == 0 ? 35.5f : 29, 180 + sin(t + i) * 9, in, bmp);
+            }
+            p.line(x0, base, x1, base, Pen.rgba(0xff6aa8, 0.55f * in + 0.3f * in * sin(t * 8)), 1.6f);
+        }
+        if (telling) { // 沙漏翻过来
+            float turn = ease((f / warn - 0.3f) / 0.55f);
+            float hy = H * 0.42f;
+            p.glowCircle(160, hy, 90, Grad.glow(0xb890ff), 0.7f * a);
+            clockFace(160, hy, 58, turn * 540, 0xd8c0ff, 0.6f * a);
+            hourglass(160, hy, 32, turn * 180, 0.75f, a);
+            for (int i = 0; i < 3; i++) { // 往上的箭头
+                float y = hy - 62 - i * 17 - wrap(t * 40, 17), al = a * (1 - i * 0.25f);
+                p.line(145, y + 9, 160, y, Pen.rgba(0xf0e4ff, al), 3);
+                p.line(175, y + 9, 160, y, Pen.rgba(0xf0e4ff, al), 3);
             }
             return;
         }
-        float fade = after < Spirit.LOTUS_BLOOM ? 1 : 1 - ease((after - (float) Spirit.LOTUS_BLOOM) / (float) Spirit.LOTUS_FADE);
-        if (fade <= 0) return;
-        float open = ease(after / 0.12f);
-        p.glowCircle(x, y, r * 1.8f, Grad.glow(0xff8ac4), 0.8f * fade);
-        for (int ring = 0; ring < 2; ring++) {
-            int n = ring == 0 ? 10 : 6;
-            float len = r * (ring == 0 ? 1.12f : 0.66f) * open;
-            for (int i = 0; i < n; i++) {
-                c.save();
-                c.translate(x, y);
-                c.rotate(i * 360f / n + ring * 18);
-                c.scale(len, len);
-                leafShape.rewind();
-                JadeArt.leafShape(leafShape, 0.05f, 0, 0.95f, 0.32f, 0);
-                p.fill(leafShape, Pen.rgba(ring == 0 ? 0xff9ac8 : 0xffe4f2, 0.92f * fade));
-                p.stroke(leafShape, Pen.rgba(0xfff6d8, fade), 1.2f / Math.max(1, len));
-                c.restore();
-            }
+        for (int i = 0, n = g.platforms.size(); i < n; i++) { // 台阶的底面亮起来：现在踩这儿
+            Entities.Platform q = g.platforms.get(i);
+            if (q.dead || q.mirage) continue;
+            float y = (float) (q.y - g.camY + Jade.CEIL_DY), x = (float) q.x, w = (float) q.w / 2;
+            if (y < ceil || y > y1) continue;
+            p.line(x - w, y, x + w, y, Pen.rgba(0xb070ff, 0.45f * fk), 8);
+            p.line(x - w + 3, y, x + w - 3, y, Pen.rgba(0xfff4ff, 0.95f * fk), 2.4f);
         }
-        p.circle(x, y, 8 * open, Pen.rgba(0xffd860, fade));
+        float left = clamp((float) ((warn + k.flipRun - f) / k.flipRun), 0, 1);
+        if (k.flipT >= 0 && (left > 0.22f || (int) (t * 9) % 2 == 0))
+            hourglass(296, ceil + 34, 15, 0, 1 - left, 0.95f * fk);
     }
 
-    /** 一道花帘。真缺口两边是金花门柱，空的；假缺口发青、漾着水纹（和镜花水月的幻影一个样） */
-    private void curtain(Spirit.Curtain k, float t) {
-        float y = (float) k.y, half = (float) k.w / 2, a = clamp((float) k.t / 0.25f, 0, 1);
-        float gap = (float) k.gap, fake = (float) k.fake;
-        for (float x = 4; x < 320; x += 11) {
-            if (Math.abs(wrapX(x - gap)) < half) continue;
-            boolean in = Math.abs(wrapX(x - fake)) < half;
-            float wave = sin(t * 5 + x * 0.11f + y * 0.02f) * 3;
-            if (in) {
-                // 水中的假门：稀、青、晃
-                p.line(x, y - 12 + wave * 2, x, y + 10 + wave * 2, Pen.rgba(0x9fd8ff, 0.3f * a), 1.4f);
-                continue;
-            }
-            p.line(x, y - 26 - hash((int) x) * 12, x, y + wave, Pen.rgba(0xd8ffe8, 0.4f * a), 1.2f); // 垂下来的丝
-            p.glowCircle(x, y + wave, 13, Grad.glow(0xff9ac8), 0.55f * a);
-            Canvas c = p.c;
-            c.save();
-            c.translate(x, y + wave);
-            c.rotate(x * 3 + t * 60);
-            float sz = 8 + 2.5f * hash((int) x + 7);
-            c.scale(sz, sz);
-            p.fill(flower, Pen.rgba((int) x % 3 == 0 ? 0xfff4fa : 0xffa8d0, a));
-            c.restore();
-            p.circle(x, y + wave, 1.8f, Pen.rgba(0xffc830, a));
-        }
-        for (int k2 = 0; k2 < 3; k2++) { // 假门里的水纹
-            float r = wrap(t * 0.9 + k2 / 3f, 1);
-            p.ovalStroke(fake, y, half * (0.25f + 0.75f * r), 4 + 9 * r, Pen.rgba(0xa8e0ff, (1 - r) * 0.9f * a), 1.4f);
-        }
-        for (int side = -1; side <= 1; side += 2) { // 真门的两根金柱
-            float px = gap + side * half;
-            px = ((px % 320) + 320) % 320;
-            p.glowCircle(px, y, 20, Grad.glow(GOLD), 0.9f * a);
-            p.line(px, y - 15, px, y + 15, Pen.rgba(0xfff0a0, a), 2.6f);
-            star(px, y - 17, 4, GOLD, a);
-        }
-    }
-
-    private static float wrapX(float dx) {
-        dx %= 320;
-        return dx > 160 ? dx - 320 : dx < -160 ? dx + 320 : dx;
-    }
-
-    /** 天弦归墟：先是一根细细的金线绷上去，轮到它时炸成一道白光 */
-    private void cord(Spirit.Cord k, double ult, float t) {
-        double since = ult - k.at;
-        float born = clamp((float) ((ult - k.born) / 0.2), 0, 1);
+    // ---------- 天弦 ----------
+    /** 一根弦：先细细一道金线绷上去，顶上的小表走满一圈就割响 */
+    private void cord(Spirit.Cord k, double now, float t, int row) {
+        double since = now - k.at;
+        float born = clamp((float) ((now - k.born) / 0.2), 0, 1);
         if (born <= 0) return;
         float ya = y0, yb = y0 + (y1 - y0) * ease(born);
         float xa = (float) Spirit.cordX(k, ya), xb = (float) Spirit.cordX(k, yb);
@@ -920,6 +1047,15 @@ final class JadeArt {
             p.line(xa + shake, ya, xb - shake, yb, Pen.rgba(0xffc840, 0.2f + 0.3f * near), 6 + 8 * near);
             p.line(xa + shake, ya, xb - shake, yb, Pen.rgba(0xfff4c8, 0.75f + 0.25f * near), 1.2f + 1.2f * near);
             if (born < 1) p.glowCircle(xb, yb, 18, Grad.glow(GOLD), 1);
+            float cy = 104 + (row % 3) * 21, cx = ((float) Spirit.cordX(k, cy) % 320 + 320) % 320;
+            float done = clamp((float) ((now - k.born) / (k.at - k.born)), 0, 1);
+            p.circle(cx, cy, 9, Pen.rgba(0x140c34, 0.85f));
+            dst.set(cx - 9, cy - 9, cx + 9, cy + 9);
+            arc.rewind();
+            arc.addArc(dst, -90, 360 * done);
+            p.stroke(arc, Pen.rgba(0xffe27a, 1), 2.4f);
+            float an = -1.5708f + 6.2832f * done;
+            p.line(cx, cy, cx + cos(an) * 6, cy + sin(an) * 6, 0xffffffff, 1.6f);
             return;
         }
         float fade = since < Spirit.STRIKE_SHOW ? 1 : 1 - ease((float) (since - Spirit.STRIKE_SHOW) / 0.24f);
@@ -935,33 +1071,314 @@ final class JadeArt {
         }
     }
 
-    /** 心魔：水里走出来的、左右相反的你 */
-    private void shadow(Spirit k, float t) {
-        float x = (float) k.shadowX, y = (float) k.shadowY;
-        float in = clamp((float) (k.shadowT / Spirit.SHADOW_IN), 0, 1);
-        float out = clamp((float) ((k.shadowLife - k.shadowT) / 0.4), 0, 1);
-        float a = (0.35f + 0.6f * ease(in)) * out;
-        for (int i = 0; i < 3; i++) { // 脚下的水纹
-            float r = wrap(t * 1.1 + i / 3f, 1);
-            p.ovalStroke(x, y + 24, 10 + 26 * r, 3 + 7 * r, Pen.rgba(0xc090ff, (1 - r) * 0.8f * a), 1.3f);
+    // ---------- 永劫时轮 ----------
+    private static final int[] MODE_COL = {0x8affd8, 0x9ad0ff, 0xffffff, 0xff9a50, 0xffe27a};
+    private static final String[] MODE_NAME = {"顺流", "失重", "时停", "千钧", "急流"};
+
+    /** 大钟画在台阶和主角后面（屏幕坐标） */
+    private void wheel(Game g, Spirit k, float t) {
+        if (k.wheelT < 0) return;
+        float w = (float) k.wheelT, charge = (float) Spirit.WHEEL_CHARGE;
+        float born = ease(w / charge * 1.3f);
+        float a = born * clamp((float) ((k.wheelTotal() - w) / 0.3), 0, 1);
+        float cx = 160, cy = (float) k.wheelCy(g.H), R = (float) Spirit.WHEEL_R * (1.5f - 0.5f * born);
+        boolean run = k.wheelRunning();
+        int mode = run ? k.mode : Spirit.W_FLOW, col = MODE_COL[mode];
+        float rot = run ? (float) k.rot : (1 - born) * -2.5f;
+        p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x03041a, 0.6f * a));
+        p.glowCircle(cx, cy, R * 1.55f, Grad.glow(col), 0.42f * a);
+        p.circle(cx, cy, R + 6, Pen.rgba(0x0a1030, 0.82f * a));
+        p.circleStroke(cx, cy, R + 9, Pen.rgba(0xffc840, a), 3.4f);
+        p.circleStroke(cx, cy, R + 4, Pen.rgba(0xfff4c8, 0.6f * a), 1);
+        Canvas c = p.c;
+        for (int i = 0; i < 48; i++) { // 外圈刻度，跟着盘面转
+            float an = rot + i * 6.2832f / 48, r0 = R + 11, r1 = R + (i % 4 == 0 ? 20 : 15);
+            p.line(cx + cos(an) * r0, cy + sin(an) * r0, cx + cos(an) * r1, cy + sin(an) * r1, Pen.rgba(0xffd870, 0.75f * a), i % 4 == 0 ? 2.4f : 1);
         }
-        p.glowCircle(x, y, 46, Grad.glow(0x8028d0), (in >= 1 ? 0.95f : 0.5f) * a);
-        mimic.rewind();
-        for (int i = 0; i < 10; i++) {
-            float an = -1.5708f + i * 0.6283f + sin(t * 4) * 0.08f;
-            float r = i % 2 == 0 ? 25 + 2 * sin(t * 7 + i) : 12;
-            float px = x + cos(an) * r, py = y + sin(an) * r;
-            if (i == 0) mimic.moveTo(px, py);
-            else mimic.lineTo(px, py);
+        for (int i = 0; i < 2; i++) { // 盘心的两层花纹反着转
+            c.save();
+            c.translate(cx, cy);
+            c.rotate((float) Math.toDegrees(i == 0 ? rot * 0.6f : -rot * 1.4f) + i * 36);
+            float s = i == 0 ? R * 0.5f : R * 0.24f;
+            c.scale(s, s);
+            p.fill(flower, Pen.rgba(col, (i == 0 ? 0.1f : 0.18f) * a));
+            c.restore();
         }
-        mimic.close();
-        p.stroke(mimic, Pen.rgba(0xd8a8ff, a), 5);
-        p.fill(mimic, Pen.rgba(0x1c0638, a));
-        for (int side = -1; side <= 1; side += 2) {
-            p.glowCircle(x + side * 5, y - 2, 8, Grad.glow(0xff4070), a);
-            p.circle(x + side * 5, y - 2, 2.4f, Pen.rgba(0xffe0ea, a));
+        float seg = 6.2832f / Spirit.SEGS;
+        for (int i = 0; i < Spirit.SEGS; i++) {
+            float an = rot + i * seg;
+            p.line(cx + cos(an) * R * 0.66f, cy + sin(an) * R * 0.66f, cx + cos(an) * R, cy + sin(an) * R, Pen.rgba(col, 0.28f * a), 1.2f);
+            dst.set(cx - R, cy - R, cx + R, cy + R);
+            boolean tooth = run && (k.teeth >> i & 1) != 0;
+            boolean next = run && (k.nextTeeth >> i & 1) != 0;
+            float deg = (float) Math.toDegrees(an), sweep = (float) Math.toDegrees(seg);
+            if (!tooth) { // 能落脚的刻
+                arc.rewind();
+                arc.addArc(dst, deg + 2, sweep - 4);
+                p.stroke(arc, Pen.rgba(col, 0.75f * a), 3);
+            } else {
+                arc.rewind();
+                arc.addArc(dst, deg + 1, sweep - 2);
+                p.stroke(arc, Pen.rgba(0xff2a5a, 0.5f * a), 11);
+                for (int j = 0; j < 3; j++) { // 三颗朝里的齿
+                    float b0 = an + seg * j / 3f, b1 = an + seg * (j + 1) / 3f, m = (b0 + b1) / 2, r = R - 17;
+                    arc.rewind();
+                    arc.moveTo(cx + cos(b0) * (R + 3), cy + sin(b0) * (R + 3));
+                    arc.lineTo(cx + cos(m) * r, cy + sin(m) * r);
+                    arc.lineTo(cx + cos(b1) * (R + 3), cy + sin(b1) * (R + 3));
+                    arc.close();
+                    p.fill(arc, Pen.rgba(0xff4a6e, a));
+                    p.stroke(arc, Pen.rgba(0xffe8ee, a), 1.3f);
+                }
+            }
+            if (next) { // 时停里预告下一副齿
+                float f = 0.5f + 0.5f * sin(t * 14);
+                arc.rewind();
+                arc.addArc(dst, deg + 3, sweep - 6);
+                p.stroke(arc, Pen.rgba(0xffe27a, (0.35f + 0.6f * f) * a), 7);
+                float m = an + seg / 2;
+                star(cx + cos(m) * (R - 16), cy + sin(m) * (R - 16), 4 + 2 * f, GOLD, a);
+            }
         }
-        if (in < 1) p.circleStroke(x, y, 25 + 30 * (1 - in), Pen.rgba(0xd8a8ff, in), 1.6f); // 还在成形，碰不到
+        // 指针
+        float hand = run ? rot * 2.2f : -1.5708f - (1 - born) * 9;
+        float hx = cos(hand), hy = sin(hand);
+        p.line(cx - hx * 18, cy - hy * 18, cx + hx * R * 0.62f, cy + hy * R * 0.62f, Pen.rgba(col, 0.35f * a), 6);
+        p.line(cx - hx * 18, cy - hy * 18, cx + hx * R * 0.62f, cy + hy * R * 0.62f, Pen.rgba(0xffffff, 0.55f * a), 2);
+        p.line(cx, cy, cx + cos(hand / 12) * R * 0.4f, cy + sin(hand / 12) * R * 0.4f, Pen.rgba(col, 0.55f * a), 3.4f);
+        p.circle(cx, cy, 6, Pen.rgba(0xffd860, a));
+        // 重力往哪压、压多重：盘里的落尘
+        float gm = (float) k.wheelG();
+        if (run && mode != Spirit.W_STILL)
+            for (int i = 0; i < 16; i++) {
+                float px = cx + (hash(i + 1400) - 0.5f) * R * 1.4f;
+                float py = cy - R * 0.68f + wrap(hash(i + 1410) * R * 1.36f + t * 150 * gm, R * 1.36f);
+                p.line(px, py, px, py + 4 + 9 * gm, Pen.rgba(col, 0.4f * a), 1.2f);
+            }
+        if (run) {
+            float since = (w - charge) % (float) Spirit.MODE_T;
+            float pop = 1 + 0.5f * (1 - ease(since / 0.25f));
+            c.save();
+            c.translate(cx, cy - R * 0.36f);
+            c.scale(pop, pop);
+            p.inkText(MODE_NAME[mode], 0, 0, 17, Pen.rgba(col, a), 3, Pen.BOLD);
+            c.restore();
+            p.circleStroke(cx, cy, R + 9 + 60 * ease(since / 0.5f), Pen.rgba(col, (1 - ease(since / 0.5f)) * a), 2.4f);
+        }
+    }
+
+    // ---------- 主角的四样本事 ----------
+    private void relics(Game g, float t, float hx, float hy) {
+        Relic r = g.jade.relic;
+        Deer d = g.jade.deer;
+        if (!d.active()) return;
+        float dx = (float) d.x, dy = (float) d.y;
+        if (r.frozen()) {
+            float in = ease((float) (Relic.STOP_T - r.stopT) / 0.25f);
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x2040a0, 0.22f * in));
+            for (int i = 0; i < 3; i++) { // 停住那一刻荡开的圈
+                float u = (float) (Relic.STOP_T - r.stopT) / 0.5f - i * 0.18f;
+                if (u > 0 && u < 1) p.circleStroke(hx, hy, 30 + 330 * ease(u), Pen.rgba(0xdff0ff, 1 - u), 6 * (1 - u) + 1);
+            }
+            clockFace(dx, dy, 74, 30, 0xbfe0ff, 0.45f * in);
+            for (int i = 0; i < r.needles; i++) needle(i, dx, dy, 1, 1);
+            float left = (float) (r.stopT / Relic.STOP_T);
+            dst.set(hx - 31, hy - 31, hx + 31, hy + 31);
+            arc.rewind();
+            arc.addArc(dst, -90, 360 * left);
+            p.stroke(arc, Pen.rgba(0xcfeaff, 0.95f), 2.6f);
+        }
+        if (r.volleyT >= 0) { // 时间一恢复，悬着的针一齐扎下去
+            float u = (float) r.volleyT;
+            if (u < 0.12f) for (int i = 0; i < r.needles; i++) needle(i, dx, dy, 1 - ease(u / 0.12f), 1);
+            else {
+                float f = 1 - (u - 0.12f) / 0.48f;
+                p.glowCircle(dx, dy, 120 * (1.4f - f * 0.4f), Grad.glow(0xc8e8ff), f);
+                for (int i = 0; i < 14; i++) {
+                    float an = i * 0.449f, r0 = 14 + 90 * (1 - f), r1 = r0 + 60 * f;
+                    p.line(dx + cos(an) * r0, dy + sin(an) * r0, dx + cos(an) * r1, dy + sin(an) * r1, Pen.rgba(0xffffff, f), 3 * f);
+                }
+            }
+        }
+        if (r.plungeT >= 0) {
+            float u = (float) r.plungeT, rise = (float) Relic.PLUNGE_RISE, hang = (float) Relic.PLUNGE_HANG;
+            if (u < rise) {
+                p.glowCircle(hx, hy, 46, Grad.glow(0x9a70ff), 0.9f);
+                for (int i = 0; i < 5; i++) p.line(hx - 12 + i * 6, hy + 14, hx - 12 + i * 6, hy + 40 + 20 * hash(i + 1500), Pen.rgba(0xd8c8ff, 0.7f), 1.6f);
+            } else if (u < rise + hang) { // 悬在头顶，把分量攒起来
+                float f = (u - rise) / hang;
+                p.glowCircle(hx, hy, 70, Grad.glow(0xa060ff), 0.5f);
+                p.circleStroke(hx, hy, 24 + 8 * f, Pen.rgba(0x6a30d0, 0.9f), 3);
+                for (int i = 0; i < 3; i++) {
+                    float q = wrap(f * 2 + i / 3f, 1);
+                    p.circleStroke(hx, hy, 74 * (1 - q) + 16, Pen.rgba(0xe8d8ff, q), 2.2f);
+                }
+                for (int i = 0; i < 10; i++) {
+                    float an = i * 0.628f + t * 3, q = wrap(t * 3 + hash(i + 1510), 1), r0 = 70 * (1 - q) + 20;
+                    p.line(hx + cos(an) * r0, hy + sin(an) * r0, hx + cos(an) * (r0 + 13), hy + sin(an) * (r0 + 13), Pen.rgba(0xfff0c0, q), 1.8f);
+                }
+            } else { // 流星一样砸下来
+                p.line(hx, hy - 210, hx, hy, Pen.rgba(0x8040e0, 0.35f), 40);
+                p.line(hx, hy - 160, hx, hy, Pen.rgba(0xffc870, 0.6f), 22);
+                p.line(hx, hy - 110, hx, hy + 6, Pen.rgba(0xffffff, 0.95f), 9);
+                p.glowCircle(hx, hy + 14, 58, Grad.glow(0xfff0c0), 1);
+                for (int i = -2; i <= 2; i++) if (i != 0) p.line(hx + i * 17, hy - 130 + Math.abs(i) * 24, hx + i * 15, hy - 12, Pen.rgba(0xe0d0ff, 0.7f), 1.8f);
+            }
+        }
+        if (r.impactT >= 0) {
+            float u = (float) r.impactT / 0.6f, f = 1 - u;
+            float ix = (float) r.impactX, iy = (float) r.impactY;
+            p.glowCircle(ix, iy, 90 + 100 * u, Grad.glow(0xfff0c0), f * f);
+            for (int i = 0; i < 3; i++) p.ovalStroke(ix, iy + 30, (40 + 70 * i) * ease(u * 1.6f) + 16, (12 + 20 * i) * ease(u * 1.6f) + 5, Pen.rgba(i == 1 ? 0xb890ff : 0xfff4c8, f), 5 * f + 0.6f);
+            for (int i = 0; i < 9; i++) { // 裂开的时空
+                float an = i * 0.698f + 0.3f, len = (50 + 90 * hash(i + 1520)) * ease(u * 4);
+                zigzag(ix, iy, ix + cos(an) * len, iy + sin(an) * len, i + 3, 12);
+                strokeBolt(f);
+            }
+        }
+        if (r.slingT > 0) {
+            float a = r.slingT < 1 && (int) (r.slingT * 10) % 2 == 0 ? 0.55f : 1;
+            float R = (float) Relic.SLING_R;
+            p.circleStroke(hx, hy, R, Pen.rgba(0xc8a8ff, 0.65f * a), 1.6f);
+            p.circleStroke(hx, hy, (float) Relic.SLING_CATCH, Pen.rgba(0xc8a8ff, 0.2f * a), 1);
+            dst.set(hx - 55, hy - 55, hx + 55, hy + 55);
+            arc.rewind();
+            arc.addArc(dst, -90, 360 * (float) (r.slingT / Relic.SLING_T));
+            p.stroke(arc, Pen.rgba(GOLD, 0.8f * a), 2.2f);
+            for (int i = 0; i < r.orbs; i++) {
+                float an = (float) r.orbAngle(i);
+                for (int j = 3; j >= 1; j--) p.circle(hx + cos(an - j * 0.13f) * R, hy + sin(an - j * 0.13f) * R, 4.4f - j, Pen.rgba(0xc8a8ff, (0.6f - j * 0.14f) * a));
+                orb(hx + cos(an) * R, hy + sin(an) * R, i, a);
+            }
+        }
+        for (int i = 0; i < Relic.ORBS; i++) { // 甩出去的：划一道弧线砸到鹿身上
+            if (!r.shotOn[i]) continue;
+            float sx = (float) r.shotX[i], sy = (float) r.shotY[i];
+            float u = clamp((float) (r.shotAge[i] / Relic.SHOT_T), 0, 1);
+            float mx = (sx + dx) / 2 + (i % 2 == 0 ? 90 : -90) * (0.5f + hash(i + 1530)), my = (sy + dy) / 2;
+            for (int j = 7; j >= 0; j--) {
+                float v = u * u - j * 0.035f;
+                if (v < 0) continue;
+                float m = 1 - v;
+                float x = m * m * sx + 2 * m * v * mx + v * v * dx, y = m * m * sy + 2 * m * v * my + v * v * dy;
+                if (j == 0) orb(x, y, i, 1);
+                else p.circle(x, y, 5 - j * 0.55f, Pen.rgba(j < 3 ? 0xfff0c0 : 0xb080ff, 0.85f - j * 0.1f));
+            }
+        }
+        if (r.watch && r.rewindT < 0) { // 怀表揣在身边
+            float an = t * 1.8f, x = hx + cos(an) * 27, y = hy - 6 + sin(an) * 12;
+            p.glowCircle(x, y, 17, Grad.glow(0xd0a8ff), 0.9f);
+            watch(x, y, 7.5f, t * 140, 1);
+        }
+        if (r.rewindT >= 0) {
+            float u = (float) (r.rewindT / Relic.REWIND_T);
+            float a = ease(u * 6) * (1 - ease((u - 0.8f) / 0.2f));
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x7a50b0, 0.26f * a));
+            clockFace(160, H * 0.48f, 116, -u * 1080, 0xe8d0ff, 0.6f * a);
+            for (int i = 0; i < 7; i++) { // 倒带的横纹
+                float y = y0 + wrap(hash(i + 1540) * H - t * 420, H);
+                p.rectFill(x0, y, x1 - x0, 1.5f + 2 * hash(i + 1550), Pen.rgba(0xffffff, 0.2f * a));
+            }
+            float gx = (float) r.ghostX, gy = (float) r.ghostY - (float) C.CENTER;
+            p.glowCircle(gx, gy, 30, Grad.glow(0xff5a90), 0.8f * a); // 本来会挨打的那个位置
+            p.circleStroke(gx, gy, 17, Pen.rgba(0xffc8dc, 0.8f * a), 1.5f);
+            p.line(gx - 8, gy - 8, gx + 8, gy + 8, Pen.rgba(0xffc8dc, a), 2.4f);
+            p.line(gx - 8, gy + 8, gx + 8, gy - 8, Pen.rgba(0xffc8dc, a), 2.4f);
+        }
+    }
+
+    /** 第 i 根悬着的星针：按黄金角绕灵鹿排开，尖朝里。reach = 离得多远（0 = 扎到身上） */
+    private void needle(int i, float dx, float dy, float reach, float a) {
+        float an = i * 2.39996f;
+        float r = 20 + (64 + (i % 3) * 15) * reach;
+        float ux = cos(an), uy = sin(an);
+        float x = dx + ux * r, y = dy + uy * r;
+        p.glowCircle(x, y, 11, Grad.glow(0x9ad8ff), 0.8f * a);
+        p.line(x, y, x + ux * 26, y + uy * 26, Pen.rgba(0x5aa0ff, 0.55f * a), 4.4f);
+        p.line(x - ux * 5, y - uy * 5, x + ux * 20, y + uy * 20, Pen.rgba(0xffffff, a), 1.7f);
+        p.line(x + ux * 12 - uy * 4, y + uy * 12 + ux * 4, x + ux * 12 + uy * 4, y + uy * 12 - ux * 4, Pen.rgba(0xffffff, a), 1.4f);
+    }
+
+    /** 借星环里的一颗 */
+    private void orb(float x, float y, int i, float a) {
+        int col = i % 3 == 0 ? 0xffe27a : i % 3 == 1 ? 0xc8a0ff : 0x9ad8ff;
+        p.glowCircle(x, y, 14, Grad.glow(col), 0.95f * a);
+        p.circle(x, y, 4.6f, Pen.rgba(col, a));
+        p.circle(x - 1.3f, y - 1.3f, 1.8f, Pen.rgba(0xffffff, a));
+    }
+
+    /** 怀表：表冠 + 表壳 + 倒着走的针 */
+    private void watch(float x, float y, float r, float hand, float a) {
+        p.circle(x, y - r - 2.5f, r * 0.24f, Pen.rgba(0xffc830, a));
+        p.circleStroke(x, y - r - 2.5f, r * 0.34f, Pen.rgba(0xfff0b0, a), 1.2f);
+        p.circle(x, y, r + 2, Pen.rgba(0xd89a18, a));
+        p.circle(x, y, r, Pen.rgba(0xfff8e8, a));
+        float an = (float) Math.toRadians(-hand);
+        p.line(x, y, x + cos(an) * r * 0.75f, y + sin(an) * r * 0.75f, Pen.rgba(0x3a2060, a), r * 0.17f);
+        p.line(x, y, x + cos(an / 7) * r * 0.5f, y + sin(an / 7) * r * 0.5f, Pen.rgba(0x8040c0, a), r * 0.22f);
+        p.circle(x, y, r * 0.14f, Pen.rgba(0x3a2060, a));
+    }
+
+    // ---------- 灵藤金边甩出去的那一下 ----------
+    /** 世界坐标：身后一道金色的长尾，和冲破过的几圈气环 */
+    private void launchTrail(Game g, float t) {
+        Jade j = g.jade;
+        float age = (float) j.launchAge;
+        if (age > 0.85f || g.dd.state != Hero.NORMAL) return;
+        float fade = 1 - ease((age - 0.3f) / 0.55f);
+        float hx = (float) g.dd.x, hy = (float) (g.dd.y - C.CENTER);
+        float sx = hx + (float) C.wrapDx(j.launchX, g.dd.x), sy = (float) j.launchY;
+        float len = sy - hy;
+        if (len > 4) {
+            float back = Math.min(len, 340);
+            float tx = hx + (sx - hx) * back / len, ty = hy + back;
+            for (int layer = 0; layer < 3; layer++) {
+                float wide = layer == 0 ? 25 : layer == 1 ? 13 : 5;
+                arc.rewind();
+                arc.moveTo(tx, ty);
+                arc.lineTo(hx - wide, hy);
+                arc.quadTo(hx, hy - wide, hx + wide, hy);
+                arc.close();
+                p.fill(arc, Pen.rgba(layer == 0 ? 0xffb020 : layer == 1 ? 0xffe070 : 0xffffff, (layer == 0 ? 0.38f : layer == 1 ? 0.62f : 0.9f) * fade));
+            }
+            for (int i = 0; i < 9; i++) { // 速度线
+                float x = hx + (hash(i + 1600) - 0.5f) * 74, y = hy + 8 + wrap(hash(i + 1610) * 150 + t * 700, 150);
+                if (y > sy) continue;
+                p.line(x, y, x, y + 26 + 46 * hash(i + 1620), Pen.rgba(0xfff6d0, 0.85f * fade), 1.2f + 1.4f * hash(i + 1630));
+            }
+        }
+        float open = ease(age / 0.3f);
+        for (int i = 0; i < 4; i++) {
+            float y = sy - i * 125 - 26;
+            if (hy > y - 6) continue;
+            float u = clamp((sy - hy - i * 125) / 260, 0, 1); // 冲过去多远了
+            float rx = (26 + 56 * u + 30 * open) * (1 - 0.12f * i);
+            p.ovalStroke(sx + (hx - sx) * clamp((sy - y) / Math.max(1, len), 0, 1), y, rx, rx * 0.24f, Pen.rgba(i % 2 == 0 ? 0xffffff : 0xffd040, fade * (1 - u * 0.55f)), 5 * (1 - u) + 1);
+        }
+    }
+
+    /** 屏幕坐标：拉弓时往身上收的劲、甩出去时两侧的风切线 */
+    private void snap(Game g, float t, float hx, float hy) {
+        Jade j = g.jade;
+        if (j.grip != null && j.grip.mode == Jade.H_SNAP) {
+            float u = clamp((float) (j.grip.mt / (Jade.SNAP_DRAW + Jade.SNAP_HOLD)), 0, 1);
+            p.glowCircle(hx, hy, 34 + 30 * u, Grad.glow(GOLD), 0.55f + 0.45f * u);
+            for (int i = 0; i < 12; i++) {
+                float an = i * 0.5236f + 0.2f, q = wrap(t * 4 + hash(i + 1640), 1), r = 78 * (1 - q) + 24;
+                p.line(hx + cos(an) * r, hy + sin(an) * r, hx + cos(an) * (r + 8 + 16 * u), hy + sin(an) * (r + 8 + 16 * u), Pen.rgba(0xfff0b0, q * (0.4f + 0.6f * u)), 2);
+            }
+        }
+        float age = (float) j.launchAge;
+        if (age < 0.6f && g.dd.vy < -700 && g.dd.state == Hero.NORMAL) {
+            float a = clamp((float) (-g.dd.vy - 700) / 900, 0, 1) * (1 - ease((age - 0.35f) / 0.25f));
+            float h = y1 - y0;
+            for (int i = 0; i < 26; i++) {
+                float side = hash(i + 1650);
+                float x = i % 2 == 0 ? x0 + side * 78 : x1 - side * 78;
+                float y = y0 + wrap(hash(i + 1660) * h + t * (1500 + 700 * hash(i + 1670)), h);
+                p.line(x, y, x, y + 50 + 90 * hash(i + 1680), Pen.rgba(0xffffff, a * (0.25f + 0.45f * hash(i + 1690))), 1 + 2 * hash(i + 1700));
+            }
+        }
     }
 
     /** 月下流花：天色沉下来，一轮大月亮从鹿身后升起 */
@@ -1000,10 +1417,9 @@ final class JadeArt {
         if (d.mirrorT >= 0) mirrorSweep(d, t);
         if (d.form == 2) {
             Spirit k = d.spirit;
-            for (Spirit.Curtain c : k.curtains) if (c.on) curtain(c, t);
-            for (Spirit.Lotus l : k.lotus) if (l.on) lotus(l, t);
-            if (k.ultT >= 0) for (Spirit.Cord c : k.cords) if (c.on) cord(c, k.ultT, t);
-            if (k.shadowT >= 0) shadow(k, t);
+            flip(g, k, t);
+            petalRain(k, t);
+            if (k.cordT >= 0) for (int i = 0; i < k.cords.length; i++) if (k.cords[i].on) cord(k.cords[i], k.cordT, t, i);
         }
         for (Deer.Stroke s : d.strokes) if (s.on && s.t > 0) stroke(s, t);
         for (int i = 0; i < d.flies.length; i++) {
@@ -1261,6 +1677,8 @@ final class JadeArt {
         }
         jetFront(j, t);
         attacks(g, t);
+        relics(g, t, hx, hy);
+        snap(g, t, hx, hy);
 
         Hero d = g.dd;
         ball(j, hx, hy, t);

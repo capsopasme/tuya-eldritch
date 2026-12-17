@@ -920,7 +920,7 @@ public final class Game {
         d.belly = clamp(d.belly + d.bellyV * dt, -1, 1);
         d.b2V += (C.BELLY2_K * (d.belly - d.b2) - C.BELLY2_C * d.b2V) * dt;
         d.b2 = clamp(d.b2 + d.b2V * dt, -1.3, 1.3);
-        d.stretch += (clamp(-d.vy / 3500, -0.12, 0.16) - d.stretch) * ease(14, dt);
+        d.stretch += (clamp(-d.vy / 3500, -0.12, -d.vy > 1100 ? 0.36 : 0.16) - d.stretch) * ease(14, dt);
         // 慢落时两条手臂向上摊开；做体操动作时手臂跟着动作走
         double poseT = lerp(clamp(d.vy / 350, -1, 1), -0.5, d.fallK);
         if (d.trick != TRICK_NONE && d.state == NORMAL) poseT = trickPose;
@@ -989,7 +989,10 @@ public final class Game {
         nShots = 0;
 
         // 垂直方向
-        if (st == NORMAL) {
+        boolean driven = st == NORMAL && jade.drives(); // 神木：本事演出 / 倒悬 / 时轮，另一套走法
+        if (driven) {
+            jade.drive(this, dt);
+        } else if (st == NORMAL) {
             // 道具用完后的慢落：只在快到顶点、开始往下掉的时候减小重力
             if (d.glide > 0 && d.vy > -220) d.glide = Math.max(0, d.glide - dt);
             d.glideK += ((d.glide > 0 ? Math.min(1, d.glide / 0.6) : 0) - d.glideK) * ease(8, dt);
@@ -1199,14 +1202,23 @@ public final class Game {
             double target = d.y - H * camFrac;
             boolean soar = jade.on && jade.soarT > 0;
             boolean loose = d.ricoT > 0 && d.state == NORMAL && !soar; // 弹壁时镜头追得慢，不硬拽
-            boolean hung = d.state == VINE; // 缠在灵藤上时镜头不动：藤根留在原处，下面的台阶也还在
+            // 缠在灵藤上时镜头不动：藤根留在原处，下面的台阶也还在；倒悬 / 时轮 / 砸鹿的时候同样定住
+            boolean hung = d.state == VINE || jade.on && jade.drives();
+            if (soar && !hung) {
+                // 弹弓崩出去：镜头慢半拍，人先蹿出去，再猛地追上
+                double k = 3 + 60 * jade.launchAge * jade.launchAge;
+                double want = d.y - H * 0.45;
+                if (want < camY) camY += (want - camY) * (1 - Math.exp(-k * dt));
+                camY = Math.min(camY, d.y - 138); // 再慢也不许人顶进血条里
+                hung = true;
+            }
             if (target < camY && !hung) {
                 double ny = camY + (target - camY) * (dt == STEP ? (dr ? EASE_DCAM : EASE_CAM) : (1 - Math.exp(-(dr ? C.DRAGON_CAM_K : C.CAM_K) * dt)));
                 camY = loose ? Math.max(ny, camY - C.RICO_CAM_V * dt) : ny;
             }
             double topLimit = d.y - H * C.CAM_TOP;
             // 神木里刚弹完壁人可能贴着屏幕顶：镜头快步追上，别瞬间跳过去
-            if (!loose && !hung && topLimit < camY) camY = jade.on && !soar ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
+            if (!loose && !hung && topLimit < camY) camY = jade.on ? Math.max(topLimit, camY - 1700 * dt) : topLimit;
             maxH = Math.max(maxH, startY - d.y);
             score = (int) Math.floor(maxH / 2) + bonus;
         }
@@ -4068,6 +4080,7 @@ public final class Game {
     void deerHit(int dir) {
         Hero d = dd;
         if (phase != PLAY || d.state != NORMAL || d.shield > 0 || d.inv > 0) return;
+        if (jade.relic.tryRewind(this)) return; // 回溯怀表：这一下不算
         d.inv = C.BOSS_INV_T;
         shake = Math.max(shake, 9);
         flash = Math.max(flash, 0.34);
@@ -5452,7 +5465,7 @@ public final class Game {
 
         for (int i = platforms.size() - 1; i >= 0; i--) {
             Platform p = platforms.get(i);
-            if (p.vx != 0) {
+            if (p.vx != 0 && !(jade.on && jade.relic.frozen())) { // 定格沙漏：会动的台阶也停住
                 p.x += p.vx * dt;
                 double h = p.w / 2;
                 if (p.x < h) {

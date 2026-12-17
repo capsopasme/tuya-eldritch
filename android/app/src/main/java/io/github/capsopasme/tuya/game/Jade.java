@@ -41,14 +41,14 @@ public final class Jade {
      * -> 整条绷直、金边镶满：这一瞬点屏幕飞得最高
      */
     public static final double COIL_T = 0.5, BRACE_T = 0.16, STRIKE_T = 0.44, GOLD_T = 0.28, GOLD_CHILL_T = 0.42;
-    public static final int H_COIL = 0, H_BRACE = 1, H_STRIKE = 2, H_GOLD = 3;
+    public static final int H_COIL = 0, H_BRACE = 1, H_STRIKE = 2, H_GOLD = 3, H_SNAP = 4;
     /** 待机时蜷成团的样子：根部伸直的比例、卷的总弯度 */
     private static final double REST_F = 0.3, REST_ROLL = 5.5, HELD_F = 0.42, HELD_ROLL = 5.0;
     /** 抓准整条金边脱手的冲天速度 */
     public static final double SOAR_V = 1850;
 
     public static final class Vine {
-        public boolean on, held, gone;
+        public boolean on, held, gone, kick;
         /** 根在屏幕哪一侧（-1 左，1 右） */
         public int side;
         /** 根、梢（世界坐标）、梢点速度 */
@@ -146,6 +146,8 @@ public final class Jade {
         dewT = strikeT = 99;
         clearToys();
         deer.reset();
+        relic.reset();
+        flipK = 0;
     }
 
     private void clearToys() {
@@ -198,6 +200,8 @@ public final class Jade {
         d.ricoT = 0;
         clearToys();
         deer.reset();
+        relic.reset();
+        flipK = 0;
         for (Platform p : g.platforms) if (p.item != null && !p.item.used && (jadeItem(p.item.type) || p.item.type == I_DINO)) g.drop(p);
     }
 
@@ -242,7 +246,7 @@ public final class Jade {
         for (Vine k : vines) if (!k.on) v = k;
         if (v == null) return null;
         v.on = true;
-        v.held = v.gone = v.gold = v.red = false;
+        v.held = v.gone = v.gold = v.red = v.kick = false;
         v.side = g.rand(0, 1) < 0.5 ? -1 : 1;
         v.rx = v.side < 0 ? -8 : W + 8;
         v.ry = y - 30;
@@ -345,6 +349,10 @@ public final class Jade {
         Hero d = g.dd;
         g.burst(x, y, 18, 0, 0, C.PI * 2, 90, 320, 80, 2.4, 2.4, 4.6, 0.4, 0.8, 10, Game.SH_SSD, DEW_COLS);
         g.shockwave(x, y, 340, 4, 0x6dffc0, 1, 0.4, 0);
+        if (Entities.skillItem(type)) {
+            relic.use(g, type, x, y);
+            return;
+        }
         if (type == I_FEATHER) {
             // 风灵羽：唤来一股最猛的上升气流
             tUp = 1;
@@ -419,7 +427,12 @@ public final class Jade {
             return;
         }
         weather(g, dt);
-        deer.step(g, dt);
+        relic.step(g, dt);
+        if (!relic.frozen()) deer.step(g, dt);
+        else deer.hold(dt); // 定格：灵鹿和它的招全都不走
+        relic.stock(g, dt);
+        flipStep(dt);
+        launchAge += dt;
         if (soarT > 0) {
             soarT -= dt;
             if (g.dd.vy > -250 || g.dd.state != Hero.NORMAL) soarT = 0;
@@ -484,6 +497,151 @@ public final class Jade {
         return vy;
     }
 
+    // ---------- 倒悬 / 时轮：主角不走平常的物理 ----------
+    /** 倒悬时踩的“台阶底面”在台阶顶边下面多少；天顶荆棘离屏幕上沿多高 */
+    public static final double CEIL_DY = 14, THORN_SKY = 92;
+    public final Relic relic = new Relic();
+    /** 画面上主角倒过来了多少 0..1 */
+    public double flipK;
+    /** 上一次灵藤金边脱手的位置（世界坐标）和过了多久（画拖尾用） */
+    public double launchX, launchY, launchAge = 9;
+
+    private void flipStep(double dt) {
+        double want = deer.spirit.flipped() ? 1 : 0;
+        flipK += clamp(want - flipK, -dt / 0.32, dt / 0.32);
+    }
+
+    /** 这一步主角由神木接管（本事演出 / 倒悬 / 时轮） */
+    public boolean drives() {
+        return on && deer.active() && (relic.driving() || deer.spirit.flipped() || deer.spirit.inWheel());
+    }
+
+    void flipStart(Game g) {
+        Hero d = g.dd;
+        d.ricoT = 0;
+        d.glide = 0;
+        d.vy = -240;
+        g.flash = Math.max(g.flash, 0.3);
+        g.flashCol = 0xd0b8ff;
+        g.shake = Math.max(g.shake, 9);
+        g.sfx(Snd.ZA_WARUDO);
+    }
+
+    void flipEnd(Game g) {
+        Hero d = g.dd;
+        if (d.state == Hero.NORMAL) {
+            d.vy = -C.JUMP_V * 1.15;
+            d.inv = Math.max(d.inv, 1.0);
+        }
+        g.shake = Math.max(g.shake, 7);
+        g.sfx(Snd.BOING);
+    }
+
+    void wheelEnd(Game g) {
+        Hero d = g.dd;
+        if (d.state == Hero.NORMAL) {
+            d.vy = -C.JUMP_V * 1.3;
+            d.inv = Math.max(d.inv, 1.4);
+        }
+        g.flash = Math.max(g.flash, 0.55);
+        g.flashCol = 0xfff4c0;
+        g.shake = Math.max(g.shake, 12);
+        g.shockwave(W / 2, g.camY + deer.spirit.wheelCy(g.H), 700, 8, 0xfff0a0, 1, 0.7, 0);
+        g.sfx(Snd.BLOOM);
+    }
+
+    /** {@link #drives} 为真时代替平常的下落 / 弹跳（水平方向照常由倾斜控制） */
+    void drive(Game g, double dt) {
+        Hero d = g.dd;
+        d.fallK = d.glideK = d.glide = 0;
+        if (relic.driving()) {
+            relic.drive(g, dt);
+            return;
+        }
+        Spirit sp = deer.spirit;
+        if (sp.inWheel()) driveWheel(g, sp, dt);
+        else driveFlip(g, dt);
+    }
+
+    /** 倒悬：重力朝上，踩台阶的底面；掉进天顶的荆棘天幕掉心 */
+    private void driveFlip(Game g, double dt) {
+        Hero d = g.dd;
+        d.ricoT = 0;
+        double prevHead = d.y - C.BODY_H;
+        d.vy = Math.max(-560, d.vy - C.GRAVITY * dt);
+        d.y += d.vy * dt;
+        double head = d.y - C.BODY_H;
+        if (d.vy < 0) {
+            for (int i = 0; i < g.platforms.size(); i++) {
+                Platform p = g.platforms.get(i);
+                if (p.dead || p.mirage) continue;
+                double under = p.y + CEIL_DY;
+                if (prevHead >= under && head <= under && Math.abs(wrapDx(d.x, p.x)) < p.w / 2 + C.HALF_W * 0.7) {
+                    d.y = under + C.BODY_H;
+                    d.vy = C.JUMP_V * 0.7;
+                    d.squashT = 0;
+                    d.squashWall = false;
+                    d.bounceT = 0;
+                    g.sfx(Snd.JUMP);
+                    g.burst(d.x, under, 8, 0, 0, C.PI * 2, 40, 160, -200, 2, 2, 4, 0.2, 0.5, 8, Game.SH_SSD, DEW_COLS);
+                    return;
+                }
+            }
+            if (head < g.camY + THORN_SKY) {
+                d.y = g.camY + THORN_SKY + C.BODY_H;
+                d.vy = C.JUMP_V * 0.85;
+                g.deerHit(d.x < W / 2 ? 1 : -1);
+                g.sfx(Snd.HIT);
+            }
+        }
+        if (d.y > g.camY + g.H - 8 && d.vy > 0) {
+            d.y = g.camY + g.H - 8;
+            d.vy = -160;
+        }
+    }
+
+    /** 时轮：钟面就是地面，落到下半圈弹起来，踩到齿刃掉心 */
+    private void driveWheel(Game g, Spirit sp, double dt) {
+        Hero d = g.dd;
+        d.ricoT = 0;
+        double cx = W / 2, cy = sp.wheelCy(g.H), rr = Spirit.WHEEL_R - 15;
+        double x = d.x, y = d.y - C.CENTER - g.camY;
+        if (!sp.wheelRunning()) { // 蓄势：被时轮缓缓收到正中
+            double k = Math.min(1, dt * 4);
+            x += (cx - x) * k;
+            y += (cy + 30 - y) * k;
+            d.vy = 0;
+            d.vx *= Math.exp(-8 * dt);
+        } else {
+            double gm = sp.wheelG();
+            d.vy += C.GRAVITY * gm * dt;
+            y += d.vy * dt;
+            double ex = x - cx, ey = y - cy, dist = Math.hypot(ex, ey);
+            if (dist > rr) {
+                x = cx + ex / dist * rr;
+                y = cy + ey / dist * rr;
+                if (ey > rr * 0.3 && d.vy > 0) {
+                    d.vy = -Math.sqrt(2 * C.GRAVITY * gm * Spirit.WHEEL_R * 0.92);
+                    d.squashT = 0;
+                    d.squashWall = false;
+                    d.bounceT = 0;
+                    g.sfx(Snd.JUMP);
+                    boolean grace = sp.mode == Spirit.W_FLOW && sp.wheelT < Spirit.WHEEL_CHARGE + 0.9;
+                    if (sp.toothAt(Math.atan2(ey, ex)) && !grace) g.deerHit(ex > 0 ? -1 : 1);
+                    else g.burst(x, g.camY + y + 14, 8, 0, -C.PI, C.PI, 60, 200, 260, 2, 2, 4, 0.2, 0.5, 8, Game.SH_SSD, DEW_COLS);
+                } else {
+                    double nx = ex / dist, ny = ey / dist, vn = d.vx * nx + d.vy * ny;
+                    if (vn > 0) {
+                        d.vx -= 1.3 * vn * nx;
+                        d.vy -= 1.3 * vn * ny;
+                    }
+                }
+            }
+        }
+        d.x = x;
+        d.y = g.camY + y + C.CENTER;
+    }
+
     // ---------- 灵藤 ----------
     private static double smooth(double u) {
         u = clamp(u, 0, 1);
@@ -509,10 +667,18 @@ public final class Jade {
             if (v.gone) {
                 // 松手以后蜷回去、缩进画面外
                 v.away += dt;
-                v.ext += (REST_F - 0.1 - v.ext) * Math.min(1, dt * 6);
-                v.roll = REST_ROLL;
-                v.goldFill = 0;
-                v.rx += v.side * 190 * v.away * dt;
+                if (v.kick && v.away < 0.55) {
+                    // 甩过头、弹回来、再弹过去
+                    double end = angle(v, -1.3);
+                    v.th = end + (v.th0 - end) * Math.exp(-6 * v.away) * Math.cos(22 * v.away);
+                    v.ext += (1 - v.ext) * Math.min(1, dt * 30);
+                    v.goldFill = Math.max(0, 1 - v.away * 2.6);
+                } else {
+                    v.ext += (REST_F - 0.1 - v.ext) * Math.min(1, dt * 6);
+                    v.roll = REST_ROLL;
+                    v.goldFill = 0;
+                    v.rx += v.side * 190 * v.away * dt;
+                }
                 shape(v);
                 if (v.away > 1) v.on = false;
                 continue;
@@ -725,6 +891,33 @@ public final class Jade {
                 }
                 break;
             }
+            case H_SNAP: {
+                double t = v.mt;
+                v.goldFill = 1;
+                v.gold = false;
+                if (t < SNAP_DRAW) {
+                    double u = 1 - Math.pow(1 - t / SNAP_DRAW, 3); // 越拉越沉
+                    v.th = lerp(v.th1, v.thAnti, u);
+                    v.ext = lerp(1, 0.7, u);
+                    v.roll = 2.6;
+                } else if (t < SNAP_DRAW + SNAP_HOLD) {
+                    v.th = v.thAnti + Math.sin(t * 150) * 0.028; // 绷到极限，发抖
+                    v.ext = 0.7;
+                } else {
+                    double u = Math.min(1, (t - SNAP_DRAW - SNAP_HOLD) / SNAP_WHIP), q = u * u;
+                    v.th = lerp(v.thAnti, v.th0, q);
+                    v.ext = lerp(0.7, 0.93, q);
+                    v.curl = Math.sin(v.thAnti - v.th0) > 0 ? 1 : -1;
+                    if (u >= 1) {
+                        shape(v);
+                        d.x = clamp(v.tx, C.HALF_W, W - C.HALF_W);
+                        d.y = v.ty + C.CENTER;
+                        launch(g, v);
+                        return;
+                    }
+                }
+                break;
+            }
             default: // 绷直：梢上颤两下
                 v.ext = 1;
                 v.th = v.th1 + v.curl * 0.07 * Math.sin(v.mt * 42) * Math.exp(-v.mt * 11);
@@ -768,22 +961,22 @@ public final class Jade {
     void tap(Game g) {
         Vine v = grip;
         Hero d = g.dd;
-        if (v == null || d.stateT < 0.16) return;
+        if (v == null || d.stateT < 0.16 || v.mode == H_SNAP) return;
         if (v.gold) {
-            double vx = Math.cos(v.th1) * 260 + g.rand(-60, 60);
-            release(g, vx, -SOAR_V);
-            d.ricoT = 0; // 抓准了：身子稳稳的，一路冲上去
-            soarT = 1.3;
-            d.inv = Math.max(d.inv, 1.1);
-            d.glide = C.GLIDE_T;
-            d.glideCol = Hero.GL_GOLD;
-            g.flash = Math.max(g.flash, 0.3);
+            // 抓准了：不马上脱手——先把整条藤往下拉成一张弓，再猛地抽回去，半道上把人甩出去
+            v.mode = H_SNAP;
+            v.mt = 0;
+            v.gold = false;
+            double low = clamp((g.camY + g.H - 120 - v.ry) / VINE_LEN, -0.3, 0.62);
+            v.thAnti = angle(v, Math.asin(low)); // 拉弓拉到哪
+            v.th0 = angle(v, -0.5); // 抽到哪儿松手
+            v.curl = Math.sin(v.th1 - v.thAnti) > 0 ? 1 : -1; // 梢头落在后面，像弓背
+            g.hitStop = Math.max(g.hitStop, 0.06);
+            g.shake = Math.max(g.shake, 5);
+            g.flash = Math.max(g.flash, 0.16);
             g.flashCol = 0xffe27a;
-            g.shake = Math.max(g.shake, 9);
-            g.shockwave(d.x, d.y - C.CENTER, 520, 6, 0xffe27a, 1, 0.6, 0);
-            g.burst(d.x, d.y - C.CENTER, 30, 0, 0, C.PI * 2, 100, 380, 200, 2, 2.6, 5, 0.5, 1.0, 14, Game.SH_STAR_DOT, STAR_COLS);
-            g.sfx(Snd.SPRING);
-            g.sfx(Snd.DEW);
+            g.sfx(Snd.VINE);
+            g.sfx(Snd.DRAGON_CHARGE);
         } else if (v.goldFill > 0.25) {
             double q = v.goldFill;
             release(g, Math.cos(v.th1) * 260, -(800 + 650 * q));
@@ -791,6 +984,38 @@ public final class Jade {
             soarT = 0.6;
             g.sfx(Snd.SPRING);
         } else release(g, clamp(v.vx * 0.5, -500, 500), clamp(v.vy * 0.5, -600, 500));
+    }
+
+    /** 拉弓、屏住、抽出各用多久 */
+    public static final double SNAP_DRAW = 0.22, SNAP_HOLD = 0.07, SNAP_WHIP = 0.075;
+
+    /** 金边这一抽抽到头：把人像弹弓一样崩出去 */
+    private void launch(Game g, Vine v) {
+        Hero d = g.dd;
+        double vx = Math.cos(v.th1) * 260 + g.rand(-60, 60);
+        release(g, vx, -SOAR_V);
+        v.kick = true; // 藤自己甩过头、来回弹
+        d.ricoT = 0; // 身子稳稳的，一路冲上去
+        d.squashT = 9;
+        soarT = 1.3;
+        launchAge = 0;
+        launchX = d.x;
+        launchY = d.y - C.CENTER;
+        d.inv = Math.max(d.inv, 1.1);
+        d.glide = C.GLIDE_T;
+        d.glideCol = Hero.GL_GOLD;
+        double cx = d.x, cy = d.y - C.CENTER;
+        g.hitStop = Math.max(g.hitStop, 0.085); // 崩开那一下定一帧
+        g.flash = Math.max(g.flash, 0.5);
+        g.flashCol = 0xfff0b0;
+        g.shake = 17;
+        g.shockwave(cx, cy, 900, 9, 0xffffff, 1, 0.5, 0);
+        g.shockwave(cx, cy, 520, 7, 0xffc830, 1, 0.65, 0);
+        g.rays(cx, cy, 19, C.PI / 2 - 1.15, C.PI / 2 + 1.15, 420, 5, 0xffe890, 0.45, 0);
+        g.burst(cx, cy, 34, 0, C.PI / 2 - 0.75, C.PI / 2 + 0.75, 200, 720, 420, 2.4, 3, 6, 0.4, 1.0, 14, Game.SH_STAR_DOT, STAR_COLS);
+        g.burst(cx, cy, 22, 0, C.PI / 2 - 1.3, C.PI / 2 + 1.3, 120, 420, 500, 2, 2.6, 5, 0.5, 1.1, 14, Game.SH_LEAF, LEAF_COLS);
+        g.sfx(Snd.ULT_BOOM);
+        g.sfx(Snd.SPRING);
     }
 
     private void release(Game g, double vx, double vy) {
@@ -1022,7 +1247,7 @@ public final class Jade {
         g.burst(x, y, 9, 0, 0, C.PI * 2, 90, 260, 120, 2, 2.6, 5, 0.3, 0.6, 10, Game.SH_STAR_DOT, STAR_COLS);
     }
 
-    private static final int[] STAR_COLS = {0xffe27a, 0xffffff, 0xffc040};
+    static final int[] STAR_COLS = {0xffe27a, 0xffffff, 0xffc040};
 
     // ---------- 荆棘 ----------
     private void stepThorns(Game g, double dt) {

@@ -1428,6 +1428,14 @@ public final class Sim {
         g.jade.deer.spirit.clear();
     }
 
+    /** 场上的台阶和本事道具全收掉，单独验一样本事时不会顺手又吃到别的 */
+    private static void bare(Game g) {
+        settle(g);
+        g.platforms.clear();
+        g.jade.relic.clearActive();
+        g.jade.relic.watch = false;
+    }
+
     /** 把主角悬在场地中下部，不让他掉下去也不让他挨打 */
     private static void park(Game g) {
         g.dd.y = g.camY + g.H * 0.6;
@@ -1790,84 +1798,225 @@ public final class Sim {
             fails.add("化身后应当满血开打并回一颗心：" + deer.phase + " " + deer.form + " " + deer.hp + " " + deer.hearts);
         Spirit sp = deer.spirit;
 
-        // 步步生莲：站着不动会被绽开的莲打中
+        // 逆时花雨：站着不动会挨花刃；定住那一拍它们一动不动；倒流完全部收走
+        int realHearts = deer.maxHearts;
+        deer.maxHearts = 99; // 逐招单独验，别让主角半路阵亡
         settle(g);
-        deer.attack(g, Deer.B_LOTUS);
-        for (int i = 0; i < 120 * 3 && deer.hearts == deer.maxHearts; i++) {
+        stand(g, 160);
+        deer.attack(g, Deer.B_PETALS);
+        double frozenX = 0, frozenY = 0;
+        boolean petalStill = true;
+        for (int i = 0; i < 120 * 6 && sp.petalU >= 0; i++) {
+            stand(g, 160);
+            if (deer.hearts < deer.maxHearts) g.dd.inv = 1;
+            deer.atkCd = 99;
+            step(g, 0);
+            if (sp.petalU > Spirit.PETAL_OUT + 0.05 && sp.petalU < Spirit.PETAL_OUT + Spirit.PETAL_FREEZE - 0.05) {
+                if (frozenX != 0 && Math.hypot(sp.petals[0].x - frozenX, sp.petals[0].y - frozenY) > 0.01) petalStill = false;
+                frozenX = sp.petals[0].x;
+                frozenY = sp.petals[0].y;
+            }
+        }
+        if (deer.hearts >= deer.maxHearts) fails.add("站着不动应当被花雨打中");
+        if (!petalStill || sp.petalU >= 0) fails.add("花雨应当先定住、再倒流收尽：" + petalStill + " " + sp.petalU);
+
+        // 乾坤倒悬：重力朝上，踩台阶底面弹回来；头顶没台阶就掉进天顶荆棘；镜头不动
+        settle(g);
+        g.platforms.clear();
+        Platform roof = g.addPlatform(P_NORMAL, 160, g.camY + g.H * 0.35);
+        stand(g, 160);
+        deer.attack(g, Deer.B_FLIP);
+        for (int i = 0; i < 120 * 2 && !sp.flipped(); i++) {
             stand(g, 160);
             deer.atkCd = 99;
             step(g, 0);
         }
-        if (deer.hearts >= deer.maxHearts) fails.add("站在莲印上应当挨打");
-
-        // 花幕：走真缺口没事，走假缺口挨打
-        for (int round = 0; round < 2; round++) {
-            settle(g);
-            deer.attack(g, Deer.B_CURTAIN);
-            int passed = 0;
-            for (int i = 0; i < 120 * 9; i++) {
-                double x = 160;
-                double low = -1e9;
-                for (Spirit.Curtain c : sp.curtains)
-                    if (c.on && !c.passed && !c.hit && c.y > low) {
-                        low = c.y;
-                        x = round == 0 ? c.gap : c.fake;
-                    }
-                stand(g, x);
-                deer.atkCd = 99;
-                step(g, 0);
-                for (Spirit.Curtain c : sp.curtains) if (c.on && c.passed) passed++;
-                if (round == 1 && deer.hearts < deer.maxHearts) break;
-            }
-            if (round == 0 && (deer.hearts < deer.maxHearts || passed == 0)) fails.add("走真缺口应当穿得过花帘：" + deer.hearts);
-            if (round == 1 && deer.hearts >= deer.maxHearts) fails.add("假缺口应当挡人");
+        double cam = g.camY;
+        int ceilings = 0;
+        double deepest = -1e9;
+        for (int i = 0; i < 120 * 2; i++) {
+            double vy0 = g.dd.vy;
+            deer.atkCd = 99;
+            g.dd.x = 160;
+            g.dd.vx = 0;
+            step(g, 0);
+            if (vy0 < -100 && g.dd.vy > 100) ceilings++;
+            deepest = Math.max(deepest, g.dd.y);
         }
+        if (!sp.flipped() || ceilings < 3 || deer.hearts < deer.maxHearts) fails.add("倒悬时应当在台阶底下弹来弹去：" + ceilings);
+        if (g.camY != cam || deepest > g.camY + g.H) fails.add("倒悬时镜头应当定住、人不出画面");
+        roof.x = 20;
+        g.dd.inv = 0;
+        for (int i = 0; i < 120 && deer.hearts == deer.maxHearts; i++) {
+            deer.atkCd = 99;
+            g.dd.x = 250;
+            step(g, 0);
+        }
+        if (deer.hearts >= deer.maxHearts) fails.add("倒悬时掉进天顶应当掉心");
+        for (int i = 0; i < 120 * 8 && sp.flipT >= 0; i++) {
+            deer.atkCd = 99;
+            g.dd.inv = 1;
+            step(g, 0);
+        }
+        step(g, 0);
+        if (sp.flipT >= 0 || g.jade.drives()) fails.add("倒悬到时间应当翻回来");
 
-        // 镜中心魔：左右相反地重走你的路，走到它上面掉心
+        // 天弦：踩在弦上挨打
         settle(g);
-        deer.attack(g, Deer.B_SHADOW);
-        for (int i = 0; i < 120 * 3; i++) {
-            stand(g, 70);
+        deer.attack(g, Deer.B_STRINGS);
+        for (int i = 0; i < 120 * 6 && sp.cordT >= 0 && deer.hearts == deer.maxHearts; i++) {
+            double x = -1, hy = g.H * 0.6;
+            for (Spirit.Cord c : sp.cords) if (c.on && c.at >= sp.cordT - 0.05 && x < 0) x = Spirit.cordX(c, hy);
+            stand(g, x < 0 ? 160 : ((x % C.W) + C.W) % C.W);
             deer.atkCd = 99;
             step(g, 0);
         }
-        if (Math.abs(sp.shadowX - (C.W - 70)) > 2) fails.add("心魔应当在左右相反的位置：" + sp.shadowX);
-        if (deer.hearts < deer.maxHearts) fails.add("离心魔很远不应该挨打");
-        stand(g, sp.shadowX);
-        step(g, 0);
-        if (deer.hearts >= deer.maxHearts || !sp.shadowSpent) fails.add("碰到心魔应当掉心");
+        if (deer.hearts >= deer.maxHearts) fails.add("金弦割响时应当打得中人");
 
-        // 天弦归墟：踩在弦上挨打；躲在弦中间没事；放完力竭
-        for (int round = 0; round < 2; round++) {
+        // 永劫时轮：落进钟里弹，转圈、时停、变重力；会看路就少挨打，出来灵鹿力竭
+        int wheelHurt = 0;
+        for (int round = 0; round < 6; round++) {
             settle(g);
-            deer.attack(g, Deer.B_STRINGS);
-            for (int i = 0; i < 120 * 16 && sp.ultT >= 0; i++) {
-                double x = -1;
-                double hy = g.H * 0.6;
-                if (round == 0) {
-                    for (Spirit.Cord c : sp.cords) if (c.on && c.at >= sp.ultT - 0.05 && x < 0) x = Spirit.cordX(c, hy);
-                } else {
-                    double best = -1;
-                    for (int q = 0; q < C.W; q += 4) {
-                        double near = 1e9;
-                        for (Spirit.Cord c : sp.cords)
-                            if (c.on && c.at - sp.ultT < 0.3 && sp.ultT - c.at < Spirit.STRIKE_SHOW)
-                                near = Math.min(near, Math.abs(C.wrapDx(q, Spirit.cordX(c, hy))));
-                        if (near > best) {
-                            best = near;
-                            x = q;
-                        }
-                    }
-                }
-                stand(g, x < 0 ? 160 : ((x % C.W) + C.W) % C.W);
+            deer.attack(g, Deer.B_WHEEL);
+            double worst = 0;
+            boolean[] seen = new boolean[Spirit.MODES];
+            int bounces = 0;
+            for (int i = 0; i < 120 * 14 && sp.wheelT >= 0; i++) {
+                double vy0 = g.dd.vy;
                 deer.atkCd = 99;
-                step(g, 0);
-                if (round == 0 && deer.hearts < deer.maxHearts) break;
+                step(g, Bot.axis(g));
+                if (sp.wheelRunning()) {
+                    seen[sp.mode] = true;
+                    worst = Math.max(worst, Math.hypot(g.dd.x - C.W / 2, g.dd.y - C.CENTER - g.camY - sp.wheelCy(g.H)));
+                    if (vy0 > 100 && g.dd.vy < -100) bounces++;
+                }
             }
-            if (round == 0 && deer.hearts >= deer.maxHearts) fails.add("金弦割响时应当打得中人");
-            if (round == 1 && (deer.hearts < deer.maxHearts || deer.tired <= 0))
-                fails.add("躲开金弦应当没事，放完它力竭：" + deer.hearts + " " + deer.tired);
+            wheelHurt += 99 - deer.hearts;
+            if (sp.wheelT >= 0 || deer.tired <= 0) fails.add("时轮到时间应当结束、灵鹿力竭");
+            if (worst > Spirit.WHEEL_R || bounces < 7) fails.add("时轮里应当一直在钟里弹：" + worst + " " + bounces);
+            for (boolean b : seen) if (!b) fails.add("时轮的五个时辰应当都走到");
         }
+        System.out.println("神木时轮：机器人 6 轮共挨 " + wheelHurt + " 下");
+        if (wheelHurt > 18) fails.add("时轮里会看路的话不应该这么挨打：" + wheelHurt);
+        settle(g);
+        deer.attack(g, Deer.B_WHEEL);
+        for (int i = 0; i < 120 * 14 && sp.wheelT >= 0 && deer.hearts == deer.maxHearts; i++) {
+            deer.atkCd = 99;
+            double aim = C.W / 2; // 专往齿刃上落
+            if (sp.wheelRunning())
+                for (double x = C.W / 2 - 90; x <= C.W / 2 + 90; x += 6)
+                    if (sp.toothAt(Math.acos(C.clamp((x - C.W / 2) / (Spirit.WHEEL_R - 15), -1, 1)) - sp.omega * 0.4)) aim = x;
+            step(g, C.clamp((aim - g.dd.x) / 14, -1, 1));
+        }
+        if (deer.hearts >= deer.maxHearts) fails.add("踩到齿刃应当掉心");
+        for (int i = 0; i < 120 * 14 && sp.wheelT >= 0; i++) {
+            deer.atkCd = 99;
+            g.dd.inv = 1;
+            step(g, 0);
+        }
+
+        // ---------- 四样本事 ----------
+        Relic relic = g.jade.relic;
+        // 定格沙漏：世界停住，打上去的伤害攒着，恢复时一起落下
+        bare(g);
+        stand(g, 160);
+        deer.attack(g, Deer.B_PETALS);
+        for (int i = 0; i < 100; i++) {
+            stand(g, 20);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        g.jade.use(g, I_STOP, g.dd.x, g.dd.y);
+        double u0 = sp.petalU;
+        int hp0 = deer.hp;
+        deer.damage(g, 5, deer.x, deer.y);
+        for (int i = 0; i < 120 * 2; i++) {
+            park(g);
+            step(g, 0);
+        }
+        if (sp.petalU != u0 || deer.hp != hp0) fails.add("定格时灵鹿和它的招应当全停、伤害先不结算");
+        for (int i = 0; i < 120 * 3 && relic.frozen(); i++) {
+            park(g);
+            step(g, 0);
+        }
+        int lost = hp0 - deer.hp;
+        if (lost < deer.maxHp * 0.1) fails.add("时间恢复应当一齐扎下去：" + lost);
+        // 陨星坠：跃到鹿头顶砸穿
+        bare(g);
+        hp0 = deer.hp;
+        stand(g, 40);
+        g.jade.use(g, I_PLUNGE, g.dd.x, g.dd.y);
+        double highest = 1e9;
+        for (int i = 0; i < 120 * 2 && relic.plungeT >= 0; i++) {
+            deer.atkCd = 99;
+            step(g, 0);
+            highest = Math.min(highest, g.dd.y - g.camY);
+        }
+        if (relic.plungeT >= 0 || highest > deer.y || hp0 - deer.hp < deer.maxHp * 0.12 || g.dd.vy >= 0)
+            fails.add("陨星坠应当从鹿头顶砸下、弹回来：" + highest + " " + (hp0 - deer.hp) + " " + g.dd.vy);
+        // 借星环：花刃吸进环里，到点甩回去
+        bare(g);
+        hp0 = deer.hp;
+        stand(g, 160);
+        g.jade.use(g, I_SLING, g.dd.x, g.dd.y);
+        deer.attack(g, Deer.B_PETALS);
+        int most = 0;
+        for (int i = 0; i < 120 * 4; i++) {
+            stand(g, 160);
+            deer.atkCd = 99;
+            step(g, 0);
+            most = Math.max(most, relic.orbs);
+        }
+        if (most <= Relic.ORB_START || deer.hearts < deer.maxHearts) fails.add("借星环应当吸走花刃、挡住伤害：" + most);
+        for (int i = 0; i < 120 * 3; i++) {
+            park(g);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        if (hp0 - deer.hp < deer.maxHp * 0.04) fails.add("星环应当甩回灵鹿身上：" + (hp0 - deer.hp));
+        // 回溯怀表：下一次挨打时间倒流，不掉心
+        bare(g);
+        hp0 = deer.hp;
+        g.jade.use(g, I_REWIND, g.dd.x, g.dd.y);
+        for (int i = 0; i < 120 * 2; i++) {
+            g.dd.x = 40 + i;
+            g.dd.y = g.camY + g.H * 0.6;
+            g.dd.vy = 0;
+            park(g);
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        double wasX = g.dd.x;
+        g.dd.inv = 0;
+        g.dd.shield = 0;
+        g.deerHit(1);
+        if (deer.hearts != deer.maxHearts || relic.watch) fails.add("怀表应当抹掉这一下");
+        for (int i = 0; i < 120; i++) {
+            deer.atkCd = 99;
+            step(g, 0);
+        }
+        if (g.dd.x > wasX - 60 || deer.hp >= hp0) fails.add("应当倒回之前的位置并反抽灵鹿：" + wasX + " -> " + g.dd.x);
+        // 灵鹿战里道具会自己亮出来
+        bare(g);
+        int shown = 0;
+        for (int i = 0; i < 120 * 40; i++) {
+            g.dd.y = g.camY + g.H * 0.85;
+            g.dd.vy = -60;
+            g.dd.inv = 1;
+            deer.atkCd = 99;
+            if (i % 600 == 0) {
+                for (Platform p : g.platforms) p.item = null;
+                for (int k = 0; k < 4; k++) g.addPlatform(P_NORMAL, 40 + k * 70, g.camY + g.H * (0.4 + k * 0.1));
+            }
+            step(g, 0);
+            for (Platform p : g.platforms)
+                if (p.item != null && Entities.skillItem(p.item.type)) {
+                    shown |= 1 << (p.item.type - I_STOP);
+                    g.drop(p);
+                }
+        }
+        if (shown != 0x0F) fails.add("四样本事应当都会出现：" + shown);
+        deer.hearts = deer.maxHearts = realHearts;
 
         g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
         for (int i = 0; i < 120 * 12 && g.theme == C.TH_JADE; i++) {

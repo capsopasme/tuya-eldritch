@@ -12,6 +12,7 @@ public final class Bot {
 
     public static double axis(Game g) {
         Hero d = g.dd;
+        if (g.jade.on && g.jade.drives()) return driven(g);
         Platform best = null;
         double bestScore = 0, bestT = 0;
         for (int i = 0; i < g.platforms.size(); i++) {
@@ -41,6 +42,46 @@ public final class Bot {
         return C.clamp(dx / 18, -1, 1);
     }
 
+    /** 倒悬 / 时轮里怎么走 */
+    private static double driven(Game g) {
+        Hero d = g.dd;
+        Spirit sp = g.jade.deer.spirit;
+        if (sp.inWheel()) {
+            // 时轮：算准下一次落点，挑一个不是齿刃的地方，越靠正中越好
+            double cx = C.W / 2, cy = sp.wheelCy(g.H), rr = Spirit.WHEEL_R - 15, gm = sp.wheelG() * C.GRAVITY;
+            double hy = d.y - C.CENTER - g.camY, drop = cy + rr - hy;
+            double t = Math.max(0.08, (-d.vy + Math.sqrt(Math.max(0, d.vy * d.vy + 2 * gm * drop))) / gm);
+            double bestX = cx, best = 1e9;
+            for (double x = cx - 80; x <= cx + 80; x += 8) {
+                double a = Math.acos(C.clamp((x - cx) / rr, -1, 1)) - sp.omega * t;
+                double cost = Math.abs(x - cx) * 0.3 + Math.abs(x - d.x) * 0.2;
+                for (int k = -1; k <= 1; k++) if (sp.toothAt(a + k * 0.1)) cost += 80;
+                if (cost < best) {
+                    best = cost;
+                    bestX = x;
+                }
+            }
+            return C.clamp((bestX - d.x) / 14, -1, 1);
+        }
+        if (sp.flipped()) {
+            // 倒悬：找头顶上方最近的台阶底面
+            Platform best = null;
+            double bs = 1e9, head = d.y - C.BODY_H;
+            for (Platform p : g.platforms) {
+                if (p.dead || p.mirage) continue;
+                double rise = head - (p.y + Jade.CEIL_DY);
+                if (rise < -10 || p.y - g.camY < Jade.THORN_SKY) continue;
+                double cost = rise + Math.abs(C.wrapDx(p.x, d.x)) * 1.2;
+                if (cost < bs) {
+                    bs = cost;
+                    best = p;
+                }
+            }
+            return best == null ? 0 : C.clamp(C.wrapDx(best.x, d.x) / 16, -1, 1);
+        }
+        return 0;
+    }
+
     private static final double[] PAST = new double[2];
     private static final double[] TRY = {-1, -0.6, -0.3, 0, 0.3, 0.6, 1};
 
@@ -48,6 +89,7 @@ public final class Bot {
     public static double dodgeDeer(Game g, double want) {
         Hero d = g.dd;
         Deer deer = g.jade.deer;
+        if (g.jade.drives()) return want;
         double hy = d.y - C.CENTER - g.camY;
         double best = want, bestCost = Double.MAX_VALUE;
         for (int i = -1; i < TRY.length; i++) {
@@ -78,23 +120,20 @@ public final class Bot {
     /** 二阶段：站在 x 处有多危险 */
     private static double spiritCost(Game g, Spirit k, double x, double hy) {
         double cost = 0;
-        for (Spirit.Lotus l : k.lotus) {
-            if (!l.on || l.t > l.arm + Spirit.LOTUS_BLOOM) continue;
-            double over = Spirit.LOTUS_R + 14 - Math.hypot(C.wrapDx(x, l.x), hy - l.y);
-            if (over > 0) cost += (l.t > l.arm - 0.45 ? 4 : 1) * over * 0.3;
+        if (k.petalU >= 0) {
+            double tm = Spirit.petalClock(k.petalU + 0.2);
+            for (Spirit.Petal p : k.petals) {
+                double tau = tm - p.born;
+                if (!p.on || tau <= 0) continue;
+                double r = Spirit.PETAL_R0 + p.v * tau, th = p.th + p.om * tau;
+                double over = 30 - Math.hypot(C.wrapDx(x, k.petalOx + Math.cos(th) * r), hy - (k.petalOy + Math.sin(th) * r));
+                if (over > 0) cost += over * 0.6;
+            }
         }
-        Spirit.Curtain next = null;
-        for (Spirit.Curtain c : k.curtains)
-            if (c.on && !c.passed && !c.hit && c.y < hy + 30 && (next == null || c.y > next.y)) next = c;
-        if (next != null) cost += Math.max(0, Math.abs(C.wrapDx(x, next.gap)) - (next.w / 2 - 18)) * 0.25;
         for (Spirit.Cord c : k.cords) {
-            if (!c.on || c.at - k.ultT > 0.45 || k.ultT - c.at > Spirit.STRIKE_SHOW) continue;
+            if (!c.on || c.at - k.cordT > 0.45 || k.cordT - c.at > Spirit.STRIKE_SHOW) continue;
             double over = 30 - Math.abs(C.wrapDx(x, Spirit.cordX(c, hy)));
             if (over > 0) cost += over * 0.9;
-        }
-        if (k.shadowT >= 0 && !k.shadowSpent) {
-            double over = 44 - Math.hypot(C.wrapDx(x, k.shadowX), hy - k.shadowY);
-            if (over > 0) cost += over * 0.3;
         }
         return cost;
     }

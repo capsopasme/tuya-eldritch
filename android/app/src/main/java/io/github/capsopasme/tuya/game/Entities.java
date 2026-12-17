@@ -18,8 +18,12 @@ public final class Entities {
             I_DEW = 20, // 灵露（神木专属：攒满就开花）
             I_FEATHER = 21, // 风灵羽（神木专属：唤来一股最猛的上升气流）
             I_SEED = 22, // 灵种（神木专属：长出一道藤梯）
-            I_PEARL = 23; // 青雷珠（神木专属：灵露全部飞来、荆棘劈碎）
-    public static final int ITEM_COUNT = 24;
+            I_PEARL = 23, // 青雷珠（神木专属：灵露全部飞来、荆棘劈碎）
+            I_STOP = 24, // 定格沙漏（灵鹿战专属：时停蓄弹）
+            I_PLUNGE = 25, // 陨星坠（灵鹿战专属：千钧一砸）
+            I_SLING = 26, // 借星环（灵鹿战专属：吸弹甩回）
+            I_REWIND = 27; // 回溯怀表（灵鹿战专属：挨打时倒流）
+    public static final int ITEM_COUNT = 28;
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
@@ -48,6 +52,10 @@ public final class Entities {
             {30, 34}, // 风灵羽
             {30, 30}, // 灵种
             {30, 30}, // 青雷珠
+            {34, 36}, // 定格沙漏
+            {34, 36}, // 陨星坠
+            {34, 36}, // 借星环
+            {34, 36}, // 回溯怀表
     };
 
     /** 悬浮在平台上方、碰到就拿走的道具 */
@@ -67,7 +75,12 @@ public final class Entities {
 
     /** 翡翠风暴 · 神木的专属东西 */
     public static boolean jadeItem(int type) {
-        return type >= I_DEW && type <= I_PEARL;
+        return type >= I_DEW && type <= I_REWIND;
+    }
+
+    /** 神木灵鹿战里的四样时间 / 重力本事 */
+    public static boolean skillItem(int type) {
+        return type >= I_STOP && type <= I_REWIND;
     }
 
     public static final class Item {

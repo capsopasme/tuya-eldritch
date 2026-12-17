@@ -562,6 +562,11 @@ public final class Scene {
         Canvas hc = pen.c;
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
         Jade jade = themes.jade.state;
+        float turned = jade != null && jade.on && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
+        if (turned > 0) { // 乾坤倒悬：整个人倒过来
+            hc.save();
+            hc.rotate(180 * turned, x, y - (float) C.CENTER);
+        }
         if (jade != null && jade.on && jade.rideT > 0 && d.state == Hero.NORMAL) { // 钻在草球里：缩起身子
             float cy = y - (float) C.CENTER;
             hc.save();
@@ -575,6 +580,7 @@ public final class Scene {
             heroAt(d, x, y);
             hc.restore();
         } else heroAt(d, x, y);
+        if (turned > 0) hc.restore();
         if (noBlink && invNormal) drawInvWard(d, x, y);
         if (d.state != Hero.BLACKHOLE && d.state != Hero.ABDUCTED && d.state != Hero.VINE && d.ricoT <= 0) {
             // 走到屏幕边缘时另一侧也画一份（飞翼张开或章鱼触手伸展时边距跟着放大）
@@ -1658,6 +1664,8 @@ public final class Scene {
                     }
                     jadeSeeThrough = th == C.TH_JADE && g.jade.deer.active() && g.jade.deer.split < 0
                             && Math.abs(x - g.jade.deer.x) < 100 && pl.y - cam < g.jade.deer.y + 74 ? 0.5f : 1;
+                    if (th == C.TH_JADE && g.jade.deer.spirit.inWheel()) // 时轮里台阶退场
+                        jadeSeeThrough = (float) Math.max(0.08, 1 - g.jade.deer.spirit.wheelT / 0.9);
                     platform(bc, pl, x, th, clock);
                 }
             }
