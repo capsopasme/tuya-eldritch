@@ -382,7 +382,7 @@ public final class Scene {
             return;
         }
         if (Entities.jadeItem(it.type)) {
-            themes.jade.item(it.type, x, y, t);
+            themes.jade.item(it.type, x, y, t, it.arg);
             return;
         }
         if (it.type == Entities.I_METEOR) {
@@ -558,11 +558,12 @@ public final class Scene {
         }
         // 挨了 Boss 一下的无敌时间里：普通主题闪烁，岩浆末世常显不闪以免看不清主角（改用清透受击保护环标识无敌态）
         boolean invNormal = d.inv > 0 && d.state == Hero.NORMAL;
-        if (!noBlink && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
+        Jade jade = themes.jade.state;
+        boolean jadeOn = jade != null && jade.on; // 神木里挨打后主角完全不闪
+        if (!noBlink && !jadeOn && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         Canvas hc = pen.c;
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
-        Jade jade = themes.jade.state;
-        float turned = jade != null && jade.on && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
+        float turned = jadeOn && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
         if (turned > 0) { // 乾坤倒悬：整个人倒过来
             hc.save();
             hc.rotate(180 * turned, x, y - (float) C.CENTER);
@@ -1551,6 +1552,8 @@ public final class Scene {
                 if (killSh > sh) sh = killSh;
             }
         }
+        boolean outro = g.jade.on && g.jade.bloomT >= 0 && g.theme == C.TH_JADE;
+        if (outro) focusBlur = (float) g.jade.outroBlur() * 0.8f; // 神木退场：背景渐渐虚下去
         float shx = 0, shy = 0;
         if (sh > 0) {
             if (focusBlur > 0.05f) {
@@ -1648,7 +1651,7 @@ public final class Scene {
             }
             double mt = g.jade.on ? g.jade.deer.mirageT : 0;
             mirageFade = mt > 0 ? (float) Math.max(0, Math.min(1, g.jade.deer.mirageAge / 0.35)) : g.jade.on ? 1 : 0;
-            for (int i = 0, n = g.platforms.size(); i < n; i++) {
+            for (int i = 0, n = outro ? 0 : g.platforms.size(); i < n; i++) {
                 Platform pl = g.platforms.get(i);
                 if (pl.y > top && pl.y < bot) {
                     float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
@@ -1726,6 +1729,9 @@ public final class Scene {
 
         c.save();
         enterLogical(c);
+        if (outro) { // 虚化之上再罩一层薄雾，老机型没有 GPU 模糊时也有“渐渐朦胧”的感觉
+            p.rectFill(0, 0, v.W, v.H, Pen.rgba(0xdcfff0, 0.2f * (float) g.jade.outroBlur()));
+        }
         if (focusSpot > 0.01f) {
             float hx = clamp(ix(d.px, d.x, a), 24f, v.W - 24f);
             float hy = clamp(ix(d.py, d.y, a) - cam + (d.dino && d.state == Hero.NORMAL && dinoSprite.ok() ? pinLag(d) - saddle(d) : 0f) - (float) C.CENTER, 48f, v.H - 48f);
@@ -1737,6 +1743,17 @@ public final class Scene {
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
         c.translate(0, -cam);
+        if (outro) { // 清清楚楚的台阶，一点点镶上金边
+            themes.jade.goldK = (float) g.jade.outroGold();
+            for (int i = 0, n = g.platforms.size(); i < n; i++) {
+                Platform pl = g.platforms.get(i);
+                if (pl.y > top && pl.y < bot) platform(c, pl, pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x, g.theme, clock);
+            }
+            themes.jade.goldK = 0;
+            p.setBmpAlpha(255);
+            p.ga = 1;
+            themes.jade.outroFront(g, v, cam, clock);
+        }
         c.save();
         c.translate(0, cam);
         if (animeKill) {

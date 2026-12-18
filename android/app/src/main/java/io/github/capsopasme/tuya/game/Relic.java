@@ -53,6 +53,11 @@ public final class Relic {
     private int head, filled;
     public double ghostX, ghostY;
 
+    /** 刚拿到的那件本事，说明条还要亮多久（age，< 0 = 没在亮） */
+    public double hintT = -1;
+    public int hintType;
+    public static final double HINT_T = 3.0;
+
     public double age;
     private double nextItemT;
     private int bag;
@@ -74,7 +79,7 @@ public final class Relic {
     void clearActive() {
         stopT = slingT = 0;
         needles = bank = orbs = 0;
-        plungeT = rewindT = volleyT = impactT = -1;
+        plungeT = rewindT = volleyT = impactT = hintT = -1;
         for (int i = 0; i < ORBS; i++) shotOn[i] = false;
     }
 
@@ -89,6 +94,8 @@ public final class Relic {
 
     void use(Game g, int type, double x, double y) {
         Hero d = g.dd;
+        hintT = 0;
+        hintType = type;
         g.burst(x, y, 22, 0, 0, C.PI * 2, 90, 340, 60, 2.4, 2.4, 5, 0.4, 0.9, 10, Game.SH_SSD, Jade.STAR_COLS);
         g.shockwave(x, y, 420, 5, 0xffe890, 1, 0.45, 0);
         g.flash = Math.max(g.flash, 0.3);
@@ -132,6 +139,7 @@ public final class Relic {
             head = (head + 1) % HIST;
             if (filled < HIST) filled++;
         }
+        if (hintT >= 0 && (hintT += dt) > HINT_T) hintT = -1;
         if (volleyT >= 0 && (volleyT += dt) > 0.6) volleyT = -1;
         if (impactT >= 0 && (impactT += dt) > 0.6) impactT = -1;
         if (deer.phase != Deer.FIGHT) {

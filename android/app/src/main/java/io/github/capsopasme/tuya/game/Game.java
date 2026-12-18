@@ -530,6 +530,10 @@ public final class Game {
         double r = rng.next();
         double pMove = sc < 350 ? 0 : Math.min(0.38, 0.1 + (sc - 350) / 14000);
         double pWhite = sc < 800 ? 0 : Math.min(0.24, 0.07 + (sc - 800) / 20000);
+        if (jadeRow) { // 神木里已经有风、藤、草、刺，台阶本身要清爽：花样台阶少一些
+            pMove *= 0.7;
+            pWhite *= 0.6;
+        }
         if (r < pMove) type = P_MOVING;
         else if (r < pMove + pWhite) type = P_WHITE;
         double x = W / 2;
@@ -642,6 +646,7 @@ public final class Game {
 
         // 额外的易碎平台（棕色）
         double pBrown = sc < 250 ? 0 : Math.min(0.5, 0.12 + (sc - 250) / 9000);
+        if (jadeRow) pBrown *= 0.4;
         if (gap > 36 && rng.next() < pBrown) {
             for (int i = 0; i < 5; i++) {
                 double bx = rand(half + 3, W - half - 3);
@@ -3194,6 +3199,7 @@ public final class Game {
         }
         if (bestP == null) return;
         Platform p = bestP;
+        if (jade.on && jade.bloomT >= 0) jade.bloomLand(this, bestY); // 神木退场：脚沾到台阶的这一刻放金色涟漪
         d.trick = TRICK_NONE; // 落地：体操动作收势（团身 / 张开交给 trickStep 慢慢放松）
         if (bestIt != null) {
             d.y = bestY;
@@ -3360,7 +3366,7 @@ public final class Game {
 
     private void takeFruit(Item it, Platform p) {
         if (it.type == I_ORB) openOrb(p.x + it.ox, p.y - it.h * 0.5, it.arg);
-        else if (it.type == I_DEW) jade.gather(this, 1, p.x + it.ox, p.y - it.h * 0.5);
+        else if (it.type == I_DEW) jade.gather(this, Jade.dewCount(it), p.x + it.ox, p.y - it.h * 0.5);
         else giveFruit(it.type, p.x + it.ox, p.y - 18);
     }
 
@@ -4135,11 +4141,10 @@ public final class Game {
         bonus += Jade.SCORE;
         score = (int) Math.floor(maxH / 2) + bonus;
         double x = dd.x, y = dd.y - CENTER;
-        flash = Math.max(flash, 0.5);
-        flashCol = 0xc8ffe0;
-        shockwave(x, y, 520, 6, 0x6dffc0, 1, 0.6, 0);
-        rays(x, y, 18, 0, TAU * 17 / 18, 260, 4, 0xffffff, 0.6, 0);
-        ripple(x, y - camY, 0x6dffc0);
+        flash = Math.max(flash, 0.28);
+        flashCol = 0xfff0c8;
+        shockwave(x, y, 520, 5, 0xffe27a, 0.8, 0.8, 0);
+        popText(W / 2, y + 96, "+" + Jade.SCORE, 28, 0xffe27a, 0.3, 1.8);
         sfx(Snd.BLOOM);
     }
 

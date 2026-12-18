@@ -1499,7 +1499,7 @@ public final class Sim {
             down = Math.min(down, g.jade.up);
             if (Math.abs(g.jade.wind) < 20 && Math.abs(g.jade.up) < 0.1) still += DT;
         }
-        if (lo > -130 || hi < 130 || up < 0.75 || down > -0.25 || still < 0.5)
+        if (lo > -100 || hi < 100 || up < 0.7 || down > -0.25 || still < 0.5)
             fails.add(String.format(Locale.ROOT, "神木的风应当变幻莫测：%.0f..%.0f 气流 %.2f..%.2f 静风 %.1fs", lo, hi, down, up, still));
 
         // 上升气流：往下掉的人先减速，再被吹回上面

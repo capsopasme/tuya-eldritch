@@ -20,14 +20,17 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
  * 灵露攒满后守木灵鹿现身（见 {@link Deer}），打赢它神木开花，回到原来的地图。
  */
 public final class Jade {
-    public static final int GOAL = 30;
-    public static final double BLOOM_T = 3.4;
+    public static final int GOAL = 20;
+    /** 一个露珠位有这么大的概率是并排的两颗 */
+    static final double DEW_TWIN = 0.3;
+    /** 退场：背景渐糊、台阶渐渐镶上金边（BLOOM_CUT 秒），然后主角轻轻落到最后一块台阶上，脚下荡开金色涟漪，再换图 */
+    public static final double BLOOM_CUT = 2.5, FINAL_T = 0.9, BLOOM_MAX = 6;
     public static final int SCORE = 3000;
 
     // ---------- 风 ----------
     /** 上升气流最强时空气往上走的速度，以及它把人“拽”向这个速度的快慢 */
     public static final double UP_V = 540, UP_DRAG = 4.3;
-    public static final double WIND_MAX = 190;
+    public static final double WIND_MAX = 165;
 
     // ---------- 灵藤 ----------
     public static final int VINES = 3, VINE_PTS = 28;
@@ -124,7 +127,10 @@ public final class Jade {
     public boolean beaten;
     /** 进图之前的场景，开完花回去 */
     int back;
-    private int petalN;
+    /** 最后一落：落脚前 finalFall = true；脚一沾台阶 finalT 开始走（< 0 = 还没落），finalY = 落脚的高度 */
+    public boolean finalFall;
+    public double finalT = -1, finalY;
+    private double finalX;
     private double nextVineY, nextWeedY, nextThornY, nextDinoY;
 
     private static final int[] DEW_COLS = {0xffffff, 0xc8ffe6, 0x5dffb0, 0x2fe0c8};
@@ -210,7 +216,7 @@ public final class Jade {
         if (p.item != null) return;
         boolean lucky = g.luck, fight = deer.active();
         double r = g.rand(0, 1);
-        double dewP = fight ? 0 : lucky ? 0.66 : 0.48, gear = fight ? 0 : lucky ? 2.5 : 1;
+        double dewP = fight ? 0 : lucky ? 0.62 : 0.46, gear = fight ? 0 : lucky ? 2.5 : 1;
         double a = dewP;
         int it = -1;
         if (r < a) it = I_DEW;
@@ -226,6 +232,11 @@ public final class Jade {
             nextDinoY = p.y - 1500;
         }
         if (it >= 0) place(g, p, it);
+    }
+
+    /** 这一位上的灵露有几颗（1 或 2） */
+    public static int dewCount(Entities.Item it) {
+        return it.arg == 2 ? 2 : 1;
     }
 
     /** 生成到一行新台阶时：需要的话在附近长出灵藤 / 风滚草 / 荆棘 */
@@ -298,8 +309,10 @@ public final class Jade {
     }
 
     private void place(Game g, Platform p, int type) {
-        double lim = p.w / 2 - ITEM_SIZE[type][0] / 2 - 2;
+        boolean twin = type == I_DEW && g.rand(0, 1) < DEW_TWIN;
+        double lim = p.w / 2 - ITEM_SIZE[type][0] / 2 - 2 - (twin ? 8 : 0);
         p.item = g.newItem(type, g.rand(-lim, lim));
+        if (twin) p.item.arg = 2; // 并排的两颗：一起拿
     }
 
     void gather(Game g, int n, double x, double y) {
@@ -335,13 +348,61 @@ public final class Jade {
     void bloom(Game g) {
         beaten = true;
         bloomT = 0;
-        petalN = 0;
+        finalFall = false;
+        finalT = -1;
         wind = 0;
         up = 0;
         Hero d = g.dd;
         d.ricoT = 0;
-        d.inv = Math.max(d.inv, BLOOM_T);
+        d.inv = Math.max(d.inv, BLOOM_MAX + 2);
         g.jadeBloom();
+    }
+
+    /** 背景虚化到几成（0..1） */
+    public double outroBlur() {
+        return bloomT < 0 ? 0 : smooth(bloomT / BLOOM_CUT);
+    }
+
+    /** 台阶金边镶到几成（0..1） */
+    public double outroGold() {
+        return bloomT < 0 ? 0 : smooth((bloomT - 0.15) / (BLOOM_CUT - 0.15));
+    }
+
+    /** 渐变收尾：停掉托举，在主角脚下 ~170 像素处备好最后一块台阶（附近本来就有就用它），让他轻轻落下去 */
+    private void beginFinal(Game g) {
+        Hero d = g.dd;
+        finalFall = true;
+        Platform best = null;
+        for (int i = 0; i < g.platforms.size(); i++) {
+            Platform p = g.platforms.get(i);
+            if (p.dead || p.mirage || p.type == P_BROWN || p.type == P_WHITE || p.type == P_MOVING || p.grow < 1) continue;
+            double dy = p.y - d.y, sy = p.y - g.camY;
+            if (dy > 60 && dy < 230 && sy < g.H - 40 && Math.abs(C.wrapDx(p.x, d.x)) < 70 && (best == null || p.y < best.y)) best = p;
+        }
+        if (best == null) {
+            // 台阶放在脚下约 170 像素，但必须落在画面里
+            double py = Math.min(d.y + 170, g.camY + g.H - 60);
+            best = g.addPlatform(P_NORMAL, clamp(d.x, C.PLAT_W / 2 + 4, W - C.PLAT_W / 2 - 4), py);
+            best.grow = 0.6;
+            best.item = null;
+        }
+        finalX = best.x;
+        // 人若已经很靠下，先轻轻升起来，再落回台阶上：落下去的那一段总有 ~190 像素
+        double rise = d.y - (best.y - 190);
+        d.vy = rise > 0 ? Math.min(d.vy, -Math.sqrt(2 * C.GRAVITY * rise)) : Math.min(d.vy, -120);
+        d.vx *= 0.3;
+    }
+
+    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图 */
+    void bloomLand(Game g, double y) {
+        if (!finalFall || finalT >= 0) return;
+        finalT = 0;
+        finalY = y;
+        Hero d = g.dd;
+        g.shockwave(d.x, y, 640, 4, 0xffe27a, 0.9, 1.0, 0);
+        g.shockwave(d.x, y, 420, 3, 0xfff4c8, 0.7, 0.8, 0.12);
+        g.burst(d.x, y - 4, 26, 0, -C.PI, 0, 60, 260, 120, 2, 3, 4, 0.6, 1.2, 8, Game.SH_STAR_DOT, DEW_COLS);
+        g.sfx(Snd.BLOOM);
     }
 
     /** 碰到台阶上的专属道具 */
@@ -386,7 +447,7 @@ public final class Jade {
                 Platform p = g.platforms.get(i);
                 Item it = p.item;
                 if (onScreen(g, p.y) && it != null && !it.used && it.type == I_DEW) {
-                    got++;
+                    got += dewCount(it);
                     g.dewFly(p.x + it.ox, p.y - it.h * 0.5);
                     g.drop(p);
                 }
@@ -416,14 +477,23 @@ public final class Jade {
         if (bloomT >= 0) {
             bloomT += dt;
             wind *= Math.exp(-4 * dt);
-            up = 0.62 * Math.min(1, bloomT / 0.5) * (bloomT < BLOOM_T - 0.4 ? 1 : 0); // 花开时托着人升一段
+            Hero d = g.dd;
+            up = bloomT < BLOOM_CUT ? 0.62 * Math.min(1, bloomT / 0.5) : 0; // 先托着人往上走一段，让画面慢慢虚下去
             driftY -= up * UP_V * dt;
-            while (petalN < bloomT * 9 && bloomT < BLOOM_T - 0.3) {
-                petalN++;
-                g.petals(g.rand(20, W - 20), g.camY + g.rand(20, g.H * 0.75));
+            if (bloomT >= BLOOM_CUT && !finalFall) beginFinal(g);
+            if (finalFall && finalT < 0) {
+                d.x += (finalX - d.x) * Math.min(1, 7 * dt); // 轻轻飘到台阶正上方
+                if (bloomT > BLOOM_CUT + 3) bloomLand(g, d.y); // 万一没踩上：别卡在这
+            }
+            if (finalT >= 0) {
+                finalT += dt;
+                if (finalT >= FINAL_T * 0.62 && finalT - dt < FINAL_T * 0.62) {
+                    g.flash = Math.max(g.flash, 0.55); // 涟漪荡满屏时，亮光里悄悄换图
+                    g.flashCol = 0xffeab0;
+                }
+                if (finalT >= FINAL_T) g.jadeLeave(back);
             }
             stepVines(g, dt);
-            if (bloomT >= BLOOM_T) g.jadeLeave(back);
             return;
         }
         weather(g, dt);
@@ -446,7 +516,7 @@ public final class Jade {
     /** 风的脾气：每隔一会儿换一次主意，中间平滑过渡，再叠一层抖动 */
     private void weather(Game g, double dt) {
         gustLeft -= dt;
-        double soft = g.chill ? 0.85 : 1;
+        double soft = g.chill ? 0.7 : 0.84;
         if (deer.active()) {
             // Boss 战的风由它的招式接管；平时只有微风
             if (!deer.stormy()) {
@@ -455,28 +525,28 @@ public final class Jade {
             }
         } else if (gustLeft <= 0) {
             double r = g.rand(0, 1), side = g.rand(0, 1) < 0.5 ? -1 : 1;
-            if (r < 0.22) { // 忽然静下来
+            if (r < 0.30) { // 忽然静下来
                 tWind = g.rand(-28, 28);
                 tUp = 0;
-                gustLeft = g.rand(0.5, 1.4);
-            } else if (r < 0.50) { // 和风
-                tWind = side * g.rand(55, 125);
+                gustLeft = g.rand(0.7, 1.8);
+            } else if (r < 0.62) { // 和风
+                tWind = side * g.rand(50, 115);
                 tUp = g.rand(0, 0.3);
-                gustLeft = g.rand(0.7, 2.0);
-            } else if (r < 0.70) { // 狂风
-                tWind = side * g.rand(140, WIND_MAX);
-                tUp = g.rand(0, 0.5);
-                gustLeft = g.rand(0.6, 1.5);
+                gustLeft = g.rand(0.7, 1.7);
+            } else if (r < 0.77) { // 狂风
+                tWind = side * g.rand(130, WIND_MAX);
+                tUp = g.rand(0, 0.45);
+                gustLeft = g.rand(0.5, 1.1);
                 g.sfx(Snd.WIND);
-            } else if (r < 0.90) { // 上升气流：往下掉的人会被一点点托住、再吹回去
-                tWind = side * g.rand(10, 90);
-                tUp = g.rand(0.62, 1);
-                gustLeft = g.rand(0.9, 1.9);
+            } else if (r < 0.91) { // 上升气流：往下掉的人会被一点点托住、再吹回去
+                tWind = side * g.rand(10, 80);
+                tUp = g.rand(0.55, 0.92);
+                gustLeft = g.rand(0.8, 1.5);
                 g.sfx(Snd.WIND);
             } else { // 下压风：下坠变快
-                tWind = side * g.rand(40, 110);
-                tUp = -g.rand(0.35, 0.7);
-                gustLeft = g.rand(0.5, 1.0);
+                tWind = side * g.rand(40, 100);
+                tUp = -g.rand(0.3, 0.6);
+                gustLeft = g.rand(0.5, 0.9);
             }
         }
         double jit = Math.sin(age * 7.1) * 0.6 + Math.sin(age * 12.7 + 1.3) * 0.4;
@@ -1184,8 +1254,9 @@ public final class Jade {
             double ex = wrapDx(p.x + it.ox, cx), ey = p.y - it.h * 0.5 - cy;
             if (ex * ex + ey * ey < 62 * 62) {
                 g.dewFly(p.x + it.ox, p.y - it.h * 0.5);
+                int n = dewCount(it);
                 g.drop(p);
-                gather(g, 1, cx, cy);
+                gather(g, n, cx, cy);
                 if (rideT <= 0) return;
             }
         }
@@ -1285,8 +1356,4 @@ public final class Jade {
         }
     }
 
-    /** 开花终幕还有多少（画面淡出用） */
-    public double bloomFade() {
-        return bloomT < 0 ? 1 : lerp(0, 1, clamp((BLOOM_T - bloomT) / 0.4, 0, 1));
-    }
 }

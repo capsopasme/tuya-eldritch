@@ -216,6 +216,36 @@ def mute(a, sat, val, blur, tint=None, k=0.0):
     return cv2.GaussianBlur(out, (0, 0), blur)
 
 
+def fragile(r):
+    """一踩就断的台阶：枯黄的一整块从中间裂开、两半各自往下耷拉，缺口里掉着碎渣。不用任何花哨的颜色，靠“已经裂了”这个形状让人一眼看懂"""
+    h, w = r.shape[:2]
+    ys = np.arange(h)[:, None]
+    xs = np.arange(w)[None, :]
+    mid = w * 0.5 + 6 * np.sin(ys / 9.0) + 4 * np.sin(ys / 4.3 + 1)
+    gap = 8 + 5 * np.clip(ys / h, 0, 1)  # 越往下裂得越开
+    out = np.zeros_like(r)
+    for side in (-1, 1):
+        keep = (xs < mid - gap) if side < 0 else (xs > mid + gap)
+        half = r.copy()
+        half[:, :, 3] = np.where(keep, half[:, :, 3], 0)
+        # 外侧顶角不动，里侧往下垂
+        ang = -7 * side
+        M = cv2.getRotationMatrix2D((0 if side < 0 else w, h * 0.18), ang, 1)
+        M[1, 2] += 3
+        half = cv2.warpAffine(half, M, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
+        a = half[:, :, 3:4].astype(np.float32) / 255
+        out[:, :, :3] = (half[:, :, :3] * a + out[:, :, :3] * (1 - a)).astype(np.uint8)
+        out[:, :, 3] = np.maximum(out[:, :, 3], half[:, :, 3])
+    # 缺口里的碎渣
+    rng = np.random.RandomState(5)
+    for k in range(7):
+        cx, cy = int(w * 0.5 + rng.randint(-5, 6)), int(h * (0.3 + 0.55 * k / 7))
+        sz = rng.randint(2, 4)
+        tri = np.array([(cx + rng.randint(-sz, sz + 1), cy - sz - 1), (cx + sz + 1, cy + sz), (cx - sz - 1, cy + rng.randint(0, sz + 1))])
+        cv2.fillConvexPoly(out, tri, (52, 70, 92, 255), cv2.LINE_AA)
+    return out
+
+
 def platforms(im, masks):
     X0, Y0, fg = masks[SPRITE_BOX]
     roi = im[Y0:Y0 + fg.shape[0] + 20, X0:X0 + fg.shape[1]]
@@ -227,14 +257,11 @@ def platforms(im, masks):
         if st[i, 4] > 25:
             keep[lab == i] = 255
     r = crop(np.dstack([roi, cv2.GaussianBlur(keep, (0, 0), 0.8)]), 1)
-    write('jade_plat', outline(r), 94)
-    write('jade_plat_move', outline(recolor(r, 48, 1.05, 1.08)), 94)
-    brown = recolor(r, -20, 1.1, 0.88)
-    h, w = brown.shape[:2]
-    for pts in ([(0.46, 0.04), (0.53, 0.16), (0.47, 0.27), (0.55, 0.40), (0.50, 0.55)], [(0.47, 0.27), (0.38, 0.36)]):
-        cv2.polylines(brown, [np.array([(int(x * w), int(y * h)) for x, y in pts])], False, (14, 30, 46, 255), 3, cv2.LINE_AA)
-    write('jade_plat_brown', outline(brown), 94)
-    write('jade_plat_white', outline(recolor(r, 10, 0.25, 1.18, 0.30)), 94)
+    # 台阶整体收一收：饱和度降一点，大面积的绿别太抢；移动台阶偏青而不是偏紫
+    write('jade_plat', outline(recolor(r, 0, 0.84, 0.98)), 94)
+    write('jade_plat_move', outline(recolor(r, 34, 0.86, 1.0)), 94)
+    write('jade_plat_brown', outline(fragile(recolor(r, -30, 0.38, 0.74))), 94)
+    write('jade_plat_white', outline(recolor(r, 10, 0.22, 1.12, 0.26)), 94)
 
 
 def vine():
