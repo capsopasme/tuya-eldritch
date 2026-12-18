@@ -104,6 +104,8 @@ public final class Game {
     public double dinoRunT = 99, dinoRunX, dinoRunY;
     public int dinoRunDir = 1;
     public boolean dinoScared;
+    /** 小恐龙是被时轮当场“抹掉”的（画面用：原地定住、被时间的刃斩过后化成金尘） */
+    public boolean dinoSlain;
     /** 按住屏幕连续开火（只在 Boss 战里生效） */
     private boolean holding;
     private double holdX, holdY;
@@ -882,6 +884,7 @@ public final class Game {
                 else if (s >= 1) s = Math.min(r, 1.35);
             }
         } else slowAfter = 0;
+        if (jade.on) s = Math.min(s, jade.relic.timeK()); // 神木本事：半空蓄力的慢放 / 砸中后的余韵
         timeScale = s;
         return s;
     }
@@ -3165,6 +3168,7 @@ public final class Game {
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
             if (p.dead || p.grow < 0.35) continue;
+            if (jade.on && jade.finalFall && jade.finalT < 0 && p != jade.finalPlat) continue; // 神木退场：只认最后那一块
             if (p.mirage) { // 水中幻影：一脚踩空，散成蝴蝶
                 if (prev <= p.y + 0.01 && cur >= p.y && Math.abs(wrapDx(d.x, p.x)) <= p.w / 2 + C.FEET) jade.mirageBreak(this, p);
                 continue;
@@ -4792,7 +4796,25 @@ public final class Game {
         dinoRunY = d.y - camY;
         dinoRunDir = d.x < W / 2 ? -1 : 1;
         dinoScared = scared;
+        dinoSlain = false;
         nextDinoSc = scoreAtY(topY) + (scared ? 80 : 0);
+    }
+
+    /** 永劫时轮一开，骑着的恐龙当场被时间抹掉（主角被时轮收走，恐龙留不住） */
+    void dinoSlay() {
+        Hero d = dd;
+        if (!d.dino) return;
+        double x = d.x, y = d.y - CENTER;
+        dinoLeave(true);
+        dinoSlain = true;
+        nextDinoSc = scoreAtY(topY) + 200;
+        hitStop = Math.max(hitStop, 0.1);
+        shake = Math.max(shake, 8);
+        flash = Math.max(flash, 0.35);
+        flashCol = 0xfff4c0;
+        shockwave(x, y, 360, 5, 0xffe27a, 1, 0.5, 0);
+        burst(x, y + 6, 26, 0, 0, TAU, 80, 300, -60, 1.6, 2.6, 5, 0.7, 1.3, 12, SH_STAR_DOT, JADE_PETALS);
+        sfx(Snd.BOSS_HIT);
     }
 
     /** 落地弹起：恐龙软肚皮 duangduang，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再“亮个相”落回鞍上 */

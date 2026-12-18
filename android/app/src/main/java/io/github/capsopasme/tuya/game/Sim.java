@@ -1790,7 +1790,7 @@ public final class Sim {
         int heartsBefore = deer.hearts = 2;
         deer.damage(g, 9999, deer.x, deer.y);
         if (deer.phase != Deer.TURN || deer.targetable()) fails.add("一阶段血条打空应当进入化身");
-        for (int i = 0; i < 120 * 5 && deer.phase == Deer.TURN; i++) {
+        for (int i = 0; i < 120 * 8 && deer.phase == Deer.TURN; i++) {
             park(g);
             step(g, 0);
         }
@@ -1954,26 +1954,22 @@ public final class Sim {
         }
         if (relic.plungeT >= 0 || highest > deer.y || hp0 - deer.hp < deer.maxHp * 0.12 || g.dd.vy >= 0)
             fails.add("陨星坠应当从鹿头顶砸下、弹回来：" + highest + " " + (hp0 - deer.hp) + " " + g.dd.vy);
-        // 借星环：花刃吸进环里，到点甩回去
+        // 星落连射：连珠似的追着灵鹿打
         bare(g);
         hp0 = deer.hp;
         stand(g, 160);
-        g.jade.use(g, I_SLING, g.dd.x, g.dd.y);
-        deer.attack(g, Deer.B_PETALS);
-        int most = 0;
-        for (int i = 0; i < 120 * 4; i++) {
+        g.jade.use(g, I_STARS, g.dd.x, g.dd.y);
+        int flying = 0;
+        for (int i = 0; i < 120 * 5; i++) {
             stand(g, 160);
             deer.atkCd = 99;
             step(g, 0);
-            most = Math.max(most, relic.orbs);
+            int nOn = 0;
+            for (boolean on : relic.shotOn) if (on) nOn++;
+            flying = Math.max(flying, nOn);
         }
-        if (most <= Relic.ORB_START || deer.hearts < deer.maxHearts) fails.add("借星环应当吸走花刃、挡住伤害：" + most);
-        for (int i = 0; i < 120 * 3; i++) {
-            park(g);
-            deer.atkCd = 99;
-            step(g, 0);
-        }
-        if (hp0 - deer.hp < deer.maxHp * 0.04) fails.add("星环应当甩回灵鹿身上：" + (hp0 - deer.hp));
+        if (flying < 3 || relic.starsT > 0) fails.add("星落连射应当连珠发出、按时收尾：" + flying + " " + relic.starsT);
+        if (hp0 - deer.hp < deer.maxHp * 0.1) fails.add("星雨应当打在灵鹿身上：" + (hp0 - deer.hp));
         // 回溯怀表：下一次挨打时间倒流，不掉心
         bare(g);
         hp0 = deer.hp;

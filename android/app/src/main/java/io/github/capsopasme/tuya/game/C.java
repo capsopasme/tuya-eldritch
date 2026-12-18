@@ -272,6 +272,8 @@ public final class C {
     public static final double BODY_H = 46 * HS;
     public static final double HALF_W = 15 * HS;
     public static final double CENTER = 24 * HS;
+    /** 骑着恐龙时，主角的脚离恐龙脚底的高度（倒悬时要把恐龙算进身高里） */
+    public static final double DINO_SEAT = 28;
     public static final double MOUTH = 32 * HS;
 
     public static final double PI = Math.PI;

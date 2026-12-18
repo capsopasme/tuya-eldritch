@@ -167,6 +167,7 @@ public final class Spirit {
     }
 
     void startWheel(Game g) {
+        g.dinoSlay(); // 时轮是整张台面：骑着恐龙进不去，一开大招它就被抹掉
         wheelT = 0;
         mode = 0;
         rot = 0;

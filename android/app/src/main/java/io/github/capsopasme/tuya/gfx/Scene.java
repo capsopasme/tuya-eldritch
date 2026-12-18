@@ -566,7 +566,8 @@ public final class Scene {
         float turned = jadeOn && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
         if (turned > 0) { // 乾坤倒悬：整个人倒过来
             hc.save();
-            hc.rotate(180 * turned, x, y - (float) C.CENTER);
+            // 骑着龙就绕“龙 + 人”整体的中心转：倒过来以后龙脚朝天、人在龙肚子下面
+            hc.rotate(180 * turned, x, y - (float) (d.dino ? (C.BODY_H + C.DINO_SEAT) / 2 : C.CENTER));
         }
         if (jade != null && jade.on && jade.rideT > 0 && d.state == Hero.NORMAL) { // 钻在草球里：缩起身子
             float cy = y - (float) C.CENTER;
@@ -1572,7 +1573,13 @@ public final class Scene {
         float front = burning ? (float) g.burnFront(g.themeT / g.themeDur) : 0;
         // 斩杀瞬间的镜头推拉（以 Boss 为中心，只放大不缩小）
         float zoom = frozen ? 1f : killZoom(boss);
-        float zx = v.ox + (float) boss.x * v.s, zy = v.oy + (float) boss.y * v.s;
+        float zcx = (float) boss.x, zcy = (float) boss.y;
+        if (g.jade.on && !frozen && g.jade.zoom > 1.001 && zoom <= 1f) { // 神木演出的镜头推拉
+            zoom = (float) g.jade.zoom;
+            zcx = (float) g.jade.zoomX;
+            zcy = (float) g.jade.zoomY;
+        }
+        float zx = v.ox + zcx * v.s, zy = v.oy + zcy * v.s;
 
         float blurPx = focusBlur > 0.02f ? clamp(focusBlur * 4.4f * v.s, 0f, 22f) : 0f;
         Canvas bc = c;
@@ -1738,7 +1745,7 @@ public final class Scene {
             eldritch.drawHeroFocus(p, v, hx, hy, focusSpot, focusRimCol, (float) clock);
         }
         c.save();
-        if (zoom > 1f) c.scale(zoom, zoom, (float) boss.x, (float) boss.y);
+        if (zoom > 1f) c.scale(zoom, zoom, zcx, zcy);
         c.save();
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);

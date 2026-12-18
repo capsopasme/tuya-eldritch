@@ -504,6 +504,40 @@ final class BossArt {
         }
     }
 
+    /** 被永劫时轮抹掉的小恐龙：先被三道时间的刃一斩、定住发白，然后碎成一缕缕金尘往上散 */
+    private void slain(Game g, DinoSprite sprite, float t) {
+        if (t >= 1.3f) return;
+        float x = (float) g.dinoRunX, y = (float) g.dinoRunY + 6 * Math.min(1, t * 4);
+        float fade = clamp((t - 0.22f) / 0.8f, 0, 1), k = fade * fade * (3 - 2 * fade);
+        float ga0 = p.ga;
+        p.ga = ga0 * (1 - k);
+        DinoAnim.scared(0.1f, runPose);
+        float sh = t < 0.22f ? (float) Math.sin(t * 160) * 2.2f : 0;
+        if (sprite != null && sprite.ok()) sprite.draw(p.c, runPose, x + sh, y, g.dinoRunDir == 0 ? 1 : g.dinoRunDir, 1f + 0.12f * k, 1f - 0.7f * k, p.ga);
+        p.ga = ga0;
+        float cy = y - 36;
+        if (t < 0.42f) { // 三道斩痕
+            float f = 1 - t / 0.42f;
+            for (int i = 0; i < 3; i++) {
+                float ang = -0.6f + i * 0.62f, r = 70 * (0.5f + 0.5f * clamp(t / 0.1f, 0, 1));
+                p.line(x - (float) Math.cos(ang) * r, cy - (float) Math.sin(ang) * r, x + (float) Math.cos(ang) * r, cy + (float) Math.sin(ang) * r, Pen.rgba(0xffffff, f), 5 * f + 1);
+                p.line(x - (float) Math.cos(ang) * r, cy - (float) Math.sin(ang) * r, x + (float) Math.cos(ang) * r, cy + (float) Math.sin(ang) * r, Pen.rgba(0xffd860, 0.6f * f), 12 * f + 2);
+            }
+            p.glowCircle(x, cy, 70, Grad.glow(0xfff0c0), f);
+        }
+        for (int i = 0; i < 22; i++) { // 金尘
+            float u = clamp((t - 0.2f - 0.25f * (i % 5) / 5f) / 0.9f, 0, 1);
+            if (u <= 0) continue;
+            float px = x + (h01(i + 700) - 0.5f) * 70 * (0.6f + u), py = cy + 18 - 100 * u * (0.5f + h01(i + 710));
+            p.circle(px, py, 2.4f * (1 - u) + 0.6f, Pen.rgba(i % 3 == 0 ? 0xffffff : 0xffd860, (1 - u) * 0.95f));
+        }
+    }
+
+    private static float h01(int i) {
+        float v = (float) Math.sin(i * 12.9898) * 43758.547f;
+        return v - (float) Math.floor(v);
+    }
+
     /** 跳下来跑开的小恐龙：精灵图（吓跑 / 挥手告别 + 蹦着跑开），没解码好时退回 2D 矢量版 */
     private final DinoAnim.Pose runPose = new DinoAnim.Pose();
 
@@ -511,6 +545,10 @@ final class BossArt {
         float t = (float) g.dinoRunT;
         if (t >= 2.2f) return;
         build();
+        if (g.dinoSlain) {
+            slain(g, sprite, t);
+            return;
+        }
         boolean scared = g.dinoScared;
         boolean spr = sprite != null && sprite.ok();
         int dir = g.dinoRunDir;

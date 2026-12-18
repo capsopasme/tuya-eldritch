@@ -402,35 +402,14 @@ final class JadeArt {
         }
     }
 
-    /** 四样本事：道具头顶挂的名字 / 刚拿到时的一句话说明 */
-    private static final String[] SKILL_NAME = {"时停", "重砸", "吸弹", "回溯"};
-    private static final String[] SKILL_FULL = {"定格沙漏", "陨星坠", "借星环", "回溯怀表"};
-    private static final String[] SKILL_HINT = {"灵鹿定住 · 伤害攒着，一齐爆发", "跃上鹿头 · 千钧一砸", "吸住来袭的刃 · 到时甩回鹿脸", "下次挨打 · 时间倒流免伤并反击"};
-    private static final int[] SKILL_COL = {0x8ac8ff, 0xffa050, 0xb890ff, 0xff90c8};
-
-    /** 拿到本事的几秒里，屏幕上方挂一条：名字 + 一句话它是干嘛的 */
-    private void skillHint(Game g, float t) {
-        Relic r = g.jade.relic;
-        if (r.hintT < 0) return;
-        int k = r.hintType - Entities.I_STOP;
-        float u = (float) (r.hintT / Relic.HINT_T);
-        float a = ease(u * 8) * (1 - ease((u - 0.82f) / 0.18f));
-        float yy = y0 + Math.max(150, H * 0.27f) + 10 * (1 - ease(u * 8));
-        p.rr(160 - 118, yy - 24, 236, 48, 14, Pen.rgba(0x0a0626, 0.62f * a));
-        p.rrStroke(160 - 118, yy - 24, 236, 48, 14, Pen.rgba(SKILL_COL[k], 0.9f * a), 1.6f);
-        p.inkText(SKILL_FULL[k], 160, yy - 9, 16, Pen.rgba(0xfff0b0, a), 3, Pen.BOLD);
-        p.inkText(SKILL_HINT[k], 160, yy + 12, 11, Pen.rgba(0xffffff, a), 2.4f, Pen.BOLD);
-    }
-
     /** 本事道具：脚下一圈金座、头顶一道光，一眼看得出“这个能吃、很厉害” */
     private void skillIcon(int type, float x, float y, float cy, float t) {
-        int col = type == Entities.I_STOP ? 0x8ac8ff : type == Entities.I_PLUNGE ? 0xffa050 : type == Entities.I_SLING ? 0xb890ff : 0xff90c8;
+        int col = type == Entities.I_STOP ? 0x8ac8ff : type == Entities.I_PLUNGE ? 0xffa050 : type == Entities.I_STARS ? 0xb890ff : 0xff90c8;
         p.glowOval(x, cy - 16, 11, 44, Grad.glow(col), 0.75f);
         p.glowCircle(x, cy, 33 + 3 * sin(t * 5), Grad.glow(col), 0.85f);
         p.ovalStroke(x, y - 2, 19 + 2 * sin(t * 4), 5, Pen.rgba(0xffe27a, 0.95f), 1.8f);
         p.circle(x, cy, 17, Pen.rgba(0x120a34, 0.78f));
         p.circleStroke(x, cy, 17, Pen.rgba(0xffd860, 1), 1.8f);
-        p.inkText(SKILL_NAME[type - Entities.I_STOP], x, cy - 31, 11, Pen.rgba(0xfff0b0, 1), 3, Pen.BOLD);
         if (type == Entities.I_STOP) hourglass(x, cy, 11.5f, sin(t * 1.6) * 10, 0.5f, 1);
         else if (type == Entities.I_PLUNGE) { // 一颗往下砸的重星
             for (int i = -1; i <= 1; i++) p.line(x + i * 5, cy - 13 + Math.abs(i) * 3, x + i * 2.4f, cy, Pen.rgba(0xffc070, 0.9f), 2.2f);
@@ -444,13 +423,13 @@ final class JadeArt {
             p.circle(x, cy + 4, 3.6f, 0xff5a1a80);
             p.line(x - 7, cy + 11, x, cy + 15, 0xffffffff, 2);
             p.line(x + 7, cy + 11, x, cy + 15, 0xffffffff, 2);
-        } else if (type == Entities.I_SLING) {
-            p.ovalStroke(x, cy, 13, 6, Pen.rgba(0xd8c0ff, 1), 1.6f);
-            p.circle(x, cy, 4.6f, 0xffffe890);
-            for (int i = 0; i < 3; i++) {
-                float a = t * 4 + i * 2.094f;
-                orb(x + cos(a) * 13, cy + sin(a) * 6, i, 1);
+        } else if (type == Entities.I_STARS) { // 一把往上散开的星
+            for (int i = -1; i <= 1; i++) {
+                float an = -1.5708f + i * 0.62f, r0 = 5, r1 = 14 + (i == 0 ? 3 : 0);
+                p.line(x + cos(an) * r0, cy + 5 + sin(an) * r0, x + cos(an) * r1, cy + 5 + sin(an) * r1, Pen.rgba(0xd8c0ff, 0.9f), 1.6f);
+                spark4(x + cos(an) * (r1 + 1), cy + 5 + sin(an) * (r1 + 1), 4.4f, i == 0 ? 0xffe890 : 0xe0ccff, 1);
             }
+            p.circle(x, cy + 8, 3.4f, 0xffffe890);
         } else watch(x, cy + 1.5f, 9, t * 160, 1);
     }
 
@@ -838,14 +817,14 @@ final class JadeArt {
         float x = (float) d.x, y = (float) d.y;
         boolean turning = d.phase == Deer.TURN, tired = d.tired > 0;
         float u = turning ? (float) d.t : 99;
-        float night = turning ? ease(u / 1.2f) : d.phase == Deer.DYING ? a : 1;
+        float night = turning ? ease(u / 2.0f) : d.phase == Deer.DYING ? a : 1;
         // 第二重幻境：天色沉下去，身后一轮缓缓转动的花环
         p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x060c24, 0.34f * night));
         if (d.spirit.wheelT >= 0) {
             float k = ease((float) d.spirit.wheelT / 1.1f);
             p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x02040e, 0.52f * k));
         }
-        float born = turning ? ease((u - (float) Deer.REBORN_AT) / 1.1f) : 1;
+        float born = turning ? ease((u - (float) Deer.REBORN_AT) / 1.5f) : 1;
         if (born > 0.01f) {
             float ky = y - 34, r = 92 * (0.4f + 0.6f * born) * s;
             p.glowCircle(x, ky, r * 1.9f, Grad.glow(d.rage ? 0xffd870 : 0xc8ffe8), 0.5f * born * a);
@@ -864,11 +843,24 @@ final class JadeArt {
             }
         }
         float pulse = 0.5f + 0.5f * sin(t * (d.rage ? 5 : 2.4f));
-        if (turning && u < Deer.REBORN_AT + 0.4f) {
-            // 鹿身发白、拉长、散掉
-            float k = ease(u / (float) Deer.REBORN_AT);
-            float gone = 1 - ease((u - 1.0f) / 0.9f);
+        if (turning && u < 2.4f) {
+            // 鹿身发白、拉长，一点点碎成光
+            float k = ease(u / 1.8f);
+            float gone = 1 - ease((u - 0.5f) / 1.6f);
             deerBody(x, y - 18 * k, 1 + 0.22f * k, gone, 8 + 34 * k, 3 + 5 * k, k, 0, 0.3f + 0.7f * k, t);
+        }
+        if (turning && u > 1.2f && u < Deer.REBORN_AT + 0.9f) { // 时间的光环：一圈反着转的钟面慢慢浮现，随真身升起一起炸开
+            float in = ease((u - 1.2f) / 1.4f), out = 1 - ease((u - (float) Deer.REBORN_AT) / 0.9f);
+            float al = in * out;
+            float r = 118 + 30 * ease((u - (float) Deer.REBORN_AT) / 0.9f);
+            p.glowCircle(x, y - 24, r * 1.5f, Grad.glow(0xc8ffe8), 0.28f * al);
+            clockFace(x, y - 24, r, -u * 90, 0xe8ffe0, 0.55f * al);
+            p.circleStroke(x, y - 24, r + 6, Pen.rgba(0xfff0b0, 0.7f * al), 1.6f);
+        }
+        if (turning && u > Deer.REBORN_AT - 1.2f && u < Deer.REBORN_AT + 0.2f) { // 聚拢成一道光柱，往天上拔起
+            float f = ease((u - (float) Deer.REBORN_AT + 1.2f) / 1.2f);
+            p.glowOval(x, y - 30, 14 + 14 * f, 130 + 80 * f, Grad.glow(0xfff4c8), 0.85f * f);
+            p.line(x, y - 30 - 160 * f, x, y + 40, Pen.rgba(0xffffff, 0.55f * f), 3 + 4 * f);
         }
         if (born > 0.01f) {
             p.glowCircle(x, y, 120 * s, Grad.glow(d.rage ? 0xd8ff6a : 0x3df0ae), a * born * (0.4f + 0.15f * pulse));
@@ -877,11 +869,12 @@ final class JadeArt {
         }
         if (turning) {
             // 漫天光蝶绕着转一圈，再一齐聚回来
-            float k = clamp(u / (float) Deer.TURN_T, 0, 1);
-            float spread = sin(Math.PI * Math.min(1, k * 1.15f));
-            for (int i = 0; i < 30; i++) {
-                float an = i * 0.83f + u * (2.2f + hash(i + 1100));
-                float r = (20 + 150 * hash(i + 1110)) * spread;
+            // 先炸开成漫天光蝶（0~1.3 秒），绕着转（~2.6 秒前后最散），再一点点收拢，到真身升起那一刻聚成一点
+            float rise = ease(u / 1.3f), gather = 1 - ease((u - 1.8f) / ((float) Deer.REBORN_AT - 1.8f));
+            float spread = rise * gather;
+            for (int i = 0; i < 44; i++) {
+                float an = i * 0.83f + u * (1.5f + hash(i + 1100)) * (0.4f + 0.6f * gather);
+                float r = (20 + 170 * hash(i + 1110)) * spread;
                 float bx = x + cos(an) * r, by = y + sin(an) * r * 0.9f;
                 float flap = 0.25f + 0.75f * Math.abs(sin(t * 13 + i));
                 p.glowCircle(bx, by, 13, Grad.glow(i % 3 == 0 ? 0xfff0b0 : 0x9dffd8), 0.85f * spread);
@@ -1220,27 +1213,63 @@ final class JadeArt {
         }
     }
 
-    // ---------- 主角的四样本事 ----------
+    // ---------- 主角的四样本事：不放一个字，全靠镜头、速度和画面 ----------
+    private static final int TIME_GOLD = 0xffd870;
+
+    /** 四角星芒 */
+    private void spark4(float x, float y, float r, int col, float a) {
+        p.glowCircle(x, y, r * 2.6f, Grad.glow(col), 0.8f * a);
+        p.line(x - r, y, x + r, y, Pen.rgba(0xffffff, a), 1.4f);
+        p.line(x, y - r, x, y + r, Pen.rgba(0xffffff, a), 1.4f);
+        p.line(x - r * 0.5f, y - r * 0.5f, x + r * 0.5f, y + r * 0.5f, Pen.rgba(col, 0.8f * a), 1);
+        p.line(x - r * 0.5f, y + r * 0.5f, x + r * 0.5f, y - r * 0.5f, Pen.rgba(col, 0.8f * a), 1);
+    }
+
+    /** 怀表身边的表盘光环（时光老人式）：金色刻度圈慢慢倒着走，一根针逆时针扫 */
+    private void dialRing(float x, float y, float r, float t, float spin, float a) {
+        p.glowCircle(x, y, r * 1.5f, Grad.glow(TIME_GOLD), 0.32f * a);
+        p.circleStroke(x, y, r, Pen.rgba(TIME_GOLD, 0.8f * a), 1.5f);
+        p.circleStroke(x, y, r * 0.78f, Pen.rgba(0xfff0b0, 0.3f * a), 1);
+        for (int i = 0; i < 12; i++) {
+            float an = i * 0.5236f - t * 0.5f * spin, big = i % 3 == 0 ? 1 : 0;
+            float r0 = r * (big > 0 ? 0.8f : 0.88f);
+            p.line(x + cos(an) * r0, y + sin(an) * r0, x + cos(an) * r, y + sin(an) * r, Pen.rgba(0xfff4c8, (0.55f + 0.4f * big) * a), 1 + big);
+        }
+        float h = -t * 1.9f * spin - 1.5708f;
+        p.line(x, y, x + cos(h) * r * 0.8f, y + sin(h) * r * 0.8f, Pen.rgba(0xffffff, 0.9f * a), 1.5f);
+        p.line(x, y, x + cos(h / 12) * r * 0.5f, y + sin(h / 12) * r * 0.5f, Pen.rgba(TIME_GOLD, 0.9f * a), 2.2f);
+        p.circle(x, y, 2, Pen.rgba(0xffffff, a));
+    }
+
     private void relics(Game g, float t, float hx, float hy) {
         Relic r = g.jade.relic;
         Deer d = g.jade.deer;
         if (!d.active()) return;
         float dx = (float) d.x, dy = (float) d.y;
+        float cx = 160, cy = y0 + H * 0.5f;
         if (r.frozen()) {
-            float in = ease((float) (Relic.STOP_T - r.stopT) / 0.25f);
-            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x2040a0, 0.22f * in));
-            for (int i = 0; i < 3; i++) { // 停住那一刻荡开的圈
-                float u = (float) (Relic.STOP_T - r.stopT) / 0.5f - i * 0.18f;
-                if (u > 0 && u < 1) p.circleStroke(hx, hy, 30 + 330 * ease(u), Pen.rgba(0xdff0ff, 1 - u), 6 * (1 - u) + 1);
+            float e = (float) (Relic.STOP_T - r.stopT);
+            float in = ease(e / 0.25f);
+            float out = ease((float) r.stopT / 0.3f); // 临近恢复时淡出
+            float k = in * out;
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x1c3070, 0.3f * k)); // 世界褪成一片冷蓝
+            p.circleStroke(cx, cy, 340, Pen.rgba(0x07102e, 0.55f * k), 150); // 暗角：目光只剩中间
+            float flash = 1 - ease(e / 0.22f); // 停住那一瞬一道白光
+            if (flash > 0) p.glowCircle(hx, hy, 260, Grad.glow(0xffffff), flash);
+            for (int i = 0; i < 3; i++) { // 时间被按住时荡开的圈
+                float u = e / 0.55f - i * 0.16f;
+                if (u > 0 && u < 1) p.circleStroke(hx, hy, 24 + 380 * ease(u), Pen.rgba(0xe8f6ff, 1 - u), 9 * (1 - u) + 1);
             }
-            clockFace(dx, dy, 74, 30, 0xbfe0ff, 0.45f * in);
+            clockFace(dx, dy, 74, 30, 0xbfe0ff, 0.5f * k);
+            for (int i = 0; i < 9; i++) { // 冻在半空的光尘
+                float px = x0 + hash(i + 1560) * (x1 - x0), py = y0 + hash(i + 1570) * H;
+                p.circle(px, py, 1.1f + 1.3f * hash(i + 1580), Pen.rgba(0xdff0ff, 0.5f * k));
+            }
             for (int i = 0; i < r.needles; i++) needle(i, dx, dy, 1, 1);
-            float left = (float) (r.stopT / Relic.STOP_T);
-            p.inkText("时间静止", 160, y0 + Math.max(150, H * 0.27f) + 40, 15, Pen.rgba(0xdff0ff, in * 0.9f), 3, Pen.BOLD);
             dst.set(hx - 31, hy - 31, hx + 31, hy + 31);
             arc.rewind();
-            arc.addArc(dst, -90, 360 * left);
-            p.stroke(arc, Pen.rgba(0xcfeaff, 0.95f), 2.6f);
+            arc.addArc(dst, -90, 360 * (float) (r.stopT / Relic.STOP_T));
+            p.stroke(arc, Pen.rgba(0xcfeaff, 0.95f * k), 2.6f);
         }
         if (r.volleyT >= 0) { // 时间一恢复，悬着的针一齐扎下去
             float u = (float) r.volleyT;
@@ -1252,93 +1281,152 @@ final class JadeArt {
                     float an = i * 0.449f, r0 = 14 + 90 * (1 - f), r1 = r0 + 60 * f;
                     p.line(dx + cos(an) * r0, dy + sin(an) * r0, dx + cos(an) * r1, dy + sin(an) * r1, Pen.rgba(0xffffff, f), 3 * f);
                 }
+                p.circleStroke(dx, dy, 40 + 330 * (1 - f * f), Pen.rgba(0xe8f6ff, f), 7 * f + 1);
             }
         }
         if (r.plungeT >= 0) {
             float u = (float) r.plungeT, rise = (float) Relic.PLUNGE_RISE, hang = (float) Relic.PLUNGE_HANG;
-            if (u < rise) {
+            if (u < rise) { // 一闪冲天：又快又直，身后拖出残影和速度线
+                float f = u / rise;
+                float fx = (float) r.plungeFromX(), fy = (float) r.plungeFromY() - (float) C.CENTER;
+                for (int i = 1; i <= 5; i++) {
+                    float q = i / 6f;
+                    p.glowCircle(hx + (fx - hx) * q, hy + (fy - hy) * q + 4 * i, 20 - i * 2.2f, Grad.glow(0xb890ff), (0.8f - q * 0.6f) * (0.4f + f));
+                }
                 p.glowCircle(hx, hy, 46, Grad.glow(0x9a70ff), 0.9f);
-                for (int i = 0; i < 5; i++) p.line(hx - 12 + i * 6, hy + 14, hx - 12 + i * 6, hy + 40 + 20 * hash(i + 1500), Pen.rgba(0xd8c8ff, 0.7f), 1.6f);
-            } else if (u < rise + hang) { // 悬在头顶，把分量攒起来
+                for (int i = 0; i < 9; i++) {
+                    float lx = hx - 30 + hash(i + 1500) * 60, ly = hy + 18 + 30 * hash(i + 1501);
+                    p.line(lx, ly, lx, ly + 40 + 60 * hash(i + 1502), Pen.rgba(0xe8dcff, 0.75f), 1.4f + hash(i + 1503));
+                }
+            } else if (u < rise + hang) { // 悬在头顶：世界一暗，时间慢下来，分量往身上聚
                 float f = (u - rise) / hang;
-                p.glowCircle(hx, hy, 70, Grad.glow(0xa060ff), 0.5f);
-                p.circleStroke(hx, hy, 24 + 8 * f, Pen.rgba(0x6a30d0, 0.9f), 3);
+                float ef = ease(f * 3);
+                p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x120830, 0.5f * ef));
+                p.glowCircle(hx, hy, 62 + 20 * f, Grad.glow(0xa060ff), 0.8f);
+                p.glowCircle(hx, hy, 30, Grad.glow(0xffffff), 0.7f);
+                p.circleStroke(hx, hy, 20 + 6 * f, Pen.rgba(0xffe8b0, 0.95f), 2.4f);
                 for (int i = 0; i < 3; i++) {
-                    float q = wrap(f * 2 + i / 3f, 1);
-                    p.circleStroke(hx, hy, 74 * (1 - q) + 16, Pen.rgba(0xe8d8ff, q), 2.2f);
+                    float q = wrap(f * 1.6f + i / 3f, 1);
+                    p.circleStroke(hx, hy, 90 * (1 - q) + 14, Pen.rgba(0xe8d8ff, q), 2.2f);
                 }
-                for (int i = 0; i < 10; i++) {
-                    float an = i * 0.628f + t * 3, q = wrap(t * 3 + hash(i + 1510), 1), r0 = 70 * (1 - q) + 20;
-                    p.line(hx + cos(an) * r0, hy + sin(an) * r0, hx + cos(an) * (r0 + 13), hy + sin(an) * (r0 + 13), Pen.rgba(0xfff0c0, q), 1.8f);
+                for (int i = 0; i < 12; i++) {
+                    float an = i * 0.5236f + t * 2, q = wrap(t * 2.4f + hash(i + 1510), 1), r0 = 90 * (1 - q) + 18;
+                    p.line(hx + cos(an) * r0, hy + sin(an) * r0, hx + cos(an) * (r0 + 14), hy + sin(an) * (r0 + 14), Pen.rgba(0xfff0c0, q), 1.8f);
                 }
-            } else { // 流星一样砸下来
-                p.line(hx, hy - 210, hx, hy, Pen.rgba(0x8040e0, 0.35f), 40);
-                p.line(hx, hy - 160, hx, hy, Pen.rgba(0xffc870, 0.6f), 22);
-                p.line(hx, hy - 110, hx, hy + 6, Pen.rgba(0xffffff, 0.95f), 9);
-                p.glowCircle(hx, hy + 14, 58, Grad.glow(0xfff0c0), 1);
-                for (int i = -2; i <= 2; i++) if (i != 0) p.line(hx + i * 17, hy - 130 + Math.abs(i) * 24, hx + i * 15, hy - 12, Pen.rgba(0xe0d0ff, 0.7f), 1.8f);
+                float ty = dy;
+                float rr = 54 * (1 - ef) + 22; // 鹿身上一圈往里缩的准星：就砸这儿
+                p.circleStroke(hx, ty, rr, Pen.rgba(0xff7a60, 0.9f * ef), 2.4f);
+                p.line(hx - rr - 8, ty, hx - rr + 10, ty, Pen.rgba(0xff9a80, ef), 2);
+                p.line(hx + rr - 10, ty, hx + rr + 8, ty, Pen.rgba(0xff9a80, ef), 2);
+                p.line(hx, ty - rr - 8, hx, ty - rr + 10, Pen.rgba(0xff9a80, ef), 2);
+                p.line(hx, ty + rr - 10, hx, ty + rr + 8, Pen.rgba(0xff9a80, ef), 2);
+                for (int i = 0; i < 3; i++) { // 往下指的箭头
+                    float yy = hy + 34 + i * 14 + 6 * sin(t * 18 - i);
+                    p.line(hx - 9, yy, hx, yy + 8, Pen.rgba(0xffe0a0, 0.9f - i * 0.25f), 2.4f);
+                    p.line(hx + 9, yy, hx, yy + 8, Pen.rgba(0xffe0a0, 0.9f - i * 0.25f), 2.4f);
+                }
+            } else { // 流星一样砸下来：满屏竖线、火壳、白柱
+                p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x120830, 0.38f));
+                p.line(hx, hy - 260, hx, hy, Pen.rgba(0x8040e0, 0.4f), 52);
+                p.line(hx, hy - 200, hx, hy, Pen.rgba(0xff9a3a, 0.65f), 30);
+                p.line(hx, hy - 140, hx, hy + 6, Pen.rgba(0xffffff, 0.95f), 12);
+                p.glowCircle(hx, hy + 14, 74, Grad.glow(0xfff0c0), 1);
+                p.glowCircle(hx, hy + 20, 40, Grad.glow(0xffa040), 1);
+                for (int i = 0; i < 14; i++) {
+                    float lx = x0 + hash(i + 1520) * (x1 - x0), ly = y0 + wrap(hash(i + 1521) * H - t * 3000, H);
+                    p.line(lx, ly, lx, ly + 70 + 90 * hash(i + 1522), Pen.rgba(0xffffff, 0.5f), 1.4f);
+                }
             }
         }
         if (r.impactT >= 0) {
-            float u = (float) r.impactT / 0.6f, f = 1 - u;
+            float u = (float) r.impactT / 0.7f, f = 1 - u;
             float ix = (float) r.impactX, iy = (float) r.impactY;
+            if (u < 0.35f) p.glowCircle(ix, iy, 420, Grad.glow(0xffffff), 0.6f * (1 - u / 0.35f)); // 砸中那一下满屏一白
             p.glowCircle(ix, iy, 90 + 100 * u, Grad.glow(0xfff0c0), f * f);
-            for (int i = 0; i < 3; i++) p.ovalStroke(ix, iy + 30, (40 + 70 * i) * ease(u * 1.6f) + 16, (12 + 20 * i) * ease(u * 1.6f) + 5, Pen.rgba(i == 1 ? 0xb890ff : 0xfff4c8, f), 5 * f + 0.6f);
-            for (int i = 0; i < 9; i++) { // 裂开的时空
-                float an = i * 0.698f + 0.3f, len = (50 + 90 * hash(i + 1520)) * ease(u * 4);
+            for (int i = 0; i < 3; i++) p.ovalStroke(ix, iy + 30, (40 + 80 * i) * ease(u * 1.6f) + 16, (12 + 24 * i) * ease(u * 1.6f) + 5, Pen.rgba(i == 1 ? 0xb890ff : 0xfff4c8, f), 5 * f + 0.6f);
+            for (int i = 0; i < 16; i++) { // 往四面裂开的时空
+                float an = i * 0.3927f + 0.2f, len = (60 + 130 * hash(i + 1520)) * ease(u * 4);
                 zigzag(ix, iy, ix + cos(an) * len, iy + sin(an) * len, i + 3, 12);
                 strokeBolt(f);
             }
-        }
-        if (r.slingT > 0) {
-            float a = r.slingT < 1 && (int) (r.slingT * 10) % 2 == 0 ? 0.55f : 1;
-            float R = (float) Relic.SLING_R;
-            p.circleStroke(hx, hy, R, Pen.rgba(0xc8a8ff, 0.65f * a), 1.6f);
-            p.circleStroke(hx, hy, (float) Relic.SLING_CATCH, Pen.rgba(0xc8a8ff, 0.2f * a), 1);
-            dst.set(hx - 55, hy - 55, hx + 55, hy + 55);
-            arc.rewind();
-            arc.addArc(dst, -90, 360 * (float) (r.slingT / Relic.SLING_T));
-            p.stroke(arc, Pen.rgba(GOLD, 0.8f * a), 2.2f);
-            for (int i = 0; i < r.orbs; i++) {
-                float an = (float) r.orbAngle(i);
-                for (int j = 3; j >= 1; j--) p.circle(hx + cos(an - j * 0.13f) * R, hy + sin(an - j * 0.13f) * R, 4.4f - j, Pen.rgba(0xc8a8ff, (0.6f - j * 0.14f) * a));
-                orb(hx + cos(an) * R, hy + sin(an) * R, i, a);
+            for (int i = 0; i < 18; i++) { // 放射的冲击线
+                float an = i * 0.349f + 0.1f, r0 = 40 + 280 * ease(u * 2), r1 = r0 + 120 * f;
+                p.line(ix + cos(an) * r0, iy + sin(an) * r0, ix + cos(an) * r1, iy + sin(an) * r1, Pen.rgba(0xffffff, 0.8f * f), 2.4f * f);
             }
         }
-        for (int i = 0; i < Relic.ORBS; i++) { // 甩出去的：划一道弧线砸到鹿身上
+        if (r.starsT > 0) { // 身边一圈转着的星：随时间慢慢掉光
+            float left = (float) (r.starsT / Relic.STARS_T);
+            int n = Math.max(1, Math.round(7 * left));
+            float a = r.starsT < 0.7 && (int) (r.starsT * 12) % 2 == 0 ? 0.5f : 1;
+            p.glowCircle(hx, hy, 52, Grad.glow(0xc8a8ff), 0.5f * a);
+            for (int i = 0; i < n; i++) {
+                float an = t * 4 + i * 6.2832f / n;
+                spark4(hx + cos(an) * 26, hy + sin(an) * 26, 5, i % 2 == 0 ? 0xffe890 : 0xd8c0ff, a);
+            }
+        }
+        for (int i = 0; i < Relic.SHOTS; i++) { // 追着灵鹿打的星：划一道弧线
             if (!r.shotOn[i]) continue;
             float sx = (float) r.shotX[i], sy = (float) r.shotY[i];
             float u = clamp((float) (r.shotAge[i] / Relic.SHOT_T), 0, 1);
-            float mx = (sx + dx) / 2 + (i % 2 == 0 ? 90 : -90) * (0.5f + hash(i + 1530)), my = (sy + dy) / 2;
-            for (int j = 7; j >= 0; j--) {
-                float v = u * u - j * 0.035f;
+            float side = i % 2 == 0 ? 1 : -1;
+            float mx = (sx + dx) / 2 + side * (50 + 60 * hash(i + 1530)), my = Math.min(sy, dy) - 30 - 40 * hash(i + 1531);
+            for (int j = 6; j >= 0; j--) {
+                float v = u * u * (3 - 2 * u) - j * 0.045f;
                 if (v < 0) continue;
                 float m = 1 - v;
                 float x = m * m * sx + 2 * m * v * mx + v * v * dx, y = m * m * sy + 2 * m * v * my + v * v * dy;
-                if (j == 0) orb(x, y, i, 1);
-                else p.circle(x, y, 5 - j * 0.55f, Pen.rgba(j < 3 ? 0xfff0c0 : 0xb080ff, 0.85f - j * 0.1f));
+                if (j == 0) spark4(x, y, 5, i % 3 == 0 ? 0xffe890 : i % 3 == 1 ? 0xd8c0ff : 0x9ad8ff, 1);
+                else p.circle(x, y, 4.4f - j * 0.5f, Pen.rgba(j < 3 ? 0xfff0c0 : 0xb080ff, 0.8f - j * 0.1f));
             }
         }
-        if (r.watch && r.rewindT < 0) { // 怀表揣在身边
-            float an = t * 1.8f, x = hx + cos(an) * 27, y = hy - 6 + sin(an) * 12;
-            p.glowCircle(x, y, 17, Grad.glow(0xd0a8ff), 0.9f);
-            watch(x, y, 7.5f, t * 140, 1);
-        }
+        if (r.watch && r.rewindT < 0) dialRing(hx, hy, 30, t, 1, 0.9f + 0.1f * sin(t * 3)); // 怀表：身边一圈走字的表盘
         if (r.rewindT >= 0) {
             float u = (float) (r.rewindT / Relic.REWIND_T);
-            float a = ease(u * 6) * (1 - ease((u - 0.8f) / 0.2f));
-            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x7a50b0, 0.26f * a));
-            p.inkText("时光倒流", 160, y0 + H * 0.3f, 20, Pen.rgba(0xf0e0ff, a), 3.4f, Pen.BOLD);
-            clockFace(160, H * 0.48f, 116, -u * 1080, 0xe8d0ff, 0.6f * a);
-            for (int i = 0; i < 7; i++) { // 倒带的横纹
-                float y = y0 + wrap(hash(i + 1540) * H - t * 420, H);
-                p.rectFill(x0, y, x1 - x0, 1.5f + 2 * hash(i + 1550), Pen.rgba(0xffffff, 0.2f * a));
+            float a = ease(u * 6) * (1 - ease((u - 0.85f) / 0.15f));
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0xb88a30, 0.28f * a)); // 整个世界泛起旧金色
+            p.circleStroke(cx, cy, 340, Pen.rgba(0x3a2408, 0.5f * a), 150);
+            for (int i = 0; i < 8; i++) { // 倒带的横纹
+                float y = y0 + wrap(hash(i + 1540) * H - t * 520, H);
+                p.rectFill(x0, y, x1 - x0, 1.5f + 2 * hash(i + 1550), Pen.rgba(0xfff4d0, 0.22f * a));
             }
+            int n = 9; // 沿着来路一路淡出的残影：看得见主角在倒着走
+            for (int i = 1; i <= n; i++) {
+                int back = r.rewindBack * i / n;
+                float gx = (float) r.histXAt(back), gy = (float) r.histYAt(back) - (float) C.CENTER;
+                float q = 1 - i / (float) (n + 1);
+                p.glowCircle(gx, gy, 24 * q + 8, Grad.glow(TIME_GOLD), 0.55f * q * a);
+                p.circleStroke(gx, gy, 12 * q + 4, Pen.rgba(0xfff4c8, 0.6f * q * a), 1.2f);
+            }
+            float rr = 36 + 56 * ease(u * 3) * (1 - ease((u - 0.7f) / 0.3f) * 0.2f);
+            clockFace(hx, hy, rr, -u * 1800, TIME_GOLD, 0.95f * a); // 主角身上一面大表盘，针飞快倒转
+            dialRing(hx, hy, rr + 16, t * 9, -1, 0.9f * a);
             float gx = (float) r.ghostX, gy = (float) r.ghostY - (float) C.CENTER;
-            p.glowCircle(gx, gy, 30, Grad.glow(0xff5a90), 0.8f * a); // 本来会挨打的那个位置
-            p.circleStroke(gx, gy, 17, Pen.rgba(0xffc8dc, 0.8f * a), 1.5f);
-            p.line(gx - 8, gy - 8, gx + 8, gy + 8, Pen.rgba(0xffc8dc, a), 2.4f);
-            p.line(gx - 8, gy + 8, gx + 8, gy - 8, Pen.rgba(0xffc8dc, a), 2.4f);
+            if (u < 0.5f) { // 本来要挨的那一下：碎成一圈裂纹
+                float f = 1 - u / 0.5f;
+                p.glowCircle(gx, gy, 34, Grad.glow(0xff5a90), 0.7f * f);
+                for (int i = 0; i < 7; i++) {
+                    float an = i * 0.898f + 0.4f, len = (14 + 22 * hash(i + 1560)) * (1.4f - f);
+                    p.line(gx, gy, gx + cos(an) * len, gy + sin(an) * len, Pen.rgba(0xffd8e4, f), 1.6f);
+                }
+            }
+        }
+        if (r.reviveT >= 0) { // 倒流到头：一道金柱冲起，表盘炸成光环
+            float u = (float) (r.reviveT / Relic.REVIVE_T), f = 1 - u;
+            float w = 40 * f * f + 4;
+            p.line(hx, hy - 360, hx, hy + 30, Pen.rgba(TIME_GOLD, 0.35f * f), w * 1.8f);
+            p.line(hx, hy - 360, hx, hy + 30, Pen.rgba(0xffffff, 0.8f * f), w * 0.5f);
+            p.glowCircle(hx, hy, 120 * (0.6f + u), Grad.glow(0xfff0b0), f);
+            clockFace(hx, hy, 40 + 220 * ease(u), u * 2400, TIME_GOLD, f);
+            for (int i = 0; i < 14; i++) {
+                float q = wrap(u * 1.2f + hash(i + 1570), 1), sx = hx + (hash(i + 1580) - 0.5f) * 60;
+                spark4(sx, hy + 20 - 240 * q, 3 + 3 * hash(i + 1590), 0xffe890, f);
+            }
+            if (u < 0.3f && d.phase == Deer.FIGHT) { // 一道时光鞭子抽到鹿身上
+                float k = 1 - u / 0.3f;
+                zigzag(hx, hy, dx, dy, 7, 16);
+                p.stroke(bolt, Pen.rgba(TIME_GOLD, 0.4f * k), 12);
+                p.stroke(bolt, Pen.rgba(0xffffff, k), 2.4f);
+            }
         }
     }
 
@@ -1733,7 +1821,6 @@ final class JadeArt {
         jetFront(j, t);
         attacks(g, t);
         relics(g, t, hx, hy);
-        skillHint(g, t);
         snap(g, t, hx, hy);
 
         Hero d = g.dd;

@@ -21,7 +21,7 @@ public final class Entities {
             I_PEARL = 23, // 青雷珠（神木专属：灵露全部飞来、荆棘劈碎）
             I_STOP = 24, // 定格沙漏（灵鹿战专属：时停蓄弹）
             I_PLUNGE = 25, // 陨星坠（灵鹿战专属：千钧一砸）
-            I_SLING = 26, // 借星环（灵鹿战专属：吸弹甩回）
+            I_STARS = 26, // 星落连射（灵鹿战专属：一阵星雨追着打）
             I_REWIND = 27; // 回溯怀表（灵鹿战专属：挨打时倒流）
     public static final int ITEM_COUNT = 28;
     // 怪物

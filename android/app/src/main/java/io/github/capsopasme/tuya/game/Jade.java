@@ -20,11 +20,11 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
  * 灵露攒满后守木灵鹿现身（见 {@link Deer}），打赢它神木开花，回到原来的地图。
  */
 public final class Jade {
-    public static final int GOAL = 20;
+    public static final int GOAL = 25;
     /** 一个露珠位有这么大的概率是并排的两颗 */
     static final double DEW_TWIN = 0.3;
     /** 退场：背景渐糊、台阶渐渐镶上金边（BLOOM_CUT 秒），然后主角轻轻落到最后一块台阶上，脚下荡开金色涟漪，再换图 */
-    public static final double BLOOM_CUT = 2.5, FINAL_T = 0.9, BLOOM_MAX = 6;
+    public static final double BLOOM_CUT = 2.0, LAND_T = 3.0, FINAL_T = 0.34, BLOOM_MAX = 6;
     public static final int SCORE = 3000;
 
     // ---------- 风 ----------
@@ -117,6 +117,14 @@ public final class Jade {
     double tWind, tUp, gustLeft;
     /** 风一路累计吹出去的距离（画面上的叶子、风丝照着它走，跟手感完全同步） */
     public double driftX, driftY;
+    /** 镜头推拉（神木演出用）：1 = 不推；中心在屏幕坐标（zoomY 相对镜头顶） */
+    public double zoom = 1, zoomX = 160, zoomY = 240;
+
+    static double ease01(double u) {
+        u = clamp(u, 0, 1);
+        return u * u * (3 - 2 * u);
+    }
+
     /** 开花终幕走了多久（< 0 = 还没开花） */
     public double bloomT = -1;
     /** 画面用：进图多久了 / 离上一次收灵露、落雷、长藤梯过了多久 */
@@ -131,6 +139,8 @@ public final class Jade {
     public boolean finalFall;
     public double finalT = -1, finalY;
     private double finalX;
+    /** 最后一块台阶：落脚前别的台阶一律踩不上，落点和时间都是排好的 */
+    public Platform finalPlat;
     private double nextVineY, nextWeedY, nextThornY, nextDinoY;
 
     private static final int[] DEW_COLS = {0xffffff, 0xc8ffe6, 0x5dffb0, 0x2fe0c8};
@@ -148,6 +158,7 @@ public final class Jade {
         age = 0;
         wind = up = tWind = tUp = gustLeft = 0;
         driftX = driftY = 0;
+        zoom = 1;
         bloomT = -1;
         dewT = strikeT = 99;
         clearToys();
@@ -199,6 +210,7 @@ public final class Jade {
     void end(Game g) {
         on = false;
         wind = up = 0;
+        zoom = 1;
         bloomT = -1;
         Hero d = g.dd;
         if (d.state == Hero.VINE) d.state = Hero.NORMAL;
@@ -350,6 +362,7 @@ public final class Jade {
         bloomT = 0;
         finalFall = false;
         finalT = -1;
+        finalPlat = null;
         wind = 0;
         up = 0;
         Hero d = g.dd;
@@ -360,37 +373,39 @@ public final class Jade {
 
     /** 背景虚化到几成（0..1） */
     public double outroBlur() {
-        return bloomT < 0 ? 0 : smooth(bloomT / BLOOM_CUT);
+        return bloomT < 0 ? 0 : smooth(bloomT / LAND_T);
     }
 
     /** 台阶金边镶到几成（0..1） */
     public double outroGold() {
-        return bloomT < 0 ? 0 : smooth((bloomT - 0.15) / (BLOOM_CUT - 0.15));
+        return bloomT < 0 ? 0 : smooth((bloomT - 0.15) / (LAND_T - 0.15));
     }
 
-    /** 渐变收尾：停掉托举，在主角脚下 ~170 像素处备好最后一块台阶（附近本来就有就用它），让他轻轻落下去 */
+    /** 收尾：停掉托举，选好（或放一块）最后的台阶，再把主角的轨迹算好——正好在 LAND_T 那一刻脚沾到台阶，
+     *  也就是背景虚化和金边都到顶的那一刻 */
     private void beginFinal(Game g) {
         Hero d = g.dd;
         finalFall = true;
+        d.glide = 0;
         Platform best = null;
         for (int i = 0; i < g.platforms.size(); i++) {
             Platform p = g.platforms.get(i);
             if (p.dead || p.mirage || p.type == P_BROWN || p.type == P_WHITE || p.type == P_MOVING || p.grow < 1) continue;
             double dy = p.y - d.y, sy = p.y - g.camY;
-            if (dy > 60 && dy < 230 && sy < g.H - 40 && Math.abs(C.wrapDx(p.x, d.x)) < 70 && (best == null || p.y < best.y)) best = p;
+            if (dy > 80 && dy < 240 && sy < g.H - 40 && Math.abs(C.wrapDx(p.x, d.x)) < 90 && (best == null || p.y < best.y)) best = p;
         }
         if (best == null) {
-            // 台阶放在脚下约 170 像素，但必须落在画面里
             double py = Math.min(d.y + 170, g.camY + g.H - 60);
             best = g.addPlatform(P_NORMAL, clamp(d.x, C.PLAT_W / 2 + 4, W - C.PLAT_W / 2 - 4), py);
             best.grow = 0.6;
             best.item = null;
         }
+        finalPlat = best;
         finalX = best.x;
-        // 人若已经很靠下，先轻轻升起来，再落回台阶上：落下去的那一段总有 ~190 像素
-        double rise = d.y - (best.y - 190);
-        d.vy = rise > 0 ? Math.min(d.vy, -Math.sqrt(2 * C.GRAVITY * rise)) : Math.min(d.vy, -120);
-        d.vx *= 0.3;
+        // 要的是：tau 秒之后，y = 台阶面。y(tau) = y0 + v*tau + G*tau²/2
+        double tau = Math.max(0.3, LAND_T - bloomT);
+        d.vy = (best.y - d.y - C.GRAVITY * tau * tau / 2) / tau;
+        d.vx = 0;
     }
 
     /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图 */
@@ -483,12 +498,13 @@ public final class Jade {
             if (bloomT >= BLOOM_CUT && !finalFall) beginFinal(g);
             if (finalFall && finalT < 0) {
                 d.x += (finalX - d.x) * Math.min(1, 7 * dt); // 轻轻飘到台阶正上方
-                if (bloomT > BLOOM_CUT + 3) bloomLand(g, d.y); // 万一没踩上：别卡在这
+                d.vx = 0;
+                if (bloomT > LAND_T + 2) bloomLand(g, d.y); // 万一没踩上：别卡在这
             }
             if (finalT >= 0) {
                 finalT += dt;
-                if (finalT >= FINAL_T * 0.62 && finalT - dt < FINAL_T * 0.62) {
-                    g.flash = Math.max(g.flash, 0.55); // 涟漪荡满屏时，亮光里悄悄换图
+                if (finalT >= FINAL_T * 0.5 && finalT - dt < FINAL_T * 0.5) {
+                    g.flash = Math.max(g.flash, 0.6); // 亮光里换图：虚化和金边一并收掉
                     g.flashCol = 0xffeab0;
                 }
                 if (finalT >= FINAL_T) g.jadeLeave(back);
@@ -637,17 +653,18 @@ public final class Jade {
     private void driveFlip(Game g, double dt) {
         Hero d = g.dd;
         d.ricoT = 0;
-        double prevHead = d.y - C.BODY_H;
+        double tall = C.BODY_H + (d.dino ? C.DINO_SEAT : 0), reach = C.HALF_W * 0.7 + (d.dino ? 16 : 0); // 骑着龙倒过来：最先碰台阶的是龙的脚
+        double prevHead = d.y - tall;
         d.vy = Math.max(-560, d.vy - C.GRAVITY * dt);
         d.y += d.vy * dt;
-        double head = d.y - C.BODY_H;
+        double head = d.y - tall;
         if (d.vy < 0) {
             for (int i = 0; i < g.platforms.size(); i++) {
                 Platform p = g.platforms.get(i);
                 if (p.dead || p.mirage) continue;
                 double under = p.y + CEIL_DY;
-                if (prevHead >= under && head <= under && Math.abs(wrapDx(d.x, p.x)) < p.w / 2 + C.HALF_W * 0.7) {
-                    d.y = under + C.BODY_H;
+                if (prevHead >= under && head <= under && Math.abs(wrapDx(d.x, p.x)) < p.w / 2 + reach) {
+                    d.y = under + tall;
                     d.vy = C.JUMP_V * 0.7;
                     d.squashT = 0;
                     d.squashWall = false;
@@ -658,7 +675,7 @@ public final class Jade {
                 }
             }
             if (head < g.camY + THORN_SKY) {
-                d.y = g.camY + THORN_SKY + C.BODY_H;
+                d.y = g.camY + THORN_SKY + tall;
                 d.vy = C.JUMP_V * 0.85;
                 g.deerHit(d.x < W / 2 ? 1 : -1);
                 g.sfx(Snd.HIT);

@@ -23,7 +23,7 @@ public final class Deer {
     /** 二阶段的招式 */
     public static final int B_PETALS = 4, B_FLIP = 5, B_STRINGS = 6, B_WHEEL = 7;
     /** 化身演出多长；过了这一刻换成真身 */
-    public static final double TURN_T = 3.4, REBORN_AT = 1.5;
+    public static final double TURN_T = 6.2, REBORN_AT = 3.9, TURN_NOTES = 2.6;
     /** 真身受击椭圆的半轴 */
     public static final double RX2 = 48, RY2 = 82;
     public static final int A_MIRROR = 0, A_TRIPLE = 1, A_DREAM = 2, A_ULT = 3;
@@ -245,9 +245,21 @@ public final class Deer {
 
     /** 化身：飘到正中，鹿身散成光蝶，真身升起来，血条回满 */
     private void turn(Game g, double dt) {
-        x += (W / 2 - x) * Math.min(1, dt * 3);
-        y += (HOVER_Y + 16 - y) * Math.min(1, dt * 3);
+        x += (W / 2 - x) * Math.min(1, dt * 1.6);
+        y += (HOVER_Y + 16 - y) * Math.min(1, dt * 1.6);
         breeze(g, dt, t * 2);
+        // 镜头：先慢慢推近到鹿身上，真身升起那一下猛地再推一点，然后缓缓拉回来
+        double z = t < 1.4 ? 1 + 0.16 * Jade.ease01(t / 1.4) : t < REBORN_AT ? 1.16 + 0.05 * Jade.ease01((t - 1.4) / (REBORN_AT - 1.4))
+                : t < REBORN_AT + 0.25 ? 1.21 + 0.1 * Jade.ease01((t - REBORN_AT) / 0.25) : 1.31 - 0.31 * Jade.ease01((t - REBORN_AT - 0.25) / (TURN_T - REBORN_AT - 0.25));
+        g.jade.zoom = z;
+        g.jade.zoomX = x;
+        g.jade.zoomY = y;
+        if (t - dt < TURN_NOTES && t >= TURN_NOTES) { // 光蝶聚拢时一声悠长的低鸣
+            g.sfx(Snd.BOSS_WARN);
+            g.flash = Math.max(g.flash, 0.18);
+            g.flashCol = 0xc8ffe8;
+        }
+        if (t - dt < REBORN_AT - 0.6 && t >= REBORN_AT - 0.6) g.sfx(Snd.GAZE);
         if (form == 1 && t >= REBORN_AT) {
             form = 2;
             maxHp = hp = g.chill ? 85 : 115;
@@ -255,6 +267,7 @@ public final class Deer {
             g.deerReborn();
         }
         if (t >= TURN_T) {
+            g.jade.zoom = 1;
             phase = FIGHT;
             t = 0;
             rage = false;
@@ -501,30 +514,6 @@ public final class Deer {
     /** 定格时灵鹿只剩受击的闪烁还在走 */
     void hold(double dt) {
         if (flash > 0) flash = Math.max(0, flash - dt);
-    }
-
-    /** 借星环：把这个圈里的花刃和蝴蝶收走，返回收了几个 */
-    int catchNear(Game g, double hx, double hy, double r, int room) {
-        int n = 0;
-        for (Spirit.Petal p : spirit.petals) {
-            if (n >= room) return n;
-            if (p.on && p.out && Math.hypot(C.wrapDx(p.x, hx), p.y - hy) < r) {
-                p.on = false;
-                n++;
-                g.deerSpark(p.x, g.camY + p.y);
-                g.sfx(Snd.DEW);
-            }
-        }
-        for (Fly f : flies) {
-            if (n >= room) return n;
-            if (f.on && f.t > 0 && Math.hypot(C.wrapDx(f.x, hx), f.y - hy) < r) {
-                f.on = false;
-                n++;
-                g.deerSpark(f.x, g.camY + f.y);
-                g.sfx(Snd.DEW);
-            }
-        }
-        return n;
     }
 
     /** 陨星坠砸中：场上飞着的东西震散 */
