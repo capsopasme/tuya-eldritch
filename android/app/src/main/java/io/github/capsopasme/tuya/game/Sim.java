@@ -1930,16 +1930,40 @@ public final class Sim {
         double u0 = sp.petalU;
         int hp0 = deer.hp;
         deer.damage(g, 5, deer.x, deer.y);
-        for (int i = 0; i < 120 * 2; i++) {
+        for (int i = 0; i < 60; i++) { // 先半秒不点屏幕
             park(g);
             step(g, 0);
         }
         if (sp.petalU != u0 || deer.hp != hp0) fails.add("定格时灵鹿和它的招应当全停、伤害先不结算");
-        for (int i = 0; i < 120 * 3 && relic.frozen(); i++) {
+        // 星针不再自动增加：不点屏幕，2 秒里一根都不该有；点一下 = 3 根；按住连发不算点
+        if (relic.needles != 0) fails.add("定格里不点屏幕不应该自动长星针：" + relic.needles);
+        g.shootAt(deer.x, deer.y);
+        for (int i = 0; i < 24; i++) {
             park(g);
             step(g, 0);
         }
+        if (relic.needles != Relic.TAP_NEEDLES) fails.add("点一下屏幕应当加 " + Relic.TAP_NEEDLES + " 根星针：" + relic.needles);
+        g.holdFire(true, deer.x, deer.y);
+        for (int i = 0; i < 60; i++) {
+            park(g);
+            step(g, 0);
+        }
+        g.holdFire(false, 0, 0);
+        if (relic.needles != Relic.TAP_NEEDLES) fails.add("按住连发不应该加星针：" + relic.needles);
+        // 正常手速（约 8 下/秒）点到快结束：针数有限、不超上限，伤害和以前自动攒满的相当
+        int taps = 0;
+        for (int i = 0; i < 120 * 3 && relic.frozen(); i++) {
+            if (i % 15 == 0 && relic.stopT > 0.3) {
+                g.shootAt(deer.x, deer.y);
+                taps++;
+            }
+            park(g);
+            step(g, 0);
+            if (relic.needles > Relic.NEEDLES) fails.add("星针不应超过上限：" + relic.needles);
+        }
         int lost = hp0 - deer.hp;
+        System.out.println("定格沙漏：点了 " + (taps + 1) + " 下，扎下去 " + lost + " / " + deer.maxHp);
+        if (taps < 8) fails.add("测试本身：定格里应当还剩够点的时间：" + taps);
         if (lost < deer.maxHp * 0.1) fails.add("时间恢复应当一齐扎下去：" + lost);
         // 陨星坠：跃到鹿头顶砸穿
         bare(g);
@@ -2026,6 +2050,8 @@ public final class Sim {
         for (boolean chill : new boolean[]{false, true}) {
             int done = 0, met = 0, reborn = 0;
             double sum = 0, worst = 0, fight = 0;
+            long heldRuns = 0;
+            double holdX = Double.NaN, holdDx = 0, holdLen = 0;
             for (int seed = 1; seed <= 30; seed++) {
                 g = jadeGame(seed * 31 + 7, chill);
                 double t = 0, tf = 0, shot = 0;
@@ -2046,7 +2072,23 @@ public final class Sim {
                     step(g, ax);
                     second |= g.jade.deer.form == 2 && g.jade.deer.active();
                     t += DT;
+                    if (g.exitHold) {
+                        heldRuns |= 1L << seed;
+                        if (Double.isNaN(holdX)) holdX = g.dd.x;
+                        holdDx = Math.max(holdDx, Math.abs(g.dd.x - holdX));
+                        if (g.dd.vy != 0) fails.add("退场定格时主角不应有速度：" + g.dd.vy);
+                    }
                 }
+                // 换图那一刻定格往往还没解除：接着走，应当在涟漪扩到七成（约 0.7 秒）后放开
+                holdX = Double.NaN;
+                for (int i = 0; i < 120 * 3 && g.exitHold; i++) {
+                    if (Double.isNaN(holdX)) holdX = g.dd.x;
+                    step(g, 1); // 一直往右倾也不该动
+                    if (g.exitHold) holdDx = Math.max(holdDx, Math.abs(g.dd.x - holdX)); // 放开的那一帧已经可以动了
+                    else holdLen = Math.max(holdLen, (i + 1) * DT);
+                }
+                if (g.exitHold) fails.add("定格应当在涟漪扩散到七成后解除");
+                holdX = Double.NaN;
                 if (saw) met++;
                 if (second) reborn++;
                 if (g.theme != C.TH_JADE) {
@@ -2057,6 +2099,9 @@ public final class Sim {
                 }
                 if (g.theme != C.TH_JADE && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
             }
+            if (Long.bitCount(heldRuns) < 25) fails.add("退出神木最后一落应当定格：" + Long.bitCount(heldRuns) + "/30");
+            if (holdDx > 0.001) fails.add("定格时主角横向不该动：" + holdDx);
+            System.out.printf(Locale.ROOT, "神木退场定格：%d/30 局触发，换图后又定了至多 %.2f 秒%n", Long.bitCount(heldRuns), holdLen);
             System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：见到灵鹿 %d，打到真身 %d，开花 %d；平均 %.0f 秒（其中打鹿 %.0f 秒），最慢 %.0f 秒%n",
                     chill ? "畅快" : "普通", met, reborn, done, sum / Math.max(1, done), fight / Math.max(1, done), worst);
             if (met < 24) fails.add("神木里应当能稳定攒满灵露：" + met + "/30");

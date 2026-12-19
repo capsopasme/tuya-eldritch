@@ -1,9 +1,12 @@
 package io.github.capsopasme.tuya.gfx;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Game;
@@ -379,6 +382,11 @@ final class CometArt {
 
     /** 血遁的头：暗红血雾 → 血色强光 → 顺着速度拉长的白热亮核，外面一圈转动的六角血纹，四周噼啪窜出电弧 */
     private void bloodHeadAt(float x, float y, float vx, float vy, float t, float fade) {
+        Bitmap art = ItemArt.blood;
+        if (art != null && !art.isRecycled()) {
+            bloodSpriteAt(art, x, y, vx, vy, t, fade);
+            return;
+        }
         Canvas c = p.c;
         float ga0 = p.ga;
         p.ga = ga0 * fade;
@@ -435,6 +443,49 @@ final class CometArt {
         p.fillShader(bloodHorn, hornGrad, 1);
         p.stroke(bloodHorn, 0xff24040a, 1.1f);
         c.restore();
+        p.ga = ga0;
+    }
+
+    private final Paint bloodPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint bloodAdd = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final RectF bloodDst = new RectF();
+    private float bloodTilt;
+    private static final float BLOOD_S = 0.19f; // 贴图像素 → 游戏单位（星芒约 110 宽，血色飘带垂在身后和拖尾连成一体）
+
+    /** 贴图版血遁头：用户的晶刺 + 血色飘带原画，星芒中心就是彗星头的位置；顺着飞行方向微微倾斜，呼吸般起伏，边缘泛血光，周围仍有电弧噼啪 */
+    private void bloodSpriteAt(Bitmap art, float x, float y, float vx, float vy, float t, float fade) {
+        Canvas c = p.c;
+        float ga0 = p.ga;
+        p.ga = ga0 * fade;
+        float q = (float) Math.floor(t * 24);
+        p.glowCircle(x, y + 10, 46, bloodHalo, 1);
+        float flick = 0.88f + 0.12f * Bolt.hash(1.3f, q);
+        p.glowCircle(x, y, 30 * flick, bloodGlow, 1);
+        float want = (float) Math.atan2(vx, -Math.min(-40f, vy)); // 0 = 正上
+        want = Math.max(-0.6f, Math.min(0.6f, want));
+        bloodTilt += (want - bloodTilt) * 0.25f;
+        float pulse = 1 + 0.045f * (float) Math.sin(t * 9) + 0.02f * (flick - 0.88f) * 8;
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg(bloodTilt));
+        c.scale(pulse, pulse);
+        float s = BLOOD_S;
+        bloodDst.set(-ItemArt.BLOOD_AX * s, -ItemArt.BLOOD_AY * s, (ItemArt.BLOOD_W - ItemArt.BLOOD_AX) * s, (ItemArt.BLOOD_H - ItemArt.BLOOD_AY) * s);
+        bloodPaint.setAlpha(Pen.clamp255(ga0 * fade));
+        c.drawBitmap(art, null, bloodDst, bloodPaint);
+        // 再叠一层叠加的辉光：亮部更亮，暗夜里像在发光
+        if (bloodAdd.getXfermode() == null) bloodAdd.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD));
+        bloodAdd.setAlpha(Pen.clamp255(0.34f * ga0 * fade * (0.8f + 0.2f * flick)));
+        c.drawBitmap(art, null, bloodDst, bloodAdd);
+        c.restore();
+        // 电弧：两根，每 1/24 秒换一次形状和方向
+        for (int i = 0; i < 2; i++) {
+            float a = Bolt.hash(i * 3.1f, q) * Art.TAU;
+            float r1 = 26 + 20 * Bolt.hash(i + 7.7f, q);
+            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            Bolt.blood(p, x + ca * 8, y + sa * 8, x + ca * r1, y + sa * r1, 1.1f, 0.9f, i * 5.3f + q, t);
+        }
+        Art.sparkle(p, x, y, 9 * flick, 0xe6f0b0ba);
         p.ga = ga0;
     }
 

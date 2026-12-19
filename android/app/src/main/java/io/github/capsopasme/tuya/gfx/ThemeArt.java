@@ -40,6 +40,36 @@ final class ThemeArt {
     /** 神木这张图的画面单独放一个文件 */
     final JadeArt jade;
 
+    // ---------- 夜晚的云：一张图集（2 列 × 2 行，见 tools/night_clouds），后台线程解码 ----------
+    private static final int CLOUD_W = 512, CLOUD_H = 176;
+    private static volatile Bitmap cloudAtlas;
+    private static boolean cloudLoading;
+    private final Paint cloudPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Rect cloudSrc = new android.graphics.Rect();
+    private final RectF cloudDst = new RectF();
+    /** 云的分层：{图集格, 宽, 视差, 飘速, 透明度}。远处的小、暗、慢，近处的大、亮、快 */
+    private static final float[][] CLOUDS = {
+            {2, 150, 0.05f, 2.2f, 0.42f}, {1, 170, 0.06f, 2.8f, 0.40f}, {0, 210, 0.11f, 4.2f, 0.62f},
+            {3, 240, 0.15f, 5.6f, 0.74f}, {1, 300, 0.21f, 7.5f, 0.84f}};
+
+    void initResources(android.content.res.Resources res) {
+        synchronized (CLOUDS) {
+            if (cloudLoading || cloudAtlas != null || res == null) return;
+            cloudLoading = true;
+        }
+        Thread t = new Thread(() -> {
+            try {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inScaled = false;
+                cloudAtlas = android.graphics.BitmapFactory.decodeResource(res, io.github.capsopasme.tuya.R.drawable.night_clouds, o);
+            } catch (Throwable e) {
+                android.util.Log.w("ThemeArt", "夜云解码失败", e);
+            }
+        }, "night-clouds");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
     ThemeArt(Pen pen, EldritchArt ea) {
         this.p = pen;
         jade = new JadeArt(pen);
@@ -540,18 +570,39 @@ final class ThemeArt {
         c.restore();
         float zz = wrap(time * 0.35, 1);
         p.text("z", mx + 2 + zz * 14, my - 14 - zz * 22, 9 + zz * 6, Pen.rgba(0xfff2b4, (float) Math.sin(zz * PI) * 0.8f), android.graphics.Paint.Align.CENTER, Pen.BOLD);
-        // 薄云
-        for (int i = 0; i < 3; i++) {
-            float w = x1 - x0 + 180;
-            float x = x0 - 90 + wrap(rnd(i + 560) * w + time * (5 + i * 3), w);
-            float y = y0 + wrap(rnd(i + 570) * (H + 100) - cam * 0.14, H + 100) - 30;
-            p.ovalFill(x, y, 54, 10, 0x1ec8d0ff);
-            p.ovalFill(x - 26, y - 4, 26, 12, 0x1ec8d0ff);
-            p.ovalFill(x + 14, y - 8, 30, 15, 0x1ec8d0ff);
-        }
+        nightClouds(mx, my);
         atBottom(village, 0xff181c42);
         atBottom(windows, 0xffffd977);
         atBottom(windows2, Pen.rgba(0xffc060, 0.55f + 0.45f * (float) Math.sin(time * 1.3)));
+    }
+
+    /** 夜云：图集里烘好的月光云，分三四层视差飘过；靠近月亮的那一段云被月光晕得更亮一点 */
+    private void nightClouds(float moonX, float moonY) {
+        Bitmap atlas = cloudAtlas;
+        if (atlas == null || atlas.isRecycled()) return;
+        Canvas c = p.c;
+        float span = x1 - x0;
+        for (int i = 0; i < CLOUDS.length; i++) {
+            float[] k = CLOUDS[i];
+            int cell = (int) k[0];
+            float w = k[1] * (0.9f + 0.2f * rnd(i + 580)), h = w * CLOUD_H / CLOUD_W;
+            float lap = span + w * 1.6f; // 绕一圈的长度：云完全出了屏幕才从另一头冒出来
+            float x = x0 - w * 0.8f + wrap(rnd(i + 560) * lap + time * k[3], lap);
+            float lane = H * 0.85f + 120;
+            float y = y0 + wrap(rnd(i + 570) * lane - cam * (double) k[2], lane) - 60;
+            // 慢慢“呼吸”：云厚一点薄一点
+            float breathe = 0.88f + 0.12f * (float) Math.sin(time * 0.23 + i * 1.9);
+            float near = 1 - clamp(Math.abs(x + w * 0.5f - moonX) / (w * 0.9f + 40) + Math.abs(y - moonY) / 120f, 0, 1);
+            float a = clamp(k[4] * breathe * (1 + 0.28f * near), 0, 1);
+            // 屏幕两侧和上下边缘淡入淡出，不要突然冒出来
+            float edge = smooth((x + w - x0) / (w * 0.5f)) * smooth((x1 - x) / (w * 0.5f));
+            a *= edge;
+            if (a < 0.02f) continue;
+            cloudPaint.setAlpha(Pen.clamp255(a * p.ga));
+            cloudSrc.set((cell & 1) * CLOUD_W, (cell >> 1) * CLOUD_H, (cell & 1) * CLOUD_W + CLOUD_W, (cell >> 1) * CLOUD_H + CLOUD_H);
+            cloudDst.set(x, y, x + w, y + h);
+            c.drawBitmap(atlas, cloudSrc, cloudDst, cloudPaint);
+        }
     }
 
     /** 极光：一排竖直的渐变细条拼成的光帘，每条的高低和明暗随时间起伏（渐变的两端是透明的，所以没有硬边） */
@@ -1136,7 +1187,7 @@ final class ThemeArt {
     private float fearF = -1, fearWide, fearShrink, fearShut, fearJx, fearJy;
 
     /** t = 彩蛋进行的秒数；(hx, hy) 是主角在屏幕上的位置；fear = 看见飞龙 / 血遁后的秒数。画在背景之上、游戏画面之下 */
-    void gaze(int th, View2 v, double clock, float t, float hx, float hy, float fear) {
+    void gaze(int th, View2 v, double clock, float t, float hx, float hy, float fear, boolean blood) {
         if (t < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
         build();
         grads();
@@ -1155,8 +1206,9 @@ final class ThemeArt {
             fearShut = smooth((fear - 1.15f) / 0.3f);
             gone = smooth((fear - 1.3f) / 0.75f);
             float tremble = fearWide * (1 - fearShut);
-            fearJx = (float) Math.sin(fear * 83) * 1.7f * tremble;
-            fearJy = (float) Math.sin(fear * 101 + 1) * 1.1f * tremble;
+            float shake = 1 + 1.8f * (float) Math.exp(-fear * 8); // 刚看见的那一下镜头抖得最凶，随后收敛成细颤
+            fearJx = (float) Math.sin(fear * 83) * 1.7f * tremble * shake;
+            fearJy = (float) Math.sin(fear * 101 + 1) * 1.1f * tremble * shake;
             jolt = (float) Math.sin(clamp(fear / 0.22f, 0, 1) * PI);
             e = 1 - gone;
             open = open + (1 - open) * fearWide;
@@ -1172,13 +1224,11 @@ final class ThemeArt {
         Canvas c = p.c;
         c.save();
         if (space) {
-            if (fear >= 0) focusLines(cx, cy, fear);
             // 往后一缩；之后整个身子缩回黑暗深处
             c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
             c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
-            if (voidFx.ok()) voidEyeFx(v, cx, cy, t, end, lx, ly, gone, jolt);
+            if (voidFx.ok()) voidEyeFx(v, cx, cy, t, end, lx, ly, gone, jolt, blood);
             else voidEye(cx, cy, e, open, lx, ly);
-            if (fear >= 0) fearMarks(cx, cy, fear, e);
         } else {
             c.translate(fearJx * 0.6f, 0);
             c.scale(1 - 0.12f * gone, 1 - 0.12f * gone, cx, H * 0.5f);
@@ -1188,21 +1238,10 @@ final class ThemeArt {
     }
 
     /** 虚空之眼（新）：整段运镜在 {@link VoidEye#timeline} 里，被吓到时把瞳孔缩成针、露出眼白、眼皮合上 */
-    private void voidEyeFx(View2 v, float cx, float cy, float t, float end, float lx, float ly, float gone, float jolt) {
+    private void voidEyeFx(View2 v, float cx, float cy, float t, float end, float lx, float ly, float gone, float jolt, boolean blood) {
         VoidEye f = voidFx;
         f.timeline(t, end);
-        if (fearF >= 0) {
-            float shrink = clamp(fearShrink, 0, 1);
-            f.focus = 0;
-            f.pan = 0;
-            f.open = (f.open + (1 - f.open) * fearWide) * (1 + 0.14f * fearWide) * (1 - fearShut);
-            f.pupil = Math.max(0.14f, 1 - 0.86f * shrink);
-            f.sclera = fearWide * (1 - 0.35f * fearShut);
-            f.glow = 0.9f + 0.55f * jolt;
-            f.flare *= 1 - fearWide;
-            f.burst = 0.6f * jolt;
-            f.alpha = 1 - gone;
-        }
+        if (fearF >= 0) f.fear(fearF, blood, fearWide, fearShut, gone, jolt); // 全靠瞳孔 / 角膜 / 眼睑演，没有任何漫画符号
         float ex = cx + fearJx, ey = cy + (float) Math.sin(time * 1.45) * 3f * (1 - fearWide) + fearJy;
         float bottom = Math.min(y1, ey + VoidEye.EYE_S * 1.95f);
         f.draw(p.c, x0 - 4, y0 - 4, x1 + 4, bottom, ex, ey, 1f / Math.max(0.25f, v.s), (float) (time % 1000), lx, ly);
@@ -1232,40 +1271,6 @@ final class ThemeArt {
             float y = y0 + wrap(rnd(i + 3580) * (y1 - y0) - time * sp, y1 - y0);
             p.circle(x, y, 0.8f + 1.6f * rnd(i + 3620), Pen.rgba(0x9ff6e6, (0.14f + 0.3f * rnd(i + 3660)) * e));
         }
-    }
-
-    /** 动漫里“大惊失色”的集中线：从四周扎向眼睛 */
-    private void focusLines(float cx, float cy, float f) {
-        float a = smooth(f / 0.05f) * (1 - smooth((f - 0.45f) / 0.5f));
-        if (a <= 0) return;
-        int frame = (int) (f * 18);
-        for (int i = 0; i < 44; i++) {
-            float ang = (i + rnd(i * 7 + frame * 53 + 2700)) * TAU / 44;
-            float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
-            float in = 108 + 62 * rnd(i * 13 + frame * 31 + 2760);
-            float wdt = 1.2f + 3.2f * rnd(i + 2820);
-            Path q = work;
-            q.rewind();
-            q.moveTo(cx + ca * in, cy + sa * in * 0.8f);
-            q.lineTo(cx + ca * 430 - sa * wdt * 3, cy + sa * 430 + ca * wdt * 3);
-            q.lineTo(cx + ca * 430 + sa * wdt * 3, cy + sa * 430 - ca * wdt * 3);
-            q.close();
-            p.fill(q, Pen.rgba(0xf4eaff, 0.17f * a));
-        }
-    }
-
-    /** 额头上的阴沉竖线和一大滴冷汗（只有深空那只眼才有额头） */
-    private void fearMarks(float cx, float cy, float f, float e) {
-        float a = smooth((f - 0.12f) / 0.2f) * e;
-        if (a <= 0) return;
-        float top = cy - 96;
-        for (int i = 0; i < 15; i++) {
-            float x = cx - 84 + i * 12 + fearJx * 0.5f;
-            float len = (16 + 26 * rnd(i + 2900)) * smooth((f - 0.12f - i * 0.012f) / 0.3f);
-            if (len > 1) p.line(x, top, x, top + len, Pen.rgba(0x8a6cf0, 0.62f * a), i % 3 == 0 ? 2.6f : 1.5f);
-        }
-        float sx = cx + 112, sy = cy - 50 + 30 * smooth((f - 0.25f) / 1.0f);
-        sweatDrop(sx, sy, 1.25f * smooth((f - 0.2f) / 0.12f), a);
     }
 
     /**
@@ -1306,100 +1311,26 @@ final class ThemeArt {
         c.restore();
     }
 
-    /** 动漫式的眼神特写：一条斜切的分镜横扫进来，里面是瞪大的眼睛和骤缩的瞳孔。盖在游戏画面之上，不会被巨龙挡住 */
-    private void cutIn(View2 v, float f, boolean space, boolean blood) {
-        float in = smooth(f / 0.13f), out = smooth((f - 1.12f) / 0.24f);
-        if (out >= 1) return;
-        Canvas c = p.c;
-        float left = v.x0 - 14, right = v.x1 + 14, w = right - left;
-        float cy = v.H * 0.23f, half = 47, sl = 9;
-        int edge = blood ? 0xff4058 : space ? 0xc79bff : 0x5affd0;
-        c.save();
-        c.translate(-(1 - in) * w + out * out * w, 0);
-        Path q = work;
-        q.rewind();
-        q.moveTo(left, cy - half + sl);
-        q.lineTo(right, cy - half - sl);
-        q.lineTo(right, cy + half - sl);
-        q.lineTo(left, cy + half + sl);
-        q.close();
-        p.fill(q, Pen.rgba(space ? 0x08031c : 0x001216, 0.95f));
-        c.save();
-        c.clipPath(q);
-        // 横向速度线
-        int frame = (int) (f * 24);
-        for (int i = 0; i < 30; i++) {
-            float ly = cy - half - sl + (half + sl) * 2 * rnd(i + 3100);
-            float len = 40 + 110 * rnd(i + 3140);
-            float x = left + wrap(rnd(i + 3180) * 900 - f * (700 + 500 * rnd(i + 3220)) + frame * 7, w + len) - len;
-            p.line(x, ly, x + len, ly, Pen.rgba(edge, 0.10f + 0.22f * rnd(i + 3260)), 1f + 2f * rnd(i + 3300));
-        }
-        // 眼睛：闪白一下睁到最大，末尾死死闭上
-        float open = smooth(f / 0.09f) * (1 - smooth((f - 0.98f) / 0.16f));
-        float quiver = 1 + 0.05f * (float) Math.sin(f * 74) * (1 - smooth((f - 0.7f) / 0.4f));
-        float pop = 1 + 0.16f * (1 - smooth((f - 0.05f) / 0.3f)) + 0.05f * f;
-        if (space) {
-            c.save();
-            c.translate(160 + fearJx, cy + fearJy);
-            if (open > 0.06f) shockEye(94 * pop, 33 * pop * quiver * open, 21, 0x8a5cff, 0, 0.3f, 1);
-            else p.line(-94, 0, 94, 0, Pen.rgba(edge, 1), 3.4f);
-            c.restore();
-        } else {
-            for (int s = -1; s <= 1; s += 2) {
-                c.save();
-                c.translate(160 + s * 62 * pop + fearJx * s, cy + fearJy);
-                c.rotate(-s * 9f);
-                if (open > 0.06f) shockEye(47 * pop, 29 * pop * quiver * open, 15, 0x7cc818, 0, 0.3f, 1);
-                else p.line(-47, 0, 47, 0, Pen.rgba(edge, 1), 3.4f);
-                c.restore();
-            }
-        }
-        // 眼上方垂下来的阴沉竖线
-        for (int i = 0; i < 46; i++) {
-            float x = left + w * (i + rnd(i + 3340)) / 46f;
-            float len = (10 + 30 * rnd(i + 3390)) * smooth((f - 0.14f) / 0.35f);
-            float top = cy - half + sl - 2 * sl * (x - left) / w;
-            p.line(x, top, x, top + len, Pen.rgba(space ? 0x6a62d8 : 0x2a8aa8, 0.75f), 1.6f);
-        }
-        c.restore();
-        p.stroke(q, Pen.rgba(edge, 1), 3.2f);
-        p.line(left, cy - half + sl - 6, right, cy - half - sl - 6, Pen.rgba(0xffffff, 0.75f), 1.4f);
-        p.line(left, cy + half + sl + 6, right, cy + half - sl + 6, Pen.rgba(0xffffff, 0.75f), 1.4f);
-        sweatDrop(space ? 280 : 292, cy - 14 + 26 * smooth((f - 0.25f) / 0.9f), 1.2f * smooth((f - 0.18f) / 0.12f), 1);
-        c.restore();
-    }
-
-    private void sweatDrop(float x, float y, float s, float a) {
-        if (s <= 0) return;
-        Canvas c = p.c;
-        c.save();
-        c.translate(x, y);
-        c.scale(s, s);
-        Path q = work2;
-        q.rewind();
-        q.moveTo(0, -16);
-        q.cubicTo(3, -9, 10, -3, 10, 4);
-        q.cubicTo(10, 10, 5.5f, 14, 0, 14);
-        q.cubicTo(-5.5f, 14, -10, 10, -10, 4);
-        q.cubicTo(-10, -3, -3, -9, 0, -16);
-        q.close();
-        p.fill(q, Pen.rgba(0xbfeaff, 0.95f * a));
-        p.stroke(q, Pen.rgba(0x2a5c96, 0.9f * a), 1.8f);
-        p.ovalFill(-4, 3, 2.4f, 4.4f, Pen.rgba(0xffffff, a));
-        c.restore();
-    }
-
     /**
      * 盖在游戏画面之上的部分，不被踏板挡住：深空里，眼睛爆闪时镜头前划过一道变形宽银幕的横向拉丝光；
-     * 被吓到时是动漫式的眼神特写。深海的触手没有眼睛，只在背景里缩回去，这里什么都不画
+     * 被吓到时是道具色的拉丝光（演出本身在 VoidEye#fear）。深海的触手没有眼睛，只在背景里缩回去，这里什么都不画
      */
     void gazeShock(int th, View2 v, float t, float fear, boolean blood) {
         if (th != C.TH_SPACE) return;
+        if (t < 0 || !voidFx.ok()) return;
         if (fear >= 0) {
-            cutIn(v, fear, true, blood);
+            // 看见道具：变形宽银幕的拉丝光换成道具的颜色，从角膜的高光里划出去（演出本身在 VoidEye#fear）
+            voidFx.fear(fear, blood, 0, 0, 0, 0);
+            float k = voidFx.flare;
+            if (k <= 0.01f) return;
+            begin(v, 0, time);
+            float cx = 160, cy = H * 0.29f;
+            int col = blood ? 0xff2a46 : 0xff9a2a;
+            float len = 120 + 230 * k;
+            p.glowOval(cx, cy, len, 3.2f + 3f * k, Grad.glow(col), 0.55f * k);
+            p.glowOval(cx, cy, len * 0.40f, 1.4f, Grad.glow(blood ? 0xffc0c8 : 0xffe8b0), 0.5f * k);
             return;
         }
-        if (t < 0 || !voidFx.ok()) return;
         voidFx.timeline(t, (float) C.GAZE_T);
         float f = voidFx.flare * voidFx.alpha;
         if (f <= 0.01f) return;

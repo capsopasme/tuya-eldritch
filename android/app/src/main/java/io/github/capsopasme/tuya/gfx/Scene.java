@@ -53,6 +53,8 @@ public final class Scene {
         eldritch.initResources(res);
         dinoSprite.initResources(res);
         themes.jade.initResources(res);
+        themes.initResources(res);
+        ItemArt.init(res);
     }
 
     /** Android 12+（API 31）GPU 景深模糊节点：仅在进入岩浆末世与 Boss 斩杀演出期间激活，日常帧零额外开销 */
@@ -468,7 +470,9 @@ public final class Scene {
         if (bt >= DinoAnim.T_REL) return 0f;
         // 冲出去的高度用"插值后的"逻辑位置算：钉住的那段里，画面上的脚才是纹丝不动的
         // （用逻辑步的位置会随每一步一锯齿地抖——位置有插值而这个偏移没有）
-        float rise = clamp((float) (d.bounceY - worldY), 0f, 220f);
+        Jade jd = themes.jade.state;
+        boolean flip = jd != null && jd.flipping(); // 倒悬：龙脚钉在台阶底面，“冲出去”是往世界下方走
+        float rise = clamp((float) (flip ? worldY - d.bounceY : d.bounceY - worldY), 0f, 220f);
         if (bt <= DinoAnim.T_HOLD) return rise;
         float k = (bt - DinoAnim.T_HOLD) / (DinoAnim.T_REL - DinoAnim.T_HOLD);
         return rise * (1f - k * k * (3f - 2f * k));
@@ -560,7 +564,8 @@ public final class Scene {
         boolean invNormal = d.inv > 0 && d.state == Hero.NORMAL;
         Jade jade = themes.jade.state;
         boolean jadeOn = jade != null && jade.on; // 神木里挨打后主角完全不闪
-        if (!noBlink && !jadeOn && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
+        boolean calm = jadeOn || (jade != null && jade.calm); // 神木里、以及打完灵鹿退出神木以后剩下的无敌时间：不闪
+        if (!noBlink && !calm && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         Canvas hc = pen.c;
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
         float turned = jadeOn && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
@@ -1614,7 +1619,7 @@ public final class Scene {
             enterLogical(bc);
             meteorSky(bc, g, cam);
             if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
-                    (float) g.gazeFearT);
+                    (float) g.gazeFearT, g.gazeFearBlood);
             bc.save();
             bc.translate(shx, shy);
             bc.clipRect(0, 0, v.W, v.H);

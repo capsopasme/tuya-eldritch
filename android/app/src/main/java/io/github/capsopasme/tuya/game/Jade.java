@@ -127,6 +127,8 @@ public final class Jade {
 
     /** 开花终幕走了多久（< 0 = 还没开花） */
     public double bloomT = -1;
+    /** 打完灵鹿后的无敌时间里主角不闪烁（退出神木以后仍然有效，直到无敌时间用完） */
+    public boolean calm;
     /** 画面用：进图多久了 / 离上一次收灵露、落雷、长藤梯过了多久 */
     public double age;
     public double dewT = 99, strikeT = 99;
@@ -153,7 +155,7 @@ public final class Jade {
     }
 
     void reset() {
-        on = beaten = false;
+        on = beaten = calm = false;
         dew = 0;
         age = 0;
         wind = up = tWind = tUp = gustLeft = 0;
@@ -359,6 +361,7 @@ public final class Jade {
     /** 灵鹿退场：神木开花 */
     void bloom(Game g) {
         beaten = true;
+        calm = true;
         bloomT = 0;
         finalFall = false;
         finalT = -1;
@@ -408,9 +411,9 @@ public final class Jade {
         d.vx = 0;
     }
 
-    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图 */
-    void bloomLand(Game g, double y) {
-        if (!finalFall || finalT >= 0) return;
+    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图。返回 true = 这就是最后一落（主角要定格，见 Game.exitHold） */
+    boolean bloomLand(Game g, double y) {
+        if (!finalFall || finalT >= 0) return false;
         finalT = 0;
         finalY = y;
         Hero d = g.dd;
@@ -418,6 +421,7 @@ public final class Jade {
         g.shockwave(d.x, y, 420, 3, 0xfff4c8, 0.7, 0.8, 0.12);
         g.burst(d.x, y - 4, 26, 0, -C.PI, 0, 60, 260, 120, 2, 3, 4, 0.6, 1.2, 8, Game.SH_STAR_DOT, DEW_COLS);
         g.sfx(Snd.BLOOM);
+        return true;
     }
 
     /** 碰到台阶上的专属道具 */
@@ -597,6 +601,11 @@ public final class Jade {
         flipK += clamp(want - flipK, -dt / 0.32, dt / 0.32);
     }
 
+    /** 现在是不是在“乾坤倒悬”里（重力朝上、画面里主角是倒过来的） */
+    public boolean flipping() {
+        return on && deer.active() && deer.spirit.flipped();
+    }
+
     /** 这一步主角由神木接管（本事演出 / 倒悬 / 时轮） */
     public boolean drives() {
         return on && deer.active() && (relic.driving() || deer.spirit.flipped() || deer.spirit.inWheel());
@@ -654,8 +663,11 @@ public final class Jade {
         Hero d = g.dd;
         d.ricoT = 0;
         double tall = C.BODY_H + (d.dino ? C.DINO_SEAT : 0), reach = C.HALF_W * 0.7 + (d.dino ? 16 : 0); // 骑着龙倒过来：最先碰台阶的是龙的脚
+        // 倒悬就是把平时的跳法整个翻过来：起跳速度、“落下”的速度上限都按这一身（骑龙 / 不骑龙）平时的数来，
+        // 骑着龙就是龙的大跳（DINO_V）翻过来，而不是还按小海星的跳法；速度上限不低于起跳速度，上去下来才对称
+        double bounceV = (d.dino ? C.DINO_V : C.JUMP_V) * 0.7;
         double prevHead = d.y - tall;
-        d.vy = Math.max(-560, d.vy - C.GRAVITY * dt);
+        d.vy = Math.max(-Math.max(560, bounceV), d.vy - C.GRAVITY * dt);
         d.y += d.vy * dt;
         double head = d.y - tall;
         if (d.vy < 0) {
@@ -665,11 +677,16 @@ public final class Jade {
                 double under = p.y + CEIL_DY;
                 if (prevHead >= under && head <= under && Math.abs(wrapDx(d.x, p.x)) < p.w / 2 + reach) {
                     d.y = under + tall;
-                    d.vy = C.JUMP_V * 0.7;
+                    d.bellyV += (bounceV - d.vy) * C.BELLY_GAIN; // 速度一下子反向，肚子被甩出去（和平时落地一样）
+                    d.vy = bounceV;
                     d.squashT = 0;
                     d.squashWall = false;
                     d.bounceT = 0;
-                    g.sfx(Snd.JUMP);
+                    d.bounceY = d.y;
+                    if (d.dino) { // 龙脚蹬在台阶底面上：软肚皮 duangduang、主角被颠离鞍子，和平时落地同一套
+                        g.dinoSpring(1);
+                        g.sfx(Snd.DINOJUMP);
+                    } else g.sfx(Snd.JUMP);
                     g.burst(d.x, under, 8, 0, 0, C.PI * 2, 40, 160, -200, 2, 2, 4, 0.2, 0.5, 8, Game.SH_SSD, DEW_COLS);
                     return;
                 }
@@ -713,7 +730,7 @@ public final class Jade {
                     d.squashWall = false;
                     d.bounceT = 0;
                     g.sfx(Snd.JUMP);
-                    boolean grace = sp.mode == Spirit.W_FLOW && sp.wheelT < Spirit.WHEEL_CHARGE + 0.9;
+                    boolean grace = sp.mode == Spirit.W_FLOW && sp.wheelT < Spirit.WHEEL_CHARGE + Spirit.GRACE_T;
                     if (sp.toothAt(Math.atan2(ey, ex)) && !grace) g.deerHit(ex > 0 ? -1 : 1);
                     else g.burst(x, g.camY + y + 14, 8, 0, -C.PI, C.PI, 60, 200, 260, 2, 2, 4, 0.2, 0.5, 8, Game.SH_SSD, DEW_COLS);
                 } else {

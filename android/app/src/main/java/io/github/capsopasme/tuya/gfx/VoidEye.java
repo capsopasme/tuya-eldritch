@@ -1,8 +1,11 @@
 package io.github.capsopasme.tuya.gfx;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RuntimeShader;
+import android.graphics.Shader;
 import android.os.Build;
 import android.util.Log;
 
@@ -14,6 +17,11 @@ import android.util.Log;
  * <p>
  * 运镜：开场一记甩镜（横向模糊切入）→ 眼皮睁开，眼睛整个失焦（光斑）→ 慢慢拉焦到清晰 → 眨眼 →
  * 变形宽银幕镜头的横向拉丝光从瞳孔里长出来、炸成粉白的光 → 最后一记反向甩镜切走。整段镜头在缓慢推近。
+ * <p>
+ * 看见顶级道具（飞龙 / 血遁）时，没有任何漫画符号，全靠这只眼睛本身演：
+ * 瞳孔先被惊得一下放大成圆（肾上腺素），紧接着被强光激得缩成一道细线（过冲 + 细微的瞳孔震颤），虹膜纤维跟着向瞳孔收紧；
+ * 道具的原画倒映在角膜上（球面压缩、边缘菲涅尔、叠在瞳孔的黑上），眼眶的皮褶被它的光色从下往上打亮，
+ * 镜头猛地推一下又回弹、色散裂开又合上，道具色的变形宽银幕拉丝光从角膜高光里划出去，最后眼睑猛地合上。
  */
 final class VoidEye {
     private static final String TAG = "tuya";
@@ -23,6 +31,14 @@ final class VoidEye {
 
     // 每帧由 timeline() / 调用方填
     float open = 1, focus, pan, glow = 0.8f, flare, burst, pupil = 1, sclera, zoom = 1, alpha = 1;
+    /** 看见道具时的演出：瞳孔放大成圆（0..1）、虹膜收紧、道具光色染皮肤、角膜倒影、色散（逻辑像素）、道具色（rgb）、是哪一个（0 龙 1 血） */
+    float dil, strain, tint, refl, ab;
+    float itemR = 1f, itemG = 0.52f, itemB = 0.14f;
+    int itemKind;
+
+    // 角膜倒影的贴图（缩小后的原画：游戏里它只有几十像素大，不缩小会闪烁）
+    private static Bitmap reflDragon, reflBlood, reflNone;
+    private BitmapShader shDragon, shBlood, shNone;
 
     private RuntimeShader shader;
     private Paint paint;
@@ -59,6 +75,28 @@ final class VoidEye {
         return t * t * (3 - 2 * t);
     }
 
+    /** 角膜里倒映的贴图：原画缩小一次（原画还没解码好就先用空的，只剩光斑） */
+    private BitmapShader reflShader() {
+        if (reflNone == null) reflNone = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+        Bitmap src = itemKind == 0 ? ItemArt.dragon : ItemArt.blood;
+        if (src != null && !src.isRecycled()) {
+            if (itemKind == 0) {
+                if (shDragon == null) {
+                    reflDragon = Bitmap.createScaledBitmap(src, 180, Math.round(180f * src.getHeight() / src.getWidth()), true);
+                    shDragon = new BitmapShader(reflDragon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                }
+                return shDragon;
+            }
+            if (shBlood == null) {
+                reflBlood = Bitmap.createScaledBitmap(src, 150, Math.round(150f * src.getHeight() / src.getWidth()), true);
+                shBlood = new BitmapShader(reflBlood, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            }
+            return shBlood;
+        }
+        if (shNone == null) shNone = new BitmapShader(reflNone, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        return shNone;
+    }
+
     /** 没被吓到时的整段运镜。t = 彩蛋进行的秒数，end = 总长 */
     void timeline(float t, float end) {
         float o = sm(0.7f, 1.9f, t) * (1 - sm(end - 0.9f, end - 0.2f, t));
@@ -73,7 +111,47 @@ final class VoidEye {
         zoom = 1f + 0.10f * sm(0, end, t);
         pupil = 1;
         sclera = 0;
+        dil = strain = tint = refl = ab = 0;
         alpha = sm(0, 0.7f, t) * (1 - sm(end - 0.7f, end, t));
+    }
+
+    /**
+     * 看见道具的整段演出（fs = 看见之后的秒数）。节拍：
+     * 0–0.06 瞳孔被惊得放大成圆、眼睑猛地睁开、镜头顶一下、色散裂开、道具的光色打亮皮褶；
+     * 0.10–0.38 强光激得瞳孔缩成细线（过冲一点再回弹），虹膜纤维收紧；角膜里倒映着道具；
+     * 0.4–1.1 瞳孔细微震颤、锁死；道具色的变形宽银幕拉丝光划过；1.15–1.45 眼睑猛地合上，之后整只眼退回黑暗里。
+     */
+    void fear(float fs, boolean blood, float wide, float shut, float gone, float jolt) {
+        itemKind = blood ? 1 : 0;
+        if (blood) {
+            itemR = 1f;
+            itemG = 0.10f;
+            itemB = 0.20f;
+        } else {
+            itemR = 1f;
+            itemG = 0.52f;
+            itemB = 0.14f;
+        }
+        float dilate = 1 + 1.75f * sm(0, 0.055f, fs);
+        float k = Math.min(1f, Math.max(0f, (fs - 0.10f) / 0.28f)) - 1;
+        float sh = 1 + k * k * (2.9f * k + 1.9f); // 0 → 1，过冲一点再回弹
+        strain = sm(0.10f, 0.34f, fs) * (1 - sm(1.0f, 1.3f, fs));
+        float p = dilate + (0.11f - dilate) * sh;
+        pupil = Math.max(0.05f, p * (1 + 0.14f * (float) Math.sin(fs * 66) * strain)); // 缩到底以后的细微震颤
+        dil = sm(0, 0.045f, fs) * (1 - sm(0.09f, 0.20f, fs));
+        tint = sm(0, 0.06f, fs) * (1 - sm(0.75f, 1.35f, fs));
+        refl = sm(0, 0.10f, fs) * (1 - sm(1.05f, 1.30f, fs));
+        ab = 3.4f * (float) Math.exp(-fs * 7) * sm(0, 0.015f, fs);
+        float punch = sm(0, 0.07f, fs) * (1 - sm(0.07f, 0.6f, fs));
+        zoom = 1.10f * (1 + 0.16f * punch);
+        focus = 0;
+        pan = 0;
+        open = (open + (1 - open) * wide) * (1 + 0.20f * wide) * (1 - shut);
+        sclera = wide * (1 - 0.35f * shut);
+        glow = 0.9f + 0.55f * jolt;
+        flare = 0.95f * sm(0.05f, 0.17f, fs) * (1 - sm(0.5f, 1.05f, fs));
+        burst = 0.45f * jolt;
+        alpha = 1 - gone;
     }
 
     /** 眼睛 + 周围的皮。(cx, cy) 是眼睛中心，画在 [left, top, right, bottom] 里 */
@@ -96,6 +174,27 @@ final class VoidEye {
             sh.setFloatUniform("uSclera", sclera);
             sh.setFloatUniform("uZoom", zoom);
             sh.setFloatUniform("uAlpha", alpha);
+            sh.setFloatUniform("uDil", dil);
+            sh.setFloatUniform("uStrain", strain);
+            sh.setFloatUniform("uTint", tint);
+            sh.setFloatUniform("uRefl", refl);
+            sh.setFloatUniform("uAb", ab);
+            sh.setFloatUniform("uItem", itemR, itemG, itemB);
+            if (refl > 0.002f) {
+                BitmapShader bs = reflShader();
+                Bitmap bm = bs == shDragon ? reflDragon : bs == shBlood ? reflBlood : reflNone;
+                sh.setInputShader("uTex", bs);
+                sh.setFloatUniform("uTexSz", bm.getWidth(), bm.getHeight());
+                sh.setFloatUniform("uHasTex", bm == reflNone ? 0f : 1f);
+            } else {
+                if (shNone == null) {
+                    if (reflNone == null) reflNone = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+                    shNone = new BitmapShader(reflNone, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                }
+                sh.setInputShader("uTex", shNone);
+                sh.setFloatUniform("uTexSz", 2f, 2f);
+                sh.setFloatUniform("uHasTex", 0f);
+            }
             c.drawRect(left, top, right, bottom, paint);
         } catch (RuntimeException e) {
             Log.w(TAG, "虚空之眼绘制失败，退回旧画法", e);
@@ -120,6 +219,15 @@ final class VoidEye {
             "uniform float uSclera;",
             "uniform float uZoom;",
             "uniform float uAlpha;",
+            "uniform float uDil;",
+            "uniform float uStrain;",
+            "uniform float uTint;",
+            "uniform float uRefl;",
+            "uniform float uAb;",
+            "uniform float3 uItem;",
+            "uniform float uHasTex;",
+            "uniform float2 uTexSz;",
+            "uniform shader uTex;",
             "",
             "float hash(float2 p) {",
             "  p = fract(p * float2(0.1031, 0.1030));",
@@ -210,10 +318,12 @@ final class VoidEye {
             "  float dl = length(d);",
             "  float r = dl / R;",
             "  float2 dn = d / max(dl, 1e-4);",
-            "  float fib = vn(dn * 9.0 + r * 1.2);",
-            "  float fib2 = vn(dn * 22.0 + float2(r * 2.0, 5.0));",
-            "  float collar = smoothstep(0.14, 0.30, r) * (1.0 - smoothstep(0.34, 0.70, r));",
-            "  float crypt = smoothstep(0.52, 0.70, vn(d * 15.0 + 11.0)) * smoothstep(0.12, 0.20, r) * (1.0 - smoothstep(0.30, 0.46, r)) * det;",
+            "  // 瞳孔一缩，虹膜的纤维被拉向瞳孔：把半径坐标压向中心，领环（瞳孔边那圈亮带）和隐窝也跟着往里收",
+            "  float rs = r * (1.0 + 0.85 * uStrain);",
+            "  float fib = vn(dn * 9.0 + rs * 1.2);",
+            "  float fib2 = vn(dn * 22.0 + float2(rs * 2.0, 5.0));",
+            "  float collar = smoothstep(0.14, 0.30, rs) * (1.0 - smoothstep(0.34, 0.70, rs));",
+            "  float crypt = smoothstep(0.52, 0.70, vn(d * 15.0 + 11.0)) * smoothstep(0.12, 0.20, rs) * (1.0 - smoothstep(0.30, 0.46, rs)) * det;",
             "  float iris = 0.12 + 0.34 * fib * (0.5 + 0.5 * det) + 0.14 * fib2 * det;",
             "  iris += 0.46 * collar * (0.55 + 0.45 * fib);",
             "  iris += 0.10 * smoothstep(0.5, 0.95, r) * fib;",
@@ -222,12 +332,14 @@ final class VoidEye {
             "  // 上眼睑往下压的阴影，下沿反光",
             "  float lidTop = smoothstep(0.0, 0.60, e.y - yu);",
             "  iris *= mix(0.25, 1.0, lidTop);",
+            "  iris *= 1.0 - 0.38 * uDil;",
+            "  iris += 0.30 * uStrain * collar;",
             "  iris *= mix(0.80, 1.20, smoothstep(-0.4, 0.5, e.y));",
             "  float irisM = 1.0 - smoothstep(1.0 - 0.015 - foc * 0.08, 1.0 + 0.015 + foc * 0.08, r);",
             "  // 竖瞳：两头尖的菱形",
-            "  float ph = 0.66;",
+            "  float ph = 0.66 * (1.0 + 0.10 * uDil);",
             "  float py = clamp(abs(d.y) / ph, 0.0, 1.0);",
-            "  float pw = 0.105 * uPupil * (1.0 + 0.07 * sin(uT * 2.6)) * pow(1.0 - py, 0.80) + 0.004;",
+            "  float pw = 0.105 * uPupil * (1.0 + 0.07 * sin(uT * 2.6) * (1.0 - uStrain)) * pow(1.0 - py, mix(0.80, 0.42, uDil)) + 0.004;",
             "  float pupilM = (1.0 - smoothstep(pw - aa * 0.8, pw + aa * 0.8, abs(d.x))) * (1.0 - smoothstep(ph - aa, ph + aa, abs(d.y)));",
             "  float pupilRim = exp(-max(abs(d.x) - pw, 0.0) / 0.035) * (1.0 - py * py) * (1.0 - pupilM);",
             "  float ballI = mix(0.020, 0.85, uSclera) * mix(0.4, 1.0, lidTop) * mix(1.0, 0.45, smoothstep(0.45, 1.0, abs(ex)));",
@@ -239,6 +351,23 @@ final class VoidEye {
             "  // 瞳孔周围的爆闪",
             "  float bl = exp(-length(d * float2(1.0, 0.75)) * 3.0);",
             "  eyeI += uBurst * (0.50 * bl + 0.55 * exp(-length(d) * 8.0)) * (1.0 - 0.9 * pupilM);",
+            "",
+            "  // ---- 角膜上的倒影：道具的原画被凸面压缩、映在虹膜和瞳孔上（瞳孔的黑里最亮），边缘按菲涅尔更强、被眼睑遮住的上半截压暗 ----",
+            "  float cr = clamp(dl / R, 0.0, 1.4);",
+            "  float2 rcen = ic + uLook * float2(0.10, 0.06) + float2(0.0, 0.07);",
+            "  float2 rd = pq - rcen;",
+            "  float sc = 0.58 * (1.0 - 0.38 * cr * cr);",
+            "  float2 tc = float2(0.5, 0.5) + rd / (2.0 * sc) * float2(1.0, uTexSz.x / uTexSz.y);",
+            "  float inT = step(0.0, tc.x) * step(tc.x, 1.0) * step(0.0, tc.y) * step(tc.y, 1.0);",
+            "  half4 tx = uTex.eval(clamp(tc, 0.0, 1.0) * uTexSz);",
+            "  float corneaM = (1.0 - smoothstep(0.86, 1.0, cr)) * (0.60 + 0.40 * cr * cr) * mix(0.35, 1.0, lidTop);",
+            "  float3 refC = float3(tx.rgb) * inT * uHasTex * 1.35;",
+            "  float refA = float(tx.a) * inT * uHasTex;",
+            "  // 角膜高光：道具光色的软光斑（贴图没解码好时只剩它）",
+            "  float glint = exp(-length(rd * float2(1.0, 1.35)) * 5.5) * 0.55 + exp(-length(rd) * 18.0) * 0.8;",
+            "  refC += uItem * glint * (0.55 + 0.45 * (1.0 - uHasTex));",
+            "  refC *= uRefl * corneaM;",
+            "  refA *= uRefl * corneaM;",
             "",
             "  float I = mix(skinI, eyeI, eyeM);",
             "  // 失焦：虹膜 / 眼眶的光晕被抹成一团光斑",
@@ -257,7 +386,13 @@ final class VoidEye {
             "  flare += uBurst * 0.35 * exp(-length(sp) * 2.2) * (0.6 + 0.8 * rayA);",
             "",
             "  float3 col = ramp(I);",
+            "  // 道具的光从下往上打亮眼眶的皮褶和眼睑边缘（只有这一小段时间，整个画面的色温被它带偏一下）",
+            "  float tintI = glowSk * (0.30 * max(lit, 0.0) + 0.25 * ridge) + rim * 1.1 + vein * near * 0.5;",
+            "  col += uItem * uTint * tintI * 1.35 * (1.0 - eyeM);",
+            "  float corn = eyeM * (1.0 - smoothstep(0.98, 1.06, cr));",
+            "  col = col * (1.0 - 0.55 * refA * corn) + refC * corn; // 倒影盖在虹膜上：先压暗底色再叠道具的光，才是暖色而不是粉紫",
             "  float3 add = ramp(flare * 1.2) * smoothstep(0.0, 0.08, flare);",
+            "  add = mix(add, uItem * min(flare * 1.5, 1.5) + ramp(flare * 0.5) * 0.4, uTint) * smoothstep(0.0, 0.08, flare);",
             "",
             "  // ---- 画面构图：只在眼睛周围铺皮肤，往四周和下方渐隐，不挡游戏 ----",
             "  float2 vq = (frag - uC) / uS;",
@@ -270,7 +405,13 @@ final class VoidEye {
             "half4 main(float2 frag) {",
             "  if (uAlpha <= 0.002) return half4(0.0);",
             "  float4 s;",
-            "  if (abs(uPan) > 0.01) {",
+            "  if (uAb > 0.05 && abs(uPan) <= 0.01) {",
+            "    // 色散：红蓝两个通道向两边错开，只在被惊到的那一下裂开再合上",
+            "    float4 sc0 = scene(frag);",
+            "    float4 sr = scene(frag + float2(uAb, 0.0));",
+            "    float4 sb = scene(frag - float2(uAb, 0.0));",
+            "    s = float4(sr.r, sc0.g, sb.b, sc0.a);",
+            "  } else if (abs(uPan) > 0.01) {",
             "    // 甩镜：沿水平方向取 8 个带抖动的点平均，出一条顺滑的横向拖影",
             "    float jit = fract(52.9829189 * fract(dot(frag, float2(0.06711056, 0.00583715))));",
             "    float span = uPan * 70.0;",

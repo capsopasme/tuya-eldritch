@@ -11,14 +11,16 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
 
 /**
  * 神木灵鹿战里主角能吃到的四样“时间 / 重力”本事。全靠镜头、速度和画面讲明白，不放一个字。
- *  定格沙漏 —— 世界停住：镜头猛地一推，灵鹿和它的招全部定格，星针一根根悬到它周身；时间一恢复一齐扎下去。
+ *  定格沙漏 —— 世界停住：镜头猛地一推，灵鹿和它的招全部定格；定格的几秒里每点一下屏幕，就有几根星针悬到它周身
+ *             （点得越快针越多，有上限），时间一恢复一齐扎下去。
  *  陨星坠   —— 跃到灵鹿头顶：先是一闪冲天，慢放里把分量攒满，镜头压向鹿头，一头砸穿，定格，再回弹。
  *  星落连射 —— 身边升起一圈星，连珠似的朝灵鹿弧线追射，一阵星雨。
  *  回溯怀表 —— 身边绕着一圈走字的表盘；下一次挨打，表盘倒转，时间倒流一秒多：那一下不算，灵鹿反被时光抽一记。
  */
 public final class Relic {
-    public static final double STOP_T = 3.2, NEEDLE_GAP = 0.11;
-    public static final int NEEDLES = 28;
+    public static final double STOP_T = 3.2, NEEDLE_GAP = 0.035;
+    /** 星针上限；每点一下屏幕加几根。点 12 下满：定格里正常手速约 8~10 下，狂点才满 */
+    public static final int NEEDLES = 36, TAP_NEEDLES = 3;
     public static final double PLUNGE_RISE = 0.28, PLUNGE_HANG = 0.12, PLUNGE_SLAM = 0.11;
     public static final double STARS_T = 3.4, STAR_GAP = 0.085, SHOT_T = 0.32;
     public static final int SHOTS = 40;
@@ -27,6 +29,9 @@ public final class Relic {
     /** 定格还剩几秒；needles = 已经悬住的星针数；bank = 攒着的伤害 */
     public double stopT;
     public int needles, bank;
+    /** 每根针是什么时候（age）冒出来的，画面用来做“扎进来”的出场；点了还没来得及冒出来的针数 */
+    public final double[] needleAt = new double[NEEDLES];
+    private int queued;
     private double needleCd;
     /** 定格结束后那一下齐射的余辉 */
     public double volleyT = -1;
@@ -75,13 +80,19 @@ public final class Relic {
     /** 只收掉正在生效的（化身 / 退场时）；怀表留着 */
     void clearActive() {
         stopT = starsT = 0;
-        needles = bank = 0;
+        needles = bank = queued = 0;
         plungeT = rewindT = reviveT = volleyT = impactT = -1;
         for (int i = 0; i < SHOTS; i++) shotOn[i] = false;
     }
 
     public boolean frozen() {
         return stopT > 0;
+    }
+
+    /** 玩家点了一下屏幕（只数“按下”，按住连发不算）：定格里每点一下加 TAP_NEEDLES 根星针，快恢复的最后一小段不再收 */
+    void tap() {
+        if (stopT <= 0.3 || needles + queued >= NEEDLES) return;
+        queued = Math.min(NEEDLES - needles, queued + TAP_NEEDLES);
     }
 
     /** 主角现在被它带着走（不走正常物理） */
@@ -127,7 +138,7 @@ public final class Relic {
         d.inv = Math.max(d.inv, 0.4);
         if (type == I_STOP) {
             stopT = STOP_T;
-            needles = bank = 0;
+            needles = bank = queued = 0;
             needleCd = 0;
             d.vy = Math.min(d.vy, -C.JUMP_V * 0.9);
             g.hitStop = Math.max(g.hitStop, 0.16);
@@ -174,9 +185,11 @@ public final class Relic {
         if (stopT > 0) {
             stopT -= dt;
             needleCd -= dt;
-            if (needleCd <= 0 && needles < NEEDLES && stopT > 0.3) {
+            // 点一下屏幕排进来 TAP_NEEDLES 根，隔一小拍一根地冒出来（咔咔咔）
+            if (queued > 0 && needleCd <= 0 && needles < NEEDLES) {
                 needleCd = NEEDLE_GAP;
-                needles++;
+                needleAt[needles++] = age;
+                queued--;
                 g.sfx(Snd.CLICK);
             }
             if (stopT <= 0) resume(g);

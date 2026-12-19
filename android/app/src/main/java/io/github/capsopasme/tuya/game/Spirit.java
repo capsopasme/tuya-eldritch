@@ -10,6 +10,7 @@ import static io.github.capsopasme.tuya.game.C.wrapDx;
  *  乾坤倒悬 —— 沙漏翻过来，重力朝上：踩台阶的底面弹，掉进天顶的荆棘天幕掉心；
  *  天弦       —— 一轮金弦依次绷上、依次割响；
  *  大招·永劫时轮 —— 台阶退场，主角落进一只巨钟里弹跳：盘面正转、倒转、时停、急转，重力忽轻忽重，别踩齿刃。
+ *             （难度：五格齿刃、盘面转得更快、每个时辰更长、起手的宽限更短；机制没变）
  * 主角身上的位移（倒悬、时轮）在 {@link Jade#drive} 里算。
  */
 public final class Spirit {
@@ -49,11 +50,16 @@ public final class Spirit {
     private final int[] order = new int[6];
 
     // ---------- 永劫时轮 ----------
-    public static final double WHEEL_CHARGE = 1.6, MODE_T = 1.8, WHEEL_R = 130;
-    public static final int SEGS = 12, TEETH = 4;
+    public static final double WHEEL_CHARGE = 1.6, MODE_T = 2.0, WHEEL_R = 130;
+    /** 12 格里有几格是齿刃（两两不挨着）：原来 4 格，现在 5 格，安全的缺口平均从 60° 缩到约 42° */
+    public static final int SEGS = 12, TEETH = 5;
+    /** 起手那一小段不判齿刃（秒）：原来 0.9，现在 0.6 */
+    public static final double GRACE_T = 0.6;
+    /** 盘面转速倍数：畅快 / 普通 / 二阶段狂暴（原来 0.7 / 1 / 1.15） */
+    static final double SPEED_CHILL = 0.85, SPEED_NORMAL = 1.1, SPEED_RAGE = 1.3;
     /** 五个时辰：顺转 -> 失重倒转 -> 时停换齿 -> 千钧倒转 -> 急转 */
     public static final int W_FLOW = 0, W_LIGHT = 1, W_STILL = 2, W_HEAVY = 3, W_RUSH = 4, MODES = 5;
-    private static final double[] MODE_OMEGA = {0.55, -0.45, 0, -1.05, 1.3};
+    private static final double[] MODE_OMEGA = {0.66, -0.54, 0, -1.26, 1.56};
     private static final double[] MODE_G = {1, 0.45, 1, 1.9, 1};
 
     public double wheelT = -1;
@@ -186,7 +192,7 @@ public final class Spirit {
             }
             if (Integer.bitCount(m) == TEETH && m != old) return m;
         }
-        return 0x249; // 每隔两格一齿
+        return 0x295; // 兜底：0、2、4、7、9 五格，互不相邻
     }
 
     /** 每一步都走。返回 true = 大招刚放完 */
@@ -298,7 +304,7 @@ public final class Spirit {
                 g.sfx(Snd.SMASH);
             }
         }
-        double target = MODE_OMEGA[mode] * (g.chill ? 0.7 : rage ? 1.15 : 1);
+        double target = MODE_OMEGA[mode] * (g.chill ? SPEED_CHILL : rage ? SPEED_RAGE : SPEED_NORMAL);
         omega += (target - omega) * Math.min(1, dt * (mode == W_STILL ? 14 : 4));
         rot += omega * dt;
         return false;

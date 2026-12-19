@@ -176,6 +176,9 @@ public final class Game {
     double boltT, ashT;
     /** 顿帧：剩余秒数（期间物理冻结，画面照常画、照常抖） */
     public double hitStop;
+    /** 神木退场最后一落：脚一沾台阶主角就定格（不起跳、不动），等换图的涟漪扩散到 C.EXIT_HOLD_RIPPLE 成再动 */
+    public boolean exitHold;
+    private double exitHoldT;
     /** 血遁连击：这一次血遁劈碎了多少东西；comboT = 上一次加连击后的秒数（HUD 动画用） */
     public int combo;
     public double comboT = 99;
@@ -313,6 +316,8 @@ public final class Game {
         dinoJumps = 0;
         dinoRunT = 99;
         holding = false;
+        exitHold = false;
+        exitHoldT = 0;
         clearLavaSkills();
         nextOrbAt = rand(C.ORB_FIRST_MIN, C.ORB_FIRST_MAX);
         double baseY = H - 56;
@@ -922,6 +927,7 @@ public final class Game {
         d.squashT += dt;
         d.shootCd -= dt;
         if (d.inv > 0) d.inv = Math.max(0, d.inv - dt);
+        else if (jade.calm) jade.calm = false; // 无敌用完了，下一次受击保护照常闪
         d.prevY = d.y;
         // 肚子：阻尼弹簧，被 bounce() 的速度突变踢一脚后自己晃几下；肚皮再挂一层更软的弹簧
         d.bellyV += (-C.BELLY_K * d.belly - C.BELLY_C * d.bellyV) * dt;
@@ -965,6 +971,13 @@ public final class Game {
         else if (!orbPurged) purgeOrbs();
         double axis = clamp(axisIn, -1, 1);
         if (jade.on && jade.deer.dreamT > 0) axis = -axis; // 庄周梦蝶：梦里左右是反的
+        if (exitHold) {
+            exitHoldStep(dt);
+            if (exitHold) { // 定格：倾斜不管用，也不带任何速度
+                axis = 0;
+                d.vx = d.vy = 0;
+            }
+        }
         if (st == BLOOD && d.stateT < C.BLOOD_BURST) {
             // 入魔：披甲聚气时整个人定在半空（方向键不管用，原来的冲劲迅速卸掉），暗红能量正好聚在身上、不会和人分开
             axis = 0;
@@ -989,7 +1002,10 @@ public final class Game {
             d.vx += clamp(target - d.vx, -a, a);
             if (Math.abs(d.vx) > 20) d.facing = d.vx > 0 ? 1 : -1;
             d.x += d.vx * dt;
-            for (int i = 0; i < nShots; i++) fire(shotT[i], shotX[i], shotY[i]);
+            for (int i = 0; i < nShots; i++) {
+                if (shotT[i] && jade.on) jade.relic.tap(); // 定格沙漏：点一下屏幕 = 加几根星针
+                fire(shotT[i], shotX[i], shotY[i]);
+            }
             if (holding && (boss.phase == Boss.FIGHT || jade.deer.phase == Deer.FIGHT)) fire(true, holdX, holdY);
         } else if (st == DEAD) {
             d.x += d.vx * dt;
@@ -998,7 +1014,9 @@ public final class Game {
 
         // 垂直方向
         boolean driven = st == NORMAL && jade.drives(); // 神木：本事演出 / 倒悬 / 时轮，另一套走法
-        if (driven) {
+        if (exitHold) {
+            d.vy = 0; // 神木退场最后一落：人定在台阶上，重力和弹跳都先不走
+        } else if (driven) {
             jade.drive(this, dt);
         } else if (st == NORMAL) {
             // 道具用完后的慢落：只在快到顶点、开始往下掉的时候减小重力
@@ -1173,7 +1191,7 @@ public final class Game {
         }
 
         // 神木的阵风推着人走
-        if (jade.on && st == NORMAL) d.x += jade.wind * dt;
+        if (jade.on && st == NORMAL && !exitHold) d.x += jade.wind * dt; // 退场定格时风也推不动
 
         // 左右循环
         if (d.ricoT > 0 && d.state == NORMAL) {
@@ -3203,7 +3221,15 @@ public final class Game {
         }
         if (bestP == null) return;
         Platform p = bestP;
-        if (jade.on && jade.bloomT >= 0) jade.bloomLand(this, bestY); // 神木退场：脚沾到台阶的这一刻放金色涟漪
+        if (jade.on && jade.bloomT >= 0 && jade.bloomLand(this, bestY)) { // 神木退场：脚沾到台阶的这一刻放金色涟漪
+            // 这是最后一落：人就定在台阶上——不弹起、不压扁、不扬尘；等换图的涟漪扩散到七成再动（exitHoldStep）
+            d.y = bestY;
+            d.vx = d.vy = 0;
+            d.glide = 0;
+            exitHold = true;
+            exitHoldT = 0;
+            return;
+        }
         d.trick = TRICK_NONE; // 落地：体操动作收势（团身 / 张开交给 trickStep 慢慢放松）
         if (bestIt != null) {
             d.y = bestY;
@@ -3250,6 +3276,18 @@ public final class Game {
             p.fade = 0;
         } else if (doom) {
             crumble(p);
+        }
+    }
+
+    /** 定格到换图的涟漪扩散到 EXIT_HOLD_RIPPLE 成：涟漪半径 = far * (1 - (1 - v)^2)，v 是它自己的进度（见 themeRadius） */
+    private void exitHoldStep(double dt) {
+        exitHoldT += dt;
+        double need = RIPPLE_PRE + (1 - Math.sqrt(1 - C.EXIT_HOLD_RIPPLE)) * (themeDur - RIPPLE_PRE);
+        boolean swept = !jade.on && theme != C.TH_JADE && themeT >= need;
+        if (swept || exitHoldT > 2.5) { // 万一换图没发生也别把人卡住
+            exitHold = false;
+            bounce(C.JUMP_V, 1.2); // 涟漪荡开了，脚下一蹬，接着往上跳
+            sfx(Snd.JUMP);
         }
     }
 
@@ -4819,6 +4857,16 @@ public final class Game {
 
     /** 落地弹起：恐龙软肚皮 duangduang，主角被颠离鞍子，像踩蹦床一样在半空笨拙划水，再“亮个相”落回鞍上 */
     private void dinoBounce(double x, double y, double power) {
+        dinoSpring(power);
+        puff(x, y, 8, 170);
+        shockwave(x, y, 265, 2.8, 0xffe05a, 0.25, 0.32, 0);
+        burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
+        burst(x, y - 8, 3, 0.02, -PI * 0.85, -PI * 0.15, 210, 300, 520, 1.4, 6.0, 7.4, 0.45, 0.6, 46, SH_STARS, GOLD_STAR); // 两边崩出几颗大金星
+        shake = Math.max(shake, 2.2 * power);
+    }
+
+    /** 恐龙弹起时身上的那套动作（只改状态，不放特效）：软肚皮 duangduang、主角被颠离鞍子。倒悬里在天花板上弹起也用它 */
+    void dinoSpring(double power) {
         Hero d = dd;
         // 压扁弹簧从 0 起步、在约 0.09 秒时压到最扁（正好是落地动画压到最底的那一刻），再弹过头拉长、晃几下
         d.dinoSq = 0;
@@ -4831,11 +4879,6 @@ public final class Game {
         startTrick(TRICK_TRAMP);
         dinoJumps++;
         d.dinoHappy = dinoJumps % 3 == 0;
-        puff(x, y, 8, 170);
-        shockwave(x, y, 265, 2.8, 0xffe05a, 0.25, 0.32, 0);
-        burst(x, y - 4, 7, 0, -PI * 0.9, -PI * 0.1, 95, 265, 480, 1.6, 2.5, 4.4, 0.32, 0.62, 30, SH_DINO_CUTE, DINO_CUTE_COLS);
-        burst(x, y - 8, 3, 0.02, -PI * 0.85, -PI * 0.15, 210, 300, 520, 1.4, 6.0, 7.4, 0.45, 0.6, 46, SH_STARS, GOLD_STAR); // 两边崩出几颗大金星
-        shake = Math.max(shake, 2.2 * power);
     }
 
     private void dinoStep(double dt, int st) {
@@ -4847,8 +4890,10 @@ public final class Game {
         d.dinoBelly = clamp(d.dinoBelly + d.dinoBellyV * dt, -0.85, 0.95);
         d.dinoBelly2V += (115 * (d.dinoBelly - d.dinoBelly2) - 4.4 * d.dinoBelly2V) * dt; // 慢半拍的余波
         d.dinoBelly2 = clamp(d.dinoBelly2 + d.dinoBelly2V * dt, -1.0, 1.0);
-        d.dinoPh += dt * (5 + 24 * clamp(-d.vy / C.DINO_V, 0, 1)); // 腿在半空蹬个不停
-        if (d.vy >= 0 && d.vy - C.GRAVITY * dt < 0) d.dinoBellyV += 2.6; // 到最高点那一下，肚皮自己又往下坠一坠
+        // 倒悬里整只龙是倒过来的：身子“往上冲”就是世界坐标的往下，所以腿蹬、到顶一坠都按镜像后的速度算
+        double vyE = jade.flipping() ? -d.vy : d.vy;
+        d.dinoPh += dt * (5 + 24 * clamp(-vyE / C.DINO_V, 0, 1)); // 腿在半空蹬个不停
+        if (vyE >= 0 && vyE - C.GRAVITY * dt < 0) d.dinoBellyV += 2.6; // 到最高点那一下，肚皮自己又往下坠一坠
         d.hopV -= C.RIDE_GRAVITY * dt;
         d.hop += d.hopV * dt;
         // 主角比座位慢半拍：座位压扁 / 拉长时他晚一点才跟上，还会晃过头（二阶弹簧跟随，欠阻尼）

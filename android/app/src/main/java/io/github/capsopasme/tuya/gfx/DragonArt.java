@@ -5,8 +5,14 @@ import static io.github.capsopasme.tuya.gfx.Pen.INK;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 
@@ -70,7 +76,19 @@ final class DragonArt {
     private float wLit, wPower, wingOpen = 1, cool;
     private float lastT = Float.NaN, lastSt = Float.NaN;
     private double lastVx = Double.NaN;
-    private float cLeft, cBank, cRoar, cAlphaK, cK, cBob;
+    private float cLeft, cBank, cRoar, cAlphaK, cK, cBob, cPh, cFlapT;
+
+    // ---------- 贴图版（用户的原画，见 ItemArt）：网格变形扇翅 / 摆尾，嘴里喷龙焰图集 ----------
+    private static final int MC = 14, MR = 22; // 网格列 / 行
+    private static final float GS = 0.36f; // 贴图像素 → 游戏单位
+    private static final float TAIL_Y = 520, TAIL_K = 0.62f; // 尾巴从这行起往上收，免得拖得太长
+    private final float[] mesh = new float[(MC + 1) * (MR + 1) * 2];
+    private final Paint spritePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final Paint flamePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final Rect flameSrc = new Rect();
+    private final RectF flameDst = new RectF();
+    private boolean sprite;
     private static Path headSubHorns, headMainHorns, headHornRidges, headFrills, headSkull, headScales, headEyeTrails, headBrows, headStar, headFangs;
 
     private static void initPaths() {
@@ -292,10 +310,17 @@ final class DragonArt {
                 sx[i] = (float) Math.sin(t * wave - i * 0.55f) * (1.5f + i * 0.95f) - cBank * POW14[i] * 30;
                 sy[i] = NECK_Y + i * SEG;
             }
-            buildBodyRibbon();
-
             float ph = t * (float) DragonWing.speed(cLeft) + cRoar * 0.6f;
-            buildWing(ph);
+            cPh = ph;
+            {
+                float s = st - (float) C.DRAGON_BURST;
+                cFlapT = s < -(float) C.DRAGON_ROAR_LEAD ? 99 : (float) ((s + C.DRAGON_ROAR_LEAD) % C.DRAGON_ROAR_T);
+            }
+            sprite = ItemArt.dragon != null && !ItemArt.dragon.isRecycled();
+            if (!sprite) {
+                buildBodyRibbon();
+                buildWing(ph);
+            }
             // 身体随拍动起伏：翅膀压到底时身子被托起来，抬到顶时往下沉一点
             cBob = 4.5f * DragonWing.flap(ph - 0.3f);
         }
@@ -309,6 +334,11 @@ final class DragonArt {
             visR = x + 205 >= clipL && x - 35 <= clipRgt;
             visBody = x + 155 >= clipL && x - 140 <= clipRgt;
             if (!visL && !visR && !visBody) return;
+        }
+
+        if (sprite) {
+            drawSprite(x, y + bob, alphaK, k, t);
+            return;
         }
 
         c.save();
@@ -398,6 +428,123 @@ final class DragonArt {
         p.ga = ga0;
         c.restore();
     }
+
+    private static float smooth01(float u) {
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        return u * u * (3 - 2 * u);
+    }
+
+    /** 按贴图像素坐标算出变形后的网格：翅膀随拍动收拢 / 后掠，尾巴行波摆动，整条尾巴往上收一截 */
+    private void buildMesh(float t) {
+        float flap = DragonWing.flap(cPh);
+        float up = 0.5f + 0.5f * flap; // 0 = 压到底（翅膀摊开最宽），1 = 抬到顶（收窄）
+        float open = wingOpen; // 聚气时翅膀一点点展开
+        float wave = cLeft < 1 ? lerp(4.5f, 7, clamp(cLeft, 0, 1)) : 7;
+        int n = 0;
+        for (int r = 0; r <= MR; r++) {
+            float py = ItemArt.DRAGON_H * r / MR;
+            float v = py / ItemArt.DRAGON_H;
+            float wingRow = smooth01((0.64f - v) / 0.20f) * smooth01((v - 0.0f) / 0.04f + 0.4f); // 翅膀所在的行
+            float tail = clamp((py - ItemArt.DRAGON_AY) / (ItemArt.DRAGON_H - ItemArt.DRAGON_AY), 0, 1);
+            float gy = (Math.min(py, TAIL_Y) - ItemArt.DRAGON_AY) * GS + (py > TAIL_Y ? (py - TAIL_Y) * GS * TAIL_K : 0);
+            for (int cI = 0; cI <= MC; cI++) {
+                float px = ItemArt.DRAGON_W * cI / MC;
+                float dx = (px - ItemArt.DRAGON_AX) * GS;
+                float side = Math.abs(px - ItemArt.DRAGON_AX) / (ItemArt.DRAGON_W * 0.5f);
+                float ww = smooth01((side - 0.13f) / 0.5f) * wingRow; // 离身子越远翅膀越“活”
+                float xs = 1 - ww * (0.30f * up + 0.55f * (1 - open));
+                float x = dx * xs;
+                float y = gy + ww * ww * Math.abs(dx) * (0.05f + 0.20f * up) + ww * (1 - open) * 20; // 抬起来时翼尖向后扫
+                // 尾巴：行波摆动 + 左右飞时甩向另一边
+                float sw = (float) Math.sin(t * wave - tail * 3.3f) * 26 * (float) Math.pow(tail, 1.5f) - cBank * 30 * (float) Math.pow(tail, 1.4f);
+                x += sw;
+                mesh[n++] = x;
+                mesh[n++] = y;
+            }
+        }
+    }
+
+    private void drawSprite(float x, float y, float alphaK, float k, float t) {
+        Bitmap bmp = ItemArt.dragon;
+        Canvas c = p.c;
+        buildMesh(t);
+        float ga0 = p.ga;
+        float a = clamp(ga0 * alphaK, 0, 1);
+        c.save();
+        c.translate(x, y);
+        if (k != 1) c.scale(k, k, 0, -30);
+        // 左右飞时身子微微侧倾
+        c.rotate(deg(cBank * 0.16f), 0, -10);
+
+        // ---- 投影：龙飞得很高，影子又大又淡，偏向右下 ----
+        shadowPaint.setColorFilter(shadowF);
+        shadowPaint.setAlpha(Pen.clamp255(0.20f * a));
+        c.save();
+        c.translate(26, 46);
+        c.scale(1.04f, 1.04f);
+        c.drawBitmapMesh(bmp, MC, MR, mesh, 0, null, 0, shadowPaint);
+        c.restore();
+
+        // ---- 背后的光晕：外圈暗红、内圈熔橙，随呼吸起伏，咆哮时炸亮 ----
+        if (aura == null)
+            aura = Grad.radial(0, 0, 1, new int[]{0xa6ff8a2a, 0x66ff3a1a, 0x24e01810, 0x00e01810}, new float[]{0, 0.4f, 0.75f, 1});
+        p.ga = ga0 * alphaK;
+        float ar = 118 + (float) Math.sin(t * 6) * 5 + cRoar * 24;
+        p.glowCircle(0, -20, ar, aura, 0.78f + 0.2f * cRoar);
+
+        // ---- 龙身（网格变形）：冷却时（退场）整体压暗一点 ----
+        spritePaint.setAlpha(Pen.clamp255(a));
+        spritePaint.setColorFilter(cool > 0.02f ? coolF : null);
+        c.drawBitmapMesh(bmp, MC, MR, mesh, 0, null, 0, spritePaint);
+
+        // ---- 嘴里喷出的火：龙焰分镜 ----
+        flame(t, a);
+        p.ga = ga0;
+        c.restore();
+    }
+
+    /** 龙焰：九格分镜按咆哮周期播（火星 → 爆发 → 散去），两帧交叉淡化；平时嘴边是一团小火 */
+    private void flame(float t, float a) {
+        Bitmap fl = ItemArt.flame;
+        if (fl == null || fl.isRecycled() || cLeft <= 0) return;
+        Canvas c = p.c;
+        float s0 = cFlapT; // 距上一次咆哮起点的时间
+        float cell = ItemArt.FLAME_CELL;
+        float u;
+        float size, alpha;
+        float burstT = 0.82f;
+        if (s0 < burstT) {
+            u = s0 / burstT * 8f;
+            size = 250;
+            alpha = 1;
+        } else {
+            u = 0; // 间歇：嘴边只留一小团
+            size = 104 + 10 * (float) Math.sin(t * 17);
+            alpha = 0.55f * (0.8f + 0.2f * (float) Math.sin(t * 23));
+        }
+        alpha *= clamp(cLeft * 2, 0, 1) * a;
+        if (alpha < 0.02f) return;
+        int f0 = (int) u, f1 = Math.min(8, f0 + 1);
+        float mix = u - f0;
+        float mouthY = (ItemArt.DRAGON_MY - ItemArt.DRAGON_AY) * GS + 2;
+        for (int pass = 0; pass < 2; pass++) {
+            int f = pass == 0 ? f0 : f1;
+            float w = pass == 0 ? 1 - mix : mix;
+            if (pass == 1 && (mix < 0.02f || f1 == f0)) break;
+            flamePaint.setAlpha(Pen.clamp255(alpha * w));
+            flameSrc.set((f % 3) * (int) cell, (f / 3) * (int) cell, (f % 3) * (int) cell + (int) cell, (f / 3) * (int) cell + (int) cell);
+            c.save();
+            c.translate(0, mouthY);
+            c.rotate(-90 + (float) Math.sin(t * 7) * 2.5f); // 图里火往右喷，游戏里龙往上冲
+            float sc = size / cell;
+            flameDst.set(-ItemArt.FLAME_MX * size, -ItemArt.FLAME_MY * size, (1 - ItemArt.FLAME_MX) * size, (1 - ItemArt.FLAME_MY) * size);
+            c.drawBitmap(fl, flameSrc, flameDst, flamePaint);
+            c.restore();
+        }
+    }
+
+    private static final PorterDuffColorFilter shadowF = new PorterDuffColorFilter(0xff000000, PorterDuff.Mode.SRC_IN);
+    private static final PorterDuffColorFilter coolF = new PorterDuffColorFilter(0x66200808, PorterDuff.Mode.SRC_ATOP);
 
     /** 沿脊椎画一条宽度跟着身体粗细走的条带（w = 相对半径的宽度，off = 向左偏移，模拟左上方来的光） */
     private void band(float w, float off, int col) {

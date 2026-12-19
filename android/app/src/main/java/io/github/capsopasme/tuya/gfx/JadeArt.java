@@ -1265,7 +1265,11 @@ final class JadeArt {
                 float px = x0 + hash(i + 1560) * (x1 - x0), py = y0 + hash(i + 1570) * H;
                 p.circle(px, py, 1.1f + 1.3f * hash(i + 1580), Pen.rgba(0xdff0ff, 0.5f * k));
             }
-            for (int i = 0; i < r.needles; i++) needle(i, dx, dy, 1, 1);
+            for (int i = 0; i < r.needles; i++) {
+                float born = (float) (r.age - r.needleAt[i]); // 刚冒出来的针从远处猛地扎到位，再轻轻颤一下
+                float pop = ease(born / 0.1f);
+                needle(i, dx, dy, 1 + (1 - pop) * 1.1f + 0.05f * (float) Math.sin(born * 40) * (1 - ease(born / 0.4f)), clamp(born / 0.04f, 0, 1));
+            }
             dst.set(hx - 31, hy - 31, hx + 31, hy + 31);
             arc.rewind();
             arc.addArc(dst, -90, 360 * (float) (r.stopT / Relic.STOP_T));

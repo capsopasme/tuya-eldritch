@@ -68,6 +68,8 @@ public final class C {
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
     public static final int THEMES = 9;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
+    /** 神木退场最后一落：主角定格在台阶上，等换图的涟漪扩散到这个比例（0..1）再动 */
+    public static final double EXIT_HOLD_RIPPLE = 0.7;
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;

@@ -916,19 +916,6 @@ final class BossArt {
     }
 
     // ---------- 血条、心、提示 ----------
-    /** 开打时的提示：一根手指按住屏幕，圈圈一波波往外荡（按住 = 连续开火） */
-    private void tapHint(float x, float y, float clock) {
-        for (int i = 0; i < 2; i++) {
-            float u = (clock * 1.3f + i * 0.5f) % 1;
-            p.circleStroke(x, y, 8 + 18 * u, Pen.rgba(0xffe27a, 1 - u), 3.2f - 2 * u);
-        }
-        float down = 1.6f * (float) Math.sin(clock * 8.2f);
-        p.line(x + 5, y + 9 + down, x + 14, y + 27 + down, INK, 14);
-        p.line(x + 1.5f, y + 2.5f + down, x + 8, y + 16 + down, INK, 11);
-        p.line(x + 5, y + 9 + down, x + 14, y + 27 + down, 0xffffe0b8, 10.6f);
-        p.line(x + 1.5f, y + 2.5f + down, x + 8, y + 16 + down, 0xffffe0b8, 7.6f);
-    }
-
     /** 屏幕坐标；top = 血条区域的起始高度（顶栏下面） */
     void hud(Game g, float H, float top, float clock) {
         Boss b = g.boss;
@@ -984,13 +971,6 @@ final class BossArt {
             p.stroke(heart, full ? INK : 0x99ffd8d8, 1.3f);
             if (full) p.circle(-3.4f, -3, 1.4f, 0xddffffff);
             c.restore();
-        }
-        if (b.phase == Boss.FIGHT && b.t < 5) {
-            float a = clamp((float) (5 - b.t), 0, 1) * clamp((float) b.t * 3, 0, 1);
-            float ga1 = p.ga;
-            p.ga = ga1 * a;
-            tapHint(160, H - 56, clock);
-            p.ga = ga1;
         }
     }
 
