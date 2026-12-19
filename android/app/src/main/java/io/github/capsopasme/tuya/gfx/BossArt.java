@@ -1092,7 +1092,7 @@ final class BossArt {
             if (s.kind == Entities.LavaShot.SPEAR) {
                 // 炽焰破魔枪：熔金长枪 + 炽烈拖尾
                 float vx = (float) s.vx, vy = (float) s.vy;
-                float v = Math.max(1f, (float) Pen.hyp(vx, vy));
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
                 float dx = vx / v, dy = vy / v;
                 p.line(sx, sy, sx - dx * 42f, sy - dy * 42f, 0xaaee4818, 9f);
                 p.line(sx, sy, sx - dx * 28f, sy - dy * 28f, 0xeeffcf48, 4.2f);
@@ -1108,7 +1108,7 @@ final class BossArt {
                 // 断界月轮斩：巨型苍青银月牙剑气波（带黑墨外边）
                 float w = (float) s.w;
                 float vx = (float) s.vx, vy = (float) s.vy;
-                float v = Math.max(1f, (float) Pen.hyp(vx, vy));
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
                 float dx = vx / v, dy = vy / v;
                 p.line(sx, sy, sx - dx * 24f, sy - dy * 24f, 0x6646e8ff, w * 0.42f);
                 p.glowCircle(sx, sy, w * 0.65f, Grad.glow(0x46e8ff), 0.68f);
@@ -1125,7 +1125,7 @@ final class BossArt {
             } else if (s.kind == Entities.LavaShot.STAR) {
                 // 苍星万剑：翠金星剑 + 锐利寒芒尾迹
                 float vx = (float) s.vx, vy = (float) s.vy;
-                float v = Math.max(1f, (float) Pen.hyp(vx, vy));
+                float v = Math.max(1f, (float) Math.hypot(vx, vy));
                 float dx = vx / v, dy = vy / v;
                 p.line(sx, sy, sx - dx * 32f, sy - dy * 32f, 0x884effa0, 4.6f);
                 p.line(sx, sy, sx - dx * 20f, sy - dy * 20f, 0xddfff2a0, 2.0f);
@@ -1152,7 +1152,7 @@ final class BossArt {
 
                 // 双螺旋能量缎带沿光柱缠绕爬升
                 float ddx = sx - x0, ddy = sy - y0;
-                float dist = Math.max(1f, (float) Pen.hyp(ddx, ddy));
+                float dist = Math.max(1f, (float) Math.hypot(ddx, ddy));
                 float nx = -ddy / dist, ny = ddx / dist;
                 for (int hIdx = 0; hIdx < 2; hIdx++) {
                     Path q = work;

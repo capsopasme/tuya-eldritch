@@ -99,7 +99,7 @@ public final class Bot {
             double cost = Math.abs(ax - want) * (d.vy > 0 ? 22 : 2); // 落脚第一
             for (Deer.Fly f : deer.flies) {
                 if (!f.on || f.t < 0.3) continue;
-                double over = 46 - C.hyp(x - (f.x + f.vx * 0.25), hy + d.vy * 0.15 - (f.y + f.vy * 0.25));
+                double over = 46 - Math.hypot(x - (f.x + f.vx * 0.25), hy + d.vy * 0.15 - (f.y + f.vy * 0.25));
                 if (over > 0) cost += over * 0.4;
             }
             for (Deer.Stroke s : deer.strokes) {
@@ -126,7 +126,7 @@ public final class Bot {
                 double tau = tm - p.born;
                 if (!p.on || tau <= 0) continue;
                 double r = Spirit.PETAL_R0 + p.v * tau, th = p.th + p.om * tau;
-                double over = 30 - C.hyp(C.wrapDx(x, k.petalOx + Math.cos(th) * r), hy - (k.petalOy + Math.sin(th) * r));
+                double over = 30 - Math.hypot(C.wrapDx(x, k.petalOx + Math.cos(th) * r), hy - (k.petalOy + Math.sin(th) * r));
                 if (over > 0) cost += over * 0.6;
             }
         }

@@ -1,9 +1,12 @@
 package io.github.capsopasme.tuya.gfx;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Game;
@@ -83,8 +86,11 @@ final class CometArt {
     private static final float[] STOPS = {0, 0.1f, 0.45f, 1};
     private static final int NL = LAYERS.length;
     private final LinearGradient[][] grads = new LinearGradient[2][NL];
-    private RadialGradient headGlow, inkHalo;
+    private RadialGradient headGlow, inkHalo, bloodGlow, bloodHalo;
+    private static Path bloodHex, bloodBlade, bloodHorn;
+    private LinearGradient bladeGrad, hornGrad;
     // 血翼：每边四片刀刃般的翎，{角度（弧度，0 = 水平朝外，负 = 朝上）, 长度}
+    private static final float[][] WING_BLADES = {{-0.42f, 46}, {0.0f, 58}, {0.42f, 52}, {0.84f, 40}};
 
     // 采样后的轨迹（下标 0 = 头）
     private static final int MAXP = 84;
@@ -113,7 +119,6 @@ final class CometArt {
     }
 
     void prewarm() {
-        bloodStar.prewarm();
         init();
     }
 
@@ -145,6 +150,42 @@ final class CometArt {
             grads[1][i] = Grad.linear(0, 0, 1, 0, COLS_B[i], STOPS);
             paths[i] = new Path();
         }
+        bloodGlow = Grad.radial(0, 0, 1, new int[]{0xffe8a8b0, 0xccc02a42, 0x66781020, 0x00781020}, new float[]{0, 0.2f, 0.5f, 1});
+        bloodHalo = Grad.radial(0, 0, 1, new int[]{0x99200408, 0x44200408, 0x00200408}, new float[]{0.3f, 0.65f, 1});
+        Path hx = new Path();
+        for (int i = 0; i <= 6; i++) {
+            double a = i * Math.PI / 3 + Math.PI / 6;
+            float px = (float) Math.cos(a) * 19, py = (float) Math.sin(a) * 19;
+            if (i == 0) hx.moveTo(px, py);
+            else hx.lineTo(px, py);
+        }
+        for (int i = 0; i < 6; i++) {
+            double a = i * Math.PI / 3 + Math.PI / 6;
+            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            hx.moveTo(ca * 19, sa * 19);
+            hx.lineTo(ca * 24, sa * 24);
+        }
+        bloodHex = hx;
+        // 一片刀翎（单位长度，指向 +x）：前缘弧线、后缘带一个缺口，像碎裂的血晶
+        Path bl = new Path();
+        bl.moveTo(0, -0.07f);
+        bl.quadTo(0.5f, -0.17f, 1, 0);
+        bl.quadTo(0.62f, 0.04f, 0.42f, 0.13f);
+        bl.lineTo(0.46f, 0.05f);
+        bl.lineTo(0.18f, 0.12f);
+        bl.lineTo(0, 0.08f);
+        bl.close();
+        bloodBlade = bl;
+        bladeGrad = Grad.linear(0, 0, 1, 0, new int[]{0x99200408, 0xf0580814, 0xff8a1426, 0xffd8485e}, new float[]{0, 0.45f, 0.85f, 1});
+        Path hn = new Path();
+        for (int s = -1; s <= 1; s += 2) {
+            hn.moveTo(s * 5, -7);
+            hn.quadTo(s * 15, -13, s * 13, -27);
+            hn.quadTo(s * 10.5f, -17, s * 1.5f, -10.5f);
+            hn.close();
+        }
+        bloodHorn = hn;
+        hornGrad = Grad.linear(0, -27, 0, -7, new int[]{0xffe0707e, 0xff8a1426, 0xff38050c}, new float[]{0, 0.35f, 1});
         headGlow = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xccbfe0ff, 0x558fa8ff, 0x008fa8ff}, new float[]{0, 0.18f, 0.5f, 1});
         inkHalo = Grad.radial(0, 0, 1, new int[]{0x6611142a, 0x3311142a, 0x0011142a}, new float[]{0.3f, 0.65f, 1});
     }
@@ -339,27 +380,112 @@ final class CometArt {
         }
     }
 
-    private final BloodStar bloodStar = new BloodStar();
-    private float bloodTilt;
-
-    /** 血遁的头：血晶星芒（见 BloodStar）顺着飞行方向微微倾斜，四周噼啪窜出电弧 */
+    /** 血遁的头：暗红血雾 → 血色强光 → 顺着速度拉长的白热亮核，外面一圈转动的六角血纹，四周噼啪窜出电弧 */
     private void bloodHeadAt(float x, float y, float vx, float vy, float t, float fade) {
-        float ga = p.ga * fade;
-        if (ga < 0.01f) return;
+        Bitmap art = ItemArt.blood;
+        if (art != null && !art.isRecycled()) {
+            bloodSpriteAt(art, x, y, vx, vy, t, fade);
+            return;
+        }
+        Canvas c = p.c;
+        float ga0 = p.ga;
+        p.ga = ga0 * fade;
+        p.glowCircle(x, y + 6, 38, bloodHalo, 1);
         float q = (float) Math.floor(t * 24);
+        // 血翼：两扇刀刃般的血晶翎，慢慢扇动，翎尖白热
+        float flap = (float) Math.sin(t * 8) * 0.22f;
+        for (int s = -1; s <= 1; s += 2) {
+            for (int k = 0; k < WING_BLADES.length; k++) {
+                float a = WING_BLADES[k][0] + flap * (1 - k * 0.2f);
+                float L = WING_BLADES[k][1] * (0.92f + 0.08f * Bolt.hash(k + s, q * 0.25f));
+                c.save();
+                c.translate(x, y + 5);
+                c.scale(s, 1);
+                c.rotate(deg(a));
+                c.translate(6, 0);
+                c.scale(L, L);
+                p.fillShader(bloodBlade, bladeGrad, 0.92f);
+                p.stroke(bloodBlade, 0xccc03048, 1.1f / L);
+                c.restore();
+            }
+        }
+
+        float flick = 0.85f + 0.15f * Bolt.hash(1.3f, q);
+        float R = 28 * flick;
+        p.glowCircle(x, y, R, bloodGlow, 1);
+        float ang = (float) Math.atan2(vy, vx);
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg(ang));
+        p.ovalFill(-3, 0, 10, 5, 0xfff8d8dc);
+        p.ovalFill(-8, 0, 14, 2.6f, 0xcce08894);
+        c.restore();
+        // 六角血纹（静态路径旋转缩放）
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg(t * 2.4f));
+        float hk = 0.8f + 0.2f * (float) Math.sin(t * 11);
+        c.scale(hk, hk);
+        p.stroke(bloodHex, 0xccb02038, 1.4f / hk);
+        c.restore();
+        // 电弧：三根，每 1/24 秒换一次形状和方向
+        for (int i = 0; i < 3; i++) {
+            float a = Bolt.hash(i * 3.1f, q) * Art.TAU;
+            float r1 = 22 + 16 * Bolt.hash(i + 7.7f, q);
+            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            Bolt.blood(p, x + ca * 6, y + sa * 6, x + ca * r1, y + sa * r1, 1.1f, 0.9f, i * 5.3f + q, t);
+        }
+        Art.sparkle(p, x, y, 11 * flick, 0xe6f0b0ba);
+        // 两只血角（画在最上面）
+        c.save();
+        c.translate(x, y - 2);
+        c.scale(1.25f, 1.25f);
+        p.fillShader(bloodHorn, hornGrad, 1);
+        p.stroke(bloodHorn, 0xff24040a, 1.1f);
+        c.restore();
+        p.ga = ga0;
+    }
+
+    private final Paint bloodPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint bloodAdd = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final RectF bloodDst = new RectF();
+    private float bloodTilt;
+    private static final float BLOOD_S = 0.19f; // 贴图像素 → 游戏单位（星芒约 110 宽，血色飘带垂在身后和拖尾连成一体）
+
+    /** 贴图版血遁头：用户的晶刺 + 血色飘带原画，星芒中心就是彗星头的位置；顺着飞行方向微微倾斜，呼吸般起伏，边缘泛血光，周围仍有电弧噼啪 */
+    private void bloodSpriteAt(Bitmap art, float x, float y, float vx, float vy, float t, float fade) {
+        Canvas c = p.c;
+        float ga0 = p.ga;
+        p.ga = ga0 * fade;
+        float q = (float) Math.floor(t * 24);
+        p.glowCircle(x, y + 10, 46, bloodHalo, 1);
+        float flick = 0.88f + 0.12f * Bolt.hash(1.3f, q);
+        p.glowCircle(x, y, 30 * flick, bloodGlow, 1);
         float want = (float) Math.atan2(vx, -Math.min(-40f, vy)); // 0 = 正上
         want = Math.max(-0.6f, Math.min(0.6f, want));
         bloodTilt += (want - bloodTilt) * 0.25f;
-        bloodStar.draw(p.c, x, y, bloodTilt, t, ga);
-        float ga0 = p.ga;
-        p.ga = ga;
+        float pulse = 1 + 0.045f * (float) Math.sin(t * 9) + 0.02f * (flick - 0.88f) * 8;
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg(bloodTilt));
+        c.scale(pulse, pulse);
+        float s = BLOOD_S;
+        bloodDst.set(-ItemArt.BLOOD_AX * s, -ItemArt.BLOOD_AY * s, (ItemArt.BLOOD_W - ItemArt.BLOOD_AX) * s, (ItemArt.BLOOD_H - ItemArt.BLOOD_AY) * s);
+        bloodPaint.setAlpha(Pen.clamp255(ga0 * fade));
+        c.drawBitmap(art, null, bloodDst, bloodPaint);
+        // 再叠一层叠加的辉光：亮部更亮，暗夜里像在发光
+        if (bloodAdd.getXfermode() == null) bloodAdd.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD));
+        bloodAdd.setAlpha(Pen.clamp255(0.34f * ga0 * fade * (0.8f + 0.2f * flick)));
+        c.drawBitmap(art, null, bloodDst, bloodAdd);
+        c.restore();
         // 电弧：两根，每 1/24 秒换一次形状和方向
         for (int i = 0; i < 2; i++) {
             float a = Bolt.hash(i * 3.1f, q) * Art.TAU;
-            float r1 = 30 + 22 * Bolt.hash(i + 7.7f, q);
+            float r1 = 26 + 20 * Bolt.hash(i + 7.7f, q);
             float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            Bolt.blood(p, x + ca * 10, y + sa * 10, x + ca * r1, y + sa * r1, 1.1f, 0.9f, i * 5.3f + q, t);
+            Bolt.blood(p, x + ca * 8, y + sa * 8, x + ca * r1, y + sa * r1, 1.1f, 0.9f, i * 5.3f + q, t);
         }
+        Art.sparkle(p, x, y, 9 * flick, 0xe6f0b0ba);
         p.ga = ga0;
     }
 

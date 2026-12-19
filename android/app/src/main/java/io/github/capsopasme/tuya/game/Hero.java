@@ -35,8 +35,6 @@ public final class Hero {
     public double bounceY;
     public double belly, bellyV, b2, b2V; // 肚子 / 肚皮两层弹簧
     public double look, armPose, stretch, spin, scale = 1;
-    /** 虫洞演出：> 0 时画面按 scale / spin 缩放旋转（被吸进去 / 被吐出来） */
-    public double warp;
     /** 血遁散去后小海星从墨粉里重新“聚形”弹出来的剩余秒数（画面用，> 0 时小海星从小弹回正常大小） */
     public double appear;
     public double shield;
@@ -85,7 +83,6 @@ public final class Hero {
         belly = bellyV = b2 = b2V = 0;
         look = armPose = stretch = spin = appear = 0;
         scale = 1;
-        warp = 0;
         shield = 0;
         shieldKind = 0;
         lean = leanV = roll = rollV = 0;
@@ -112,7 +109,7 @@ public final class Hero {
         x = o.x; y = o.y; prevY = o.prevY; vx = o.vx; vy = o.vy; px = o.px; py = o.py;
         facing = o.facing; state = o.state; stateT = o.stateT; bounceT = o.bounceT; bounceY = o.bounceY; shootT = o.shootT;
         shootCd = o.shootCd; aim = o.aim; belly = o.belly; bellyV = o.bellyV; b2 = o.b2; b2V = o.b2V;
-        look = o.look; armPose = o.armPose; stretch = o.stretch; spin = o.spin; scale = o.scale; appear = o.appear; warp = o.warp;
+        look = o.look; armPose = o.armPose; stretch = o.stretch; spin = o.spin; scale = o.scale; appear = o.appear;
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;
         roll = o.roll; rollV = o.rollV; spinDir = o.spinDir; axis = o.axis; glide = o.glide;
         glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;

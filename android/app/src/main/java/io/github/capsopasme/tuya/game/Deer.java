@@ -79,8 +79,6 @@ public final class Deer {
     public int hp, maxHp;
     public double hpShown, flash, recoil, hurtT = 99;
     public boolean rage;
-    /** 这一战到现在为止没被普攻（子弹 / 恐龙火球）打中过——打败它时有额外奖励（见 Game.deerPureReward） */
-    public boolean pure;
     public int hearts, maxHearts;
     /** 正在放的招式（本体动作用；-1 = 没有）和出手后的秒数 */
     public int cast = -1;
@@ -142,21 +140,6 @@ public final class Deer {
         return phase != NONE;
     }
 
-    /** 正在放大招 / 分身 / 倒悬 / 时轮 / 水波这类大动作（虫洞不在这时候开，开着的也合上） */
-    public boolean bigMove() {
-        return ultT >= 0 || split >= 0 || mirrorT >= 0 || spirit.wheelT >= 0 || spirit.flipT >= 0;
-    }
-
-    /** 喘气的空档：没在放大动作、场上没有它放出来的东西，而且离下一招还有一会儿（或者正力竭） */
-    public boolean calm() {
-        if (phase != FIGHT || bigMove()) return false;
-        if (tired > 0) return true;
-        if (atkCd < 1.3) return false;
-        for (Stroke s : strokes) if (s.on) return false;
-        for (Fly f : flies) if (f.on && !f.dark) return false;
-        return true;
-    }
-
     /** 大招期间风由它接管 */
     boolean stormy() {
         return ultT >= 0 || spirit.wheelT >= 0;
@@ -167,7 +150,6 @@ public final class Deer {
         phase = ENTER;
         maxHp = hp = g.chill ? 95 : 130;
         hpShown = hp;
-        pure = true;
         // 神木来得早（第二颗球就能进），比岩浆末世多给一颗心
         maxHearts = hearts = (g.chill ? C.BOSS_HEARTS_CHILL : C.BOSS_HEARTS) + 1;
     }
@@ -560,7 +542,7 @@ public final class Deer {
             }
             double px = f.x, py = f.y;
             if (f.dark) { // 墨蝶：慢慢扑向主角，越飞越往下
-                double ex = hx - f.x, ey = hy - f.y, len = Math.max(1, C.hyp(ex, ey));
+                double ex = hx - f.x, ey = hy - f.y, len = Math.max(1, Math.hypot(ex, ey));
                 f.vx += (ex / len * 170 + Math.sin(f.t * 9 + f.p1) * 160 - f.vx * 0.9) * dt;
                 f.vy += (ey / len * 120 + Math.cos(f.t * 7 + f.p2) * 110 + 60 - f.vy * 0.9) * dt;
                 f.x += f.vx * dt;
@@ -580,7 +562,7 @@ public final class Deer {
                 f.on = false;
                 continue;
             }
-            if (f.t < 0.5 || d.state != Hero.NORMAL || C.hyp(f.x - hx, f.y - hy) >= FLY_R + C.HALF_W * 0.6) continue;
+            if (f.t < 0.5 || d.state != Hero.NORMAL || Math.hypot(f.x - hx, f.y - hy) >= FLY_R + C.HALF_W * 0.6) continue;
             if (f.dark) {
                 if (d.inv <= 0 && d.shield <= 0) {
                     f.on = false;

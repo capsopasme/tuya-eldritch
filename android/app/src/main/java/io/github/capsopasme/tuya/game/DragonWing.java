@@ -15,14 +15,13 @@ public final class DragonWing {
     private DragonWing() {}
 
     /** 翅膀整体放大（画面里按这个倍数画，翅尖特效也按它算位置） */
-    public static final float K = 1.08f;
+    public static final float K = 1.22f;
 
-    // 一只右翅膀的“摊平”姿态（照着用户原画的剪影）：肩（0,0）→ 肘 → 腕高高扬起，腕上四根指骨撑开翼膜——
-    // 前缘那根向上挑出一只钩尖，后面三根一根比一根垂得低，翼膜像斗篷一样挂下来；翼根贴着腰
-    public static final float[] EL = {18, -21}, WR = {43, -41}, ROOT = {10, 57};
-    public static final float[][] TIPS = {{116, -75}, {123, 14}, {104, 104}, {54, 70}};
+    // 一只右翅膀的“摊平”姿态：肩（0,0）→ 肘 → 腕，腕上四根指骨撑开翼膜，前缘一根最长；翼根（身体侧后方）
+    public static final float[] EL = {27, -22}, WR = {64, -32}, ROOT = {8, 46};
+    public static final float[][] TIPS = {{114, -66}, {127, -16}, {109, 30}, {76, 58}};
     /** 翅缘凹口（相邻翼尖中点往内收）的基础收进比例；前三个朝腕收，最后一个朝身体收 */
-    private static final float[] PULL = {0.40f, 0.36f, 0.33f, 0.24f};
+    private static final float[] PULL = {0.47f, 0.46f, 0.36f, 0.31f};
     private static final float[] BODY_PT = {30, 0};
 
     // 输出数组布局（float[O_N]）：每个点占 2 格（x, y）

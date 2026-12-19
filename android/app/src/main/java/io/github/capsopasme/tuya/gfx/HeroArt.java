@@ -99,7 +99,7 @@ public final class HeroArt {
                 dy = lerp(dy, (float) Math.sin(aim), shootK);
                 len = ARM_LEN + 3 * shootK;
             }
-            float n = (float) Pen.hyp(dx, dy);
+            float n = (float) Math.hypot(dx, dy);
             if (n == 0) n = 1;
             g.sides[i][0] = (dx / n) * len * sxA;
             g.sides[i][1] = by + (dy / n) * len * syB;
@@ -683,7 +683,7 @@ public final class HeroArt {
         g.sides[1][1] = lerp(g.sides[1][1], by + (float) Math.sin(-0.98f) * (ARM_LEN + 4) * syB, k);
         g.sides[0][0] = lerp(g.sides[0][0], -(float) Math.cos(0.8f) * ARM_LEN * 0.74f * sxA, k);
         g.sides[0][1] = lerp(g.sides[0][1], by + (float) Math.sin(0.8f) * ARM_LEN * 0.74f * syB, k);
-        float len = (float) Pen.hyp(g.top[0], g.top[1] - by);
+        float len = (float) Math.hypot(g.top[0], g.top[1] - by);
         g.top[0] = lerp(g.top[0], (float) Math.sin(-0.28f) * len, k);
         g.top[1] = lerp(g.top[1], by - (float) Math.cos(-0.28f) * len, k);
         g.legs[0][0] = lerp(g.legs[0][0], -fx * 0.5f, k);
@@ -1285,7 +1285,7 @@ public final class HeroArt {
             c.translate(0, 24);
             extraScale = pop;
         }
-        if (st == Hero.BLACKHOLE || st == Hero.ABDUCTED || d.warp > 0) {
+        if (st == Hero.BLACKHOLE || st == Hero.ABDUCTED) {
             float sc = Math.max(0.01f, (float) d.scale);
             c.translate(0, -24);
             c.rotate(deg((float) d.spin));

@@ -459,7 +459,7 @@ final class JadeArt {
         hull.rewind();
         for (int i = 0; i <= n; i++) hull.addCircle(vx[i], vy[i], vh[i] + extra, Path.Direction.CCW);
         for (int i = 0; i < n; i++) {
-            float dx = vx[i + 1] - vx[i], dy = vy[i + 1] - vy[i], len = (float) Pen.hyp(dx, dy);
+            float dx = vx[i + 1] - vx[i], dy = vy[i + 1] - vy[i], len = (float) Math.hypot(dx, dy);
             if (len < 1e-3f) continue;
             float nx = -dy / len, ny = dx / len, a = vh[i] + extra, b = vh[i + 1] + extra;
             hull.moveTo(vx[i] + nx * a, vy[i] + ny * a);
@@ -481,7 +481,7 @@ final class JadeArt {
         for (int i = 0; i <= VSEG; i++) {
             int i0 = Math.max(0, i - 1), i1 = Math.min(VSEG, i + 1);
             float dx = vx[i1] - vx[i0], dy = vy[i1] - vy[i0];
-            float len = (float) Pen.hyp(dx, dy);
+            float len = (float) Math.hypot(dx, dy);
             vnx[i] = len < 1e-3f ? 0 : -dy / len;
             vny[i] = len < 1e-3f ? 1 : dx / len;
         }
@@ -1690,7 +1690,7 @@ final class JadeArt {
         float flap = 0.22f + 0.78f * Math.abs(sin(t * (f.dark ? 17 : 12) + i * 1.7f));
         float tilt = clamp((float) f.vx * 0.12f, -32, 32);
         float a = clamp((float) (f.life - f.t) / 0.4f, 0, 1);
-        float sp = (float) Pen.hyp(f.vx, f.vy);
+        float sp = (float) Math.hypot(f.vx, f.vy);
         if (sp > 1) {
             float ux = (float) f.vx / sp, uy = (float) f.vy / sp;
             for (int k = 1; k <= 4; k++)
@@ -1805,7 +1805,7 @@ final class JadeArt {
             p.glowOval((x0 + x1) / 2, y1, w * 0.7f, 90, Grad.glow(0xc8ffe8), 0.55f * lift);
         }
         // 风丝和叶子：照着风实际吹过的距离走，方向就是风向
-        float sp = (float) Pen.hyp(wx, wy);
+        float sp = (float) Math.hypot(wx, wy);
         if (k > 0.06f && sp > 1) {
             float ux = wx / sp, uy = wy / sp;
             for (int i = 0; i < 28; i++) {
