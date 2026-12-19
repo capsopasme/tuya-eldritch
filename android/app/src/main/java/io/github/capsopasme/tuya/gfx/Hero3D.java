@@ -264,19 +264,19 @@ final class Hero3D {
     /** 包围球：身体中心到最远的手臂尖 / 眼睛 / 肚子 + 余量 */
     private static float boundR(HeroArt.Geom g, float ex, float re) {
         float r = 26;
-        r = Math.max(r, (float) Math.hypot(g.top[0], g.top[1] - g.by) + 9.5f);
+        r = Math.max(r, (float) Pen.hyp(g.top[0], g.top[1] - g.by) + 9.5f);
         for (int i = 0; i < 2; i++) {
-            r = Math.max(r, (float) Math.hypot(g.sides[i][0], g.sides[i][1] - g.by) + 9.5f);
-            r = Math.max(r, (float) Math.hypot(g.legs[i][0], g.legs[i][1] - g.by) + 9.5f);
+            r = Math.max(r, (float) Pen.hyp(g.sides[i][0], g.sides[i][1] - g.by) + 9.5f);
+            r = Math.max(r, (float) Pen.hyp(g.legs[i][0], g.legs[i][1] - g.by) + 9.5f);
         }
         r = Math.max(r, Math.max(9.5f * g.syB + Math.abs(g.b2) * 4.5f + 10 * Math.max(g.syB, 0.85f) + 2, 13.2f * g.sxB * 1.25f + 2));
-        r = Math.max(r, (float) Math.hypot(ex, 5 * g.syB) + re + 14);
+        r = Math.max(r, (float) Pen.hyp(ex, 5 * g.syB) + re + 14);
         return r + 1.5f;
     }
 
     private static void packArm(float[] u, int aIdx, int sIdx, float tx, float ty, float by, float r2) {
         float bax = tx, bay = ty - by;
-        float L = Math.max(1e-3f, (float) Math.hypot(bax, bay));
+        float L = Math.max(1e-3f, (float) Pen.hyp(bax, bay));
         float rr = 12.5f - r2;
         float sinA = Math.min(0.95f, rr / L);
         float cosA = (float) Math.sqrt(Math.max(0.05f, 1f - sinA * sinA));

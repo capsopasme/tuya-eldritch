@@ -182,7 +182,7 @@ public final class Jade {
 
     /** 风有多大 0..1（画面用） */
     public double windK() {
-        return Math.min(1, Math.hypot(wind / WIND_MAX, up));
+        return Math.min(1, C.hyp(wind / WIND_MAX, up));
     }
 
     void start(Game g, int from) {
@@ -411,7 +411,7 @@ public final class Jade {
         d.vx = 0;
     }
 
-    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图。返回 true = 这就是最后一落（主角要定格，见 Game.exitHold） */
+    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图。返回 true = 这就是最后一落（主角切进慢动作，见 Game.exitSlow） */
     boolean bloomLand(Game g, double y) {
         if (!finalFall || finalT >= 0) return false;
         finalT = 0;
@@ -492,7 +492,10 @@ public final class Jade {
         age += dt;
         dewT += dt;
         strikeT += dt;
-        for (Platform p : g.platforms) if (p.grow < 1) p.grow = Math.min(1, p.grow + dt * 3.2);
+        for (int i = 0, n = g.platforms.size(); i < n; i++) { // 每一步都走：用下标，不建迭代器
+            Platform p = g.platforms.get(i);
+            if (p.grow < 1) p.grow = Math.min(1, p.grow + dt * 3.2);
+        }
         if (bloomT >= 0) {
             bloomT += dt;
             wind *= Math.exp(-4 * dt);
@@ -503,7 +506,7 @@ public final class Jade {
             if (finalFall && finalT < 0) {
                 d.x += (finalX - d.x) * Math.min(1, 7 * dt); // 轻轻飘到台阶正上方
                 d.vx = 0;
-                if (bloomT > LAND_T + 2) bloomLand(g, d.y); // 万一没踩上：别卡在这
+                if (bloomT > LAND_T + 2 && bloomLand(g, d.y)) g.exitSlowBegin(); // 万一没踩上：别卡在这
             }
             if (finalT >= 0) {
                 finalT += dt;
@@ -720,7 +723,7 @@ public final class Jade {
             double gm = sp.wheelG();
             d.vy += C.GRAVITY * gm * dt;
             y += d.vy * dt;
-            double ex = x - cx, ey = y - cy, dist = Math.hypot(ex, ey);
+            double ex = x - cx, ey = y - cy, dist = C.hyp(ex, ey);
             if (dist > rr) {
                 x = cx + ex / dist * rr;
                 y = cy + ey / dist * rr;
@@ -1294,7 +1297,7 @@ public final class Jade {
                 if (rideT <= 0) return;
             }
         }
-        for (Thorn t : thorns) if (t.on && Math.hypot(wrapDx(t.x, cx), t.y - cy) < 42) smash(g, t);
+        for (Thorn t : thorns) if (t.on && C.hyp(wrapDx(t.x, cx), t.y - cy) < 42) smash(g, t);
         if (rideT <= 0) burstBall(g);
     }
 

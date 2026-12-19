@@ -792,7 +792,7 @@ final class Art {
         c.translate(x, y);
         if (m.dead) c.rotate(deg((float) m.rot));
         float lx = heroX - x, ly = heroY - y;
-        float ll = (float) Math.hypot(lx, ly);
+        float ll = (float) Pen.hyp(lx, ly);
         if (ll == 0) ll = 1;
         float lookX = m.dead ? 0 : lx / ll, lookY = m.dead ? 0 : ly / ll;
         boolean flash = m.flash > 0;

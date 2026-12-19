@@ -54,7 +54,7 @@ public final class Scene {
         dinoSprite.initResources(res);
         themes.jade.initResources(res);
         themes.initResources(res);
-        ItemArt.init(res);
+        ItemArt.init();
     }
 
     /** Android 12+（API 31）GPU 景深模糊节点：仅在进入岩浆末世与 Boss 斩杀演出期间激活，日常帧零额外开销 */
@@ -121,6 +121,7 @@ public final class Scene {
         hero.prewarm();
         comet.prewarm();
         waves.prewarm();
+        warpArt.prewarm();
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -138,6 +139,8 @@ public final class Scene {
     }
 
     private int warmLeft = 2;
+    private final WarpArt warpArt = new WarpArt();
+    private final io.github.capsopasme.tuya.game.Warp warmWarp = new io.github.capsopasme.tuya.game.Warp();
 
     /**
      * 着色器预热：菜单的头两帧，在画面中央用几乎看不见的透明度（1/255）把所有道具、飞翼、飞龙、护盾、火球、水墨特效、闪现、彗星各画一遍，
@@ -153,6 +156,14 @@ public final class Scene {
         c.save();
         enterLogical(c);
         float x = v.W / 2, y = v.H / 2, t = 1.3f;
+        warmWarp.on = true;
+        warmWarp.t = 1;
+        warmWarp.x = x;
+        warmWarp.y = y;
+        for (int k = 0; k < 2; k++) {
+            warmWarp.kind = k;
+            warpArt.draw(c, warmWarp, t, 1.2f / 255);
+        }
         Art.wingItem(p, false, x, y, t);
         Art.wingItem(p, true, x, y, t);
         Art.lifeItem(p, x, y, t);
@@ -991,7 +1002,7 @@ public final class Scene {
                 gy = cy + (b - 0.5f) * h * 0.9f;
             }
             // 崩落顺序：沿冲击波来的方向，近的一侧先掉（和本体的剥落边缘对齐）
-            float q = radial ? Math.min(1, (float) Math.hypot(gx - cx, gy - cy) / half) : clamp(((gx - cx) * ux + (gy - cy) * uy) / half * 0.5f + 0.5f, 0, 1);
+            float q = radial ? Math.min(1, (float) Pen.hyp(gx - cx, gy - cy) / half) : clamp(((gx - cx) * ux + (gy - cy) * uy) / half * 0.5f + 0.5f, 0, 1);
             float rel = 0.03f + 0.22f * q + 0.05f * c2;
             float s = age - rel;
             float r0 = 1.6f + 4.2f * e * e + 1.2f * c2;
@@ -1341,7 +1352,7 @@ public final class Scene {
     /** 龙息火球：外焰 + 内焰 + 白芯，拖着一道火痕 */
     void fireball(float x, float y, float vx, float vy) {
         Pen p = pen;
-        float v = (float) Math.hypot(vx, vy);
+        float v = (float) Pen.hyp(vx, vy);
         float dx = v > 0 ? -vx / v : 0, dy = v > 0 ? -vy / v : 1;
         p.line(x, y, x + dx * 26, y + dy * 26, 0x99ff6a2a, 9);
         p.line(x, y, x + dx * 16, y + dy * 16, 0xccffc23a, 5);
@@ -1426,7 +1437,7 @@ public final class Scene {
         if (vigD == null) vigD = Grad.radial(0, 0, 1, new int[]{0x00300800, 0x00300800, 0x8c3a0c02, 0xf2180400}, new float[]{0, 0.42f, 0.78f, 1});
         RadialGradient vigG = dragonCine ? vigD : this.vigG;
         float cx = (v.x0 + v.x1) / 2, cy = (v.y0 + v.y1) / 2;
-        float R = (float) Math.hypot(v.x1 - v.x0, v.y1 - v.y0) * 0.5f;
+        float R = (float) Pen.hyp(v.x1 - v.x0, v.y1 - v.y0) * 0.5f;
         float beat = 0.88f + 0.12f * (float) Math.sin(clock * 14);
         float r = R * (1.05f - 0.3f * k);
         p.setShade(vigG, Pen.clamp255(k * beat));
@@ -1783,6 +1794,12 @@ public final class Scene {
         if (CometArt.visible(g, d, now)) {
             boolean act = Hero.comet(d.state);
             comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot);
+        }
+        if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
+            c.save();
+            c.translate(0, cam);
+            warpArt.draw(c, g.warp, (float) clock, 1);
+            c.restore();
         }
         doodler(d, a, g.theme == C.TH_LAVA);
         effects(c, g.fx, true, top, bot);

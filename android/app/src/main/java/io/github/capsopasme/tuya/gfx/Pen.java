@@ -432,6 +432,11 @@ public final class Pen {
         return a <= 0 ? 0 : a >= 1 ? 255 : (int) (a * 255f + 0.5f);
     }
 
+    /** 平面距离（Math.hypot 走 StrictMath 软件实现，慢一个数量级；画面里的数都很小，直接 sqrt，结果一样） */
+    public static double hyp(double x, double y) {
+        return Math.sqrt(x * x + y * y);
+    }
+
     public static float clamp(float v, float a, float b) {
         return v < a ? a : v > b ? b : v;
     }

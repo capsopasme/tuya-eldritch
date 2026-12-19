@@ -30,7 +30,13 @@ public final class Fx {
     /** 钉在屏幕上：跟着镜头一起走（Boss 停在屏幕上方，打在它身上的特效不能被镜头甩开） */
     public boolean pin;
     public String txt;
-    public final Hero d = new Hero(); // 残影用的姿态快照
+    /** 残影用的姿态快照：只有残影（GHOST）才用，第一次用到时才建（几百个特效对象不必各背一个 Hero） */
+    public Hero d;
+
+    Hero ghost() {
+        if (d == null) d = new Hero();
+        return d;
+    }
 
     void clear() {
         x = y = vx = vy = r = life = max = delay = 0;

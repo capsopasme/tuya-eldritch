@@ -68,8 +68,11 @@ public final class C {
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
     public static final int THEMES = 9;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
-    /** 神木退场最后一落：主角定格在台阶上，等换图的涟漪扩散到这个比例（0..1）再动 */
-    public static final double EXIT_HOLD_RIPPLE = 0.7;
+    /**
+     * 神木退场最后一落：脚一沾台阶照常弹起，但主角进入慢动作（EXIT_SLOW 倍速，EXIT_SLOW_IN 真实秒里切进去），
+     * 涟漪照常速扩散；换图涟漪走到 EXIT_SLOW_HALF（时间的比例）时恢复常速，最后 EXIT_SLOW_OUT 真实秒平滑提速
+     */
+    public static final double EXIT_SLOW = 0.2, EXIT_SLOW_IN = 0.07, EXIT_SLOW_OUT = 0.2, EXIT_SLOW_HALF = 0.5;
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
@@ -290,6 +293,11 @@ public final class C {
     }
 
     /** 左右循环屏幕下 a 相对 b 的水平偏移（取最短路径） */
+    /** 平面距离。Math.hypot 为了防溢出走 StrictMath 软件实现，比 sqrt 慢一个数量级；游戏里的数都很小，直接 sqrt，结果一样 */
+    public static double hyp(double x, double y) {
+        return Math.sqrt(x * x + y * y);
+    }
+
     public static double wrapDx(double a, double b) {
         double d = a - b;
         if (d > W / 2) d -= W;

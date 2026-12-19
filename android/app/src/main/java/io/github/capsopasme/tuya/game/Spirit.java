@@ -123,7 +123,7 @@ public final class Spirit {
         petalOy = oy;
         int per = (rage ? 9 : 8) - (g.chill ? 2 : 0), k = 0;
         double ex = wrapDx(g.dd.x, ox), ey = g.dd.y - C.CENTER - g.camY - oy;
-        double aim = clamp(Math.atan2(ey, ex), 0.3 * C.PI, 0.7 * C.PI), dist = Math.hypot(ex, ey);
+        double aim = clamp(Math.atan2(ey, ex), 0.3 * C.PI, 0.7 * C.PI), dist = C.hyp(ex, ey);
         double step = 0.86 * C.PI / per;
         for (Petal p : petals) p.on = false;
         for (int b = 0; b < PETAL_BURSTS; b++) {
@@ -227,7 +227,7 @@ public final class Spirit {
             double r = PETAL_R0 + p.v * tau, th = p.th + p.om * tau;
             p.x = petalOx + Math.cos(th) * r;
             p.y = petalOy + Math.sin(th) * r;
-            if (tau > 0.25 && Math.hypot(wrapDx(p.x, hx), p.y - hy) < PETAL_R + C.HALF_W * 0.55
+            if (tau > 0.25 && C.hyp(wrapDx(p.x, hx), p.y - hy) < PETAL_R + C.HALF_W * 0.55
                     && g.dd.inv <= 0 && g.dd.shield <= 0) {
                 g.deerHit(wrapDx(hx, p.x) >= 0 ? 1 : -1);
             }

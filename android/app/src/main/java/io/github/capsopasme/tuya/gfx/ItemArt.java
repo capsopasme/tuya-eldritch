@@ -1,45 +1,47 @@
 package io.github.capsopasme.tuya.gfx;
 
-import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.util.Log;
 
-import io.github.capsopasme.tuya.R;
-
 /**
- * 两个顶级道具（炽焰飞龙 / 暗红血铠）的贴图：用户的 Gemini 原画，由 tools/item_art/build_items.py 处理成透明底。
- * 后台线程解码；没解出来（或内存不够）时各自退回原来的矢量画法，所以这里的 Bitmap 随时可能还是 null。
+ * 两个顶级道具（炽焰飞龙 / 暗红血铠）的小图：星空凝视彩蛋里，虚空之主的角膜上要倒映出它们。
+ * 不再用贴图——开局时在后台线程把矢量的 FireDragon / BloodStar 各画一张到离屏位图上（软件画布，只画一次）。
+ * 没画好之前这里的 Bitmap 是 null，用的地方自己退回空的倒影。
  */
 final class ItemArt {
     private static final String TAG = "ItemArt";
+    /** 飞龙小图：宽 DRAGON_PX，翼展正好占满；血晶小图：宽 BLOOD_PX */
+    static final int DRAGON_PX = 180, BLOOD_PX = 150;
 
-    /** 飞龙：715×960，头朝上、翅膀横向展开；锚点 = 肩（翅膀的根）；嘴 = 头尖下面一点（火从这里喷出来） */
-    static final float DRAGON_W = 715, DRAGON_H = 960, DRAGON_AX = 360, DRAGON_AY = 250, DRAGON_MX = 362, DRAGON_MY = 100;
-    /** 龙焰：3×3 图集，每格 256，火焰向右；口在格子的 (0.17, 0.47) */
-    static final int FLAME_CELL = 256;
-    static final float FLAME_MX = 0.17f, FLAME_MY = 0.47f;
-    /** 血晶：577×960，头朝上；锚点 = 星芒的中心 */
-    static final float BLOOD_W = 577, BLOOD_H = 960, BLOOD_AX = 297, BLOOD_AY = 232;
-
-    static volatile Bitmap dragon, flame, blood;
+    static volatile Bitmap dragon, blood;
     private static boolean loading;
 
-    static void init(Resources res) {
+    static void init() {
         synchronized (ItemArt.class) {
-            if (loading || res == null) return;
+            if (loading) return;
             loading = true;
         }
         Thread t = new Thread(() -> {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inScaled = false;
-            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             try {
-                dragon = BitmapFactory.decodeResource(res, R.drawable.dragon_body, o);
-                flame = BitmapFactory.decodeResource(res, R.drawable.dragon_flame, o);
-                blood = BitmapFactory.decodeResource(res, R.drawable.blood_crystal, o);
+                // 飞龙：翼展约 ±175（含火舌）、头到尾锋约 -130 .. +180；倒影里不喷火（left = 0）
+                float k = DRAGON_PX / 360f;
+                Bitmap d = Bitmap.createBitmap(DRAGON_PX, Math.round(330 * k), Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(d);
+                c.translate(DRAGON_PX / 2f, 140 * k);
+                c.scale(k, k);
+                new FireDragon().draw(c, 3.3f, 1.2f, 0, 1, 0, 0, 0, 1, true, true, true);
+                dragon = d;
+                // 血晶：镰刃约 ±78，星芒顶 -60，飘带垂到 +150
+                float kb = BLOOD_PX / 170f;
+                Bitmap b = Bitmap.createBitmap(BLOOD_PX, Math.round(225 * kb), Bitmap.Config.ARGB_8888);
+                Canvas cb = new Canvas(b);
+                cb.translate(BLOOD_PX / 2f, 66 * kb);
+                cb.scale(kb, kb);
+                new BloodStar().draw(cb, 0, 0, 0, 3.4f, 1);
+                blood = b;
             } catch (Throwable e) {
-                Log.w(TAG, "道具贴图解码失败，用矢量画法", e);
+                Log.w(TAG, "道具小图没画出来", e);
             }
         }, "item-art");
         t.setPriority(Thread.MIN_PRIORITY);

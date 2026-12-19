@@ -593,7 +593,7 @@ public final class EldritchArt {
         float t = (float) g.lavaEnterT;
         float cx = clamp((float) g.themeX, 40f, v.W - 40f);
         float cy = clamp((float) g.themeY, 60f, v.H - 60f);
-        float maxR = (float) Math.hypot(v.W, v.H) + 80f;
+        float maxR = (float) Pen.hyp(v.W, v.H) + 80f;
 
         float rad, invFade, edgeW, expand;
         if (t < 0.24f) {
