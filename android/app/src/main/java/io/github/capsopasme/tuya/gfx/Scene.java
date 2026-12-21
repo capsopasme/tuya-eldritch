@@ -46,6 +46,7 @@ public final class Scene {
     private final BossArt bossArt = new BossArt(pen, eldritch);
     private final DinoSprite dinoSprite = new DinoSprite();
     private final Burn burn = new Burn();
+    private final SlimeSplash slimeSplash = new SlimeSplash();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
 
@@ -1796,6 +1797,9 @@ public final class Scene {
             c.translate(0, cam);
             warpArt.draw(c, g.warp, (float) clock, 1);
             c.restore();
+        }
+        if (hero.skin == HeroArt.SKIN_SLIME || !frozen) {
+            slimeSplash.updateAndDraw(p, d, ix(d.px, d.x, a), ix(d.py, d.y, a), hero.skin == HeroArt.SKIN_SLIME && hero.use3d, frozen);
         }
         doodler(d, a, g.theme == C.TH_LAVA);
         effects(c, g.fx, true, top, bot);

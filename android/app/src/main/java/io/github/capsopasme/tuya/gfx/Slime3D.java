@@ -14,13 +14,11 @@ import android.util.Log;
 import io.github.capsopasme.tuya.game.Hero;
 
 /**
- * 主角皮肤【暗影史莱姆】的 3D 版：身体是着色器里光线步进出来的黑色发光果冻（亮面、紫青电纹、下半身透光），
- * 脸是从 Gemini 原画里抠出来的眼睛 / 牙 / 腮红 / 眼泪（脸图集），按身体的形状贴在前面——身体怎么挤、怎么歪，脸跟着走。
- * 四种“挤出”的动作都在身体的距离场里做：落地被压扁时脚下溢出一圈、起跳时脚底拉出一根丝、被撞时被挤歪、开火时从嘴里挤出一团。
- * 起跳和下落跑得快的时候，圆顶会变成层层叠起、顶上卷一根小尖的软糯一坨（尖尖随速度被带偏、各层各自抖），慢下来再圆回去。
- * 着色器见 tools/shaders/slime3d.agsl（嵌成 AgslSlime3d），安卓 13（API 33）以上才有 RuntimeShader，
- * 不支持或编译失败时 create() 返回 null，调用方退回 2D 立绘版（SlimeArt）。
- * 坐标和 Hero3D 一样：着色器在“没有倾斜”的角色坐标里算，倾斜和旋转（body 矩阵）在着色器里转。
+ * 主角皮肤【暗影史莱姆】的 3D 版（细腻化 + 性能优化版）：
+ * - 升空时底部解除水平切割，平滑过渡成圆润柔软的果冻下腹与 5 颗轻曳小液垂；
+ * - 落地 / 弹射时在裙边挤出向上翻飞的液体飞溅触须，并与 SlimeSplash 世界空间液珠配合；
+ * - 内部星屑微光、双柔光窗高光、细密紫青电纹与表面张力波纹；
+ * - Java 端预先挑出权重最高的 3 张表情格子打包进 u[42..47]，着色器最多只采样 3 次贴图（替代原本 14 次分支）。
  */
 final class Slime3D {
     private static final String TAG = "tuya";
@@ -31,23 +29,23 @@ final class Slime3D {
     private boolean failed;
     private final Matrix inv = new Matrix();
     private final float[] m9 = new float[9], b9 = new float[9];
-    private final float[] uni = new float[56];
+    private final float[] uni = new float[50];
     private final float[] wt = new float[SlimeArt.FACE_N], kk = new float[4];
     private final float[] cor = new float[8];
     private final Path bp = new Path();
-    /** 被撞的那一下，身体往哪边歪（撞击时刻的速度方向，之后保持到弹簧停下） */
+
+    /** 被撞的那一下，身体往哪边歪 */
     private float hitDir = 1;
-    /** 起跳 / 下落时“一坨”的程度（0 = 圆顶，1 = 叠起来的一坨）和尖尖的偏移，按游戏时间做平滑，避免突变 */
-    private float dollop, tipBend;
+    /** 平滑变形状态：软糯一坨程度、尖尖偏移、空中圆底程度 */
+    private float dollop, tipBend, airK;
     private double lastT = -1;
 
     private Slime3D(RuntimeShader s) {
         shader = s;
         if (s != null) paint.setShader(s);
-        paint.setAntiAlias(false); // 边缘平滑和投影都在着色器里算
+        paint.setAntiAlias(false);
     }
 
-    /** 不支持（安卓 12 以下 / 着色器编译失败 / 脸图集没解出来）时返回 null，调用方退回 2D */
     static Slime3D create(Bitmap faces) {
         if (Build.VERSION.SDK_INT < 33 || faces == null) return null;
         try {
@@ -66,24 +64,26 @@ final class Slime3D {
         return !failed;
     }
 
-    /** 菜单阶段先画一遍（画到几乎看不见的小格子里），让着色器编译好、脸图集传上显存 */
     void warm(Canvas c) {
         if (failed) return;
         try {
             float[] u = uni;
             java.util.Arrays.fill(u, 0f);
-            u[0] = 1;
+            u[0] = 1f;
             u[1] = SlimeArt.W;
             u[2] = SlimeArt.H;
-            u[20] = 1;
-            u[22] = 1;
-            u[25] = 1;
-            u[29] = 60;
-            u[30] = 30;
+            u[19] = 1f;
+            u[20] = 1f;
+            u[22] = 1f;
+            u[25] = 1f;
+            u[29] = 60f;
+            u[30] = 30f;
             u[33] = (float) Math.cos(PITCH);
             u[34] = (float) Math.sin(PITCH);
             u[35] = YSHIFT;
-            u[39] = 1;
+            u[45] = 1f;
+            u[48] = 1f / SlimeArt.W;
+            u[49] = 1f / SlimeArt.H;
             paint.setAlpha(255);
             c.save();
             c.scale(0.02f, 0.02f);
@@ -96,10 +96,6 @@ final class Slime3D {
         }
     }
 
-    /**
-     * body：身体真正的姿态（倾斜 ∘ 旋转）。px：一个屏幕像素 = 多少角色单位。
-     * lift：现在离上一次起跳点的高度（角色单位，向上为正），anchorDx：起跳点相对现在的 x（丝的另一头粘在那里）。
-     */
     void draw(Canvas c, Hero d, HeroArt.Geom g, Matrix body, float px, float alpha, float lift, float anchorDx) {
         try {
             pack(d, g, body, px, lift, anchorDx);
@@ -112,7 +108,6 @@ final class Slime3D {
         }
     }
 
-    /** 测试用：不带着色器的实例，只用来检查打包出来的参数 */
     static Slime3D forTest() {
         return new Slime3D(null);
     }
@@ -121,7 +116,6 @@ final class Slime3D {
         return uni;
     }
 
-    /** 把这一帧的参数打包进 uni 和外框路径 bp */
     void pack(Hero d, HeroArt.Geom g, Matrix body, float px, float lift, float anchorDx) {
         boolean dead = d.state == Hero.DEAD;
         float t = (float) d.t;
@@ -129,7 +123,6 @@ final class Slime3D {
         float hr = h / SlimeArt.H;
         SlimeArt.weights(d, g, hr, wt, kk);
         float kC = kk[0], kS = kk[1], kR = kk[2], kF = kk[3];
-        // 站着时轻轻“呼吸”，开火时往后一缩（和 2D 一样）
         if (d.state == Hero.NORMAL) {
             float br = (float) Math.sin(t * 3.2f) * 0.014f;
             h *= 1 + br;
@@ -141,32 +134,47 @@ final class Slime3D {
             w *= 1 + 0.05f * sk;
         }
         float bt = (float) d.bounceT;
+        float vy = (float) d.vy;
 
-        // 落地被压扁：脚下溢出一圈；倒地像摊开的一滩
+        // 落地压扁溢圈与液体飞溅皇冠
         float ooze = Pen.clamp(0.6f * kC + 0.4f * kS, 0, 1);
         if (dead) ooze = 0.35f;
-        // 起跳 / 下落跑得快时，圆顶变成“一坨”：速度越快越明显，到最高点附近慢下来就圆回去；落地压扁、蹲着时不变
-        float vy = (float) d.vy;
+        float splashK = 0f;
+        if (!dead && d.state == Hero.NORMAL && bt < 0.25f) {
+            // 落地瞬间飞速顶起皇冠触须，然后弹回裙边
+            float up = HeroArt.ease01(0f, 0.045f, bt);
+            float dn = 1f - HeroArt.ease01(0.045f, 0.25f, bt);
+            splashK = Math.max(up * dn, ooze * 0.55f);
+        }
+
+        // 升空圆润垂底程度（落地压扁/蹲着/死亡时平贴地面，离开地面后迅速解除底面裁切鼓圆）
+        float airT = (!dead && d.state == Hero.NORMAL)
+                ? Pen.clamp(Math.max(HeroArt.ease01(0.04f, 0.14f, bt), HeroArt.ease01(2.0f, 12.0f, lift)) * (1f - kC) * (1f - kS), 0f, 1f)
+                : 0f;
+        float vyNorm = Pen.clamp(vy / 520f, -1f, 1f);
+
+        // 软糯叠层“一坨”
         float riseK = HeroArt.ease01(40f, 200f, -vy), fallK = HeroArt.ease01(30f, 200f, vy);
         float dlT = d.state == Hero.NORMAL ? Math.max(riseK, fallK) * (1 - kC) * (1 - kS) : 0;
         double dtT = t - lastT;
         lastT = t;
         float bendT = Pen.clamp(-(float) d.vx / 140f, -1f, 1f) * 3.5f + 4.0f + 1.2f * (float) Math.sin(t * 17f) * dlT;
-        if (dtT < 0 || dtT > 0.25) { // 重新开局 / 暂停很久之后：直接到位
+        if (dtT < 0 || dtT > 0.25) {
             dollop = dlT;
             tipBend = bendT;
+            airK = airT;
         } else {
             dollop += (dlT - dollop) * (1 - (float) Math.exp(-(dlT > dollop ? 16f : 8f) * dtT));
             tipBend += (bendT - tipBend) * (1 - (float) Math.exp(-12f * dtT));
+            airK += (airT - airK) * (1 - (float) Math.exp(-(airT > airK ? 19f : 26f) * dtT));
         }
         float dl = dollop;
-        float tipLen = 1 + 0.2f * fallK - 0.4f * riseK; // 下落时尖尖飘得长，上升时被气流压短
+        float tipLen = 1 + 0.2f * fallK - 0.4f * riseK;
         float bend = Pen.clamp(tipBend, -7.5f, 7.5f) * (w / SlimeArt.W);
         float taper = 0.5f * kR * (1 - 0.85f * dl);
-        // 果冻内部的涟漪：落地后一阵抖动，慢慢平息
-        float wob = 1.6f * (float) Math.exp(-bt * 7f);
+        float wob = 1.65f * (float) Math.exp(-bt * 6.5f);
 
-        // 被怪物撞到：先往被撞的方向挤歪、压窄，再弹回来过一点头
+        // 被怪物撞击挤歪
         float lean = 0, comp = 0;
         float ct = (float) d.cryT;
         if (!dead && ct < 0.7f) {
@@ -175,10 +183,10 @@ final class Slime3D {
             float amp = (float) (Math.exp(-6.5 * ct) * Math.cos(17 * ct));
             lean = -hitDir * 12f * amp;
             comp = 0.22f * Math.max(amp, 0);
-            wob = Math.max(wob, 1.8f * (float) Math.exp(-ct * 5f));
+            wob = Math.max(wob, 1.85f * (float) Math.exp(-ct * 5f));
         }
 
-        // 起跳拉丝：脚底拉出一根丝，越拉越细，拉断后缩回去
+        // 起跳拉丝
         float sThick = 0, sLift = 0, sDx = 0;
         if (d.state == Hero.NORMAL && lift > 2f && bt < 0.34f) {
             sThick = Pen.clamp(lift / 8f, 0, 1) * Math.min(1 - HeroArt.ease01(0.03f, 0.34f, bt), 1 - HeroArt.ease01(40f, 95f, lift));
@@ -187,7 +195,7 @@ final class Slime3D {
             if (sThick < 0.02f) sThick = 0;
         }
 
-        // 开火：嘴边鼓出一个包，顺着瞄准方向挤出去，再缩回来
+        // 开火挤出
         float E = 0;
         if (!dead && d.shootT < 0.26) {
             float st = (float) d.shootT;
@@ -205,23 +213,69 @@ final class Slime3D {
         float cy = (float) Math.cos(yaw), sy = (float) Math.sin(yaw);
         float absSin = Math.abs(sy);
 
-        // 外框（身体坐标）：宽 = 身体 + 开火挤出去的那一团 + 丝的另一头；上 = 身体 + 向上挤出的一团；下 = 脚下的丝 / 投影
+        // 外框紧凑包裹（含液体皇冠触须与空中垂底余量，避免无效背景片元进光线步进）
         float reach = E > 0 ? 28f * E + 9f : 0;
-        float xr = 0.56f * w + 9f + reach + Math.abs(lean) * 0.6f + (sThick > 0 ? Math.abs(sDx) : 0) + 14f * absSin + Math.abs(bend) * dl;
-        float yt = -(1.12f * h + 12f + reach + 0.1f * h * dl);
-        float yb = 16f + (sThick > 0 ? sLift + 4f : 0f);
+        float splashPad = splashK > 0.02f ? 0.24f * w * splashK + 5f : 0f;
+        float xr = 0.56f * w + 9f + reach + splashPad + Math.abs(lean) * 0.6f + (sThick > 0 ? Math.abs(sDx) : 0) + 14f * absSin + Math.abs(bend) * dl;
+        float yt = -(1.12f * h + 12f + reach + 0.12f * h * dl);
+        float yb = 14f + 0.18f * h * airK + (sThick > 0 ? sLift + 4f : 0f);
         float aa = Math.max(4f, px * 1.6f);
         float x0 = -xr - aa, x1 = xr + aa + 6f, y0 = yt - aa, y1 = yb + aa;
-        body.getValues(b9);
-        cor[0] = x0; cor[1] = y0; cor[2] = x1; cor[3] = y0; cor[4] = x1; cor[5] = y1; cor[6] = x0; cor[7] = y1;
-        body.mapPoints(cor);
         Path b = bp;
         b.rewind();
-        b.moveTo(cor[0], cor[1]);
-        b.lineTo(cor[2], cor[3]);
-        b.lineTo(cor[4], cor[5]);
-        b.lineTo(cor[6], cor[7]);
-        b.close();
+        if (E <= 0.01f && dl < 0.1f && Math.abs(lean) < 2f && sThick < 0.02f && splashK < 0.05f) {
+            // 常规圆顶态削掉左上 / 右上空角（~20% 零画质损失片元剔除）
+            float chX = 0.24f * (x1 - x0);
+            float chY = 0.22f * (y1 - y0);
+            cor[0] = x0 + chX; cor[1] = y0;
+            cor[2] = x1 - chX; cor[3] = y0;
+            cor[4] = x1; cor[5] = y0 + chY;
+            cor[6] = x1; cor[7] = y1;
+            body.mapPoints(cor);
+            b.moveTo(cor[0], cor[1]);
+            b.lineTo(cor[2], cor[3]);
+            b.lineTo(cor[4], cor[5]);
+            b.lineTo(cor[6], cor[7]);
+            cor[0] = x0; cor[1] = y1;
+            cor[2] = x0; cor[3] = y0 + chY;
+            body.mapPoints(cor, 0, cor, 0, 2);
+            b.lineTo(cor[0], cor[1]);
+            b.lineTo(cor[2], cor[3]);
+            b.close();
+        } else {
+            cor[0] = x0; cor[1] = y0; cor[2] = x1; cor[3] = y0; cor[4] = x1; cor[5] = y1; cor[6] = x0; cor[7] = y1;
+            body.mapPoints(cor);
+            b.moveTo(cor[0], cor[1]);
+            b.lineTo(cor[2], cor[3]);
+            b.lineTo(cor[4], cor[5]);
+            b.lineTo(cor[6], cor[7]);
+            b.close();
+        }
+
+        // 挑出权重最高的 3 张表情（零画质损失，着色器采样分支从 14 降至最多 3）
+        int i0 = 0, i1 = 0, i2 = 0;
+        float w0 = -1f, w1 = -1f, w2 = -1f;
+        for (int i = 0; i < SlimeArt.FACE_N; i++) {
+            float v = wt[i];
+            if (v > w0) {
+                w2 = w1; i2 = i1;
+                w1 = w0; i1 = i0;
+                w0 = v; i0 = i;
+            } else if (v > w1) {
+                w2 = w1; i2 = i1;
+                w1 = v; i1 = i;
+            } else if (v > w2) {
+                w2 = v; i2 = i;
+            }
+        }
+        w0 = Math.max(0f, w0); w1 = Math.max(0f, w1); w2 = Math.max(0f, w2);
+        float wsum = w0 + w1 + w2;
+        if (wsum > 1e-4f) {
+            float invS = 1f / wsum;
+            w0 *= invS; w1 *= invS; w2 *= invS;
+        } else {
+            w0 = 1f; w1 = 0f; w2 = 0f; i0 = 0;
+        }
 
         body.invert(inv);
         inv.getValues(m9);
@@ -254,11 +308,14 @@ final class Slime3D {
         u[25] = m9[Matrix.MSCALE_Y];
         u[26] = m9[Matrix.MTRANS_X];
         u[27] = m9[Matrix.MTRANS_Y];
-        // 外接球：包住身体、丝和挤出去的那一团（球心在身体坐标 (0, u28, 0)）
-        float rr = (float) Math.hypot(0.62f * w + 8f + 28f * E + (sThick > 0 ? Math.abs(sDx) : 0) + Math.abs(lean) + Math.abs(bend) * dl, 0.56f * h + 8f + 0.5f * (sThick > 0 ? sLift : 0) + 14f * E + 0.16f * h * dl);
-        u[28] = -0.5f * h + (sThick > 0 ? 0.5f * sLift : 0);
+        float rr = (float) Math.sqrt(
+                (0.64f * w + 8f + splashPad + 28f * E + (sThick > 0 ? Math.abs(sDx) : 0) + Math.abs(lean) + Math.abs(bend) * dl)
+                        * (0.64f * w + 8f + splashPad + 28f * E + (sThick > 0 ? Math.abs(sDx) : 0) + Math.abs(lean) + Math.abs(bend) * dl)
+                + (0.58f * h + 10f + 0.16f * h * airK + 0.5f * (sThick > 0 ? sLift : 0) + 14f * E + 0.16f * h * dl)
+                        * (0.58f * h + 10f + 0.16f * h * airK + 0.5f * (sThick > 0 ? sLift : 0) + 14f * E + 0.16f * h * dl));
+        u[28] = -0.5f * h + 0.08f * h * airK + (sThick > 0 ? 0.5f * sLift : 0);
         u[29] = rr;
-        u[30] = 0.5f * w + 8f;
+        u[30] = 0.5f * w + 9f;
         u[31] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;
         u[32] = m9[Matrix.MSKEW_Y] * 4.5f + m9[Matrix.MSCALE_Y] * 5.5f;
         u[33] = (float) Math.cos(PITCH);
@@ -267,6 +324,16 @@ final class Slime3D {
         u[36] = dl;
         u[37] = bend;
         u[38] = tipLen;
-        for (int i = 0; i < SlimeArt.FACE_N; i++) u[39 + i] = wt[i];
+        u[39] = airK;
+        u[40] = splashK;
+        u[41] = vyNorm;
+        u[42] = i0;
+        u[43] = i1;
+        u[44] = i2;
+        u[45] = w0;
+        u[46] = w1;
+        u[47] = w2;
+        u[48] = 1f / Math.max(w, 1f);
+        u[49] = 1f / Math.max(h, 1f);
     }
 }

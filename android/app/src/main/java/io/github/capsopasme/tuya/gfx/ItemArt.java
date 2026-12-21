@@ -8,28 +8,33 @@ import android.util.Log;
 import io.github.capsopasme.tuya.R;
 
 /**
- * 两个顶级道具（炽焰飞龙 / 暗红血铠）的贴图：用户的 Gemini 原画，由 tools/item_art/build_items.py 处理成透明底。
- * 后台线程解码；没解出来（或内存不够）时各自退回原来的矢量画法，所以这里的 Bitmap 随时可能还是 null。
+ * 顶级道具与皮肤贴图管理：
+ * - 炽焰飞龙 / 暗红血铠：模块化高精拆分贴图（总显存仅 ~1.6 MB，相比旧整图大幅降低带宽）；
+ * - 史莱姆皮肤与深空凝视倒影：按需延迟解码，不占启动期内存。
  */
 final class ItemArt {
     private static final String TAG = "ItemArt";
 
-    /** 飞龙：715×960，头朝上、翅膀横向展开；锚点 = 肩（翅膀的根）；嘴 = 头尖下面一点（火从这里喷出来） */
+    /** 旧整图尺寸常量（仅深空之眼倒影回退参考） */
     static final float DRAGON_W = 715, DRAGON_H = 960, DRAGON_AX = 360, DRAGON_AY = 250, DRAGON_MX = 362, DRAGON_MY = 100;
-    /** 龙焰：3×3 图集，每格 256，火焰向右；口在格子的 (0.17, 0.47) */
     static final int FLAME_CELL = 256;
     static final float FLAME_MX = 0.17f, FLAME_MY = 0.47f;
-    /** 血晶：577×960，头朝上；锚点 = 星芒的中心 */
     static final float BLOOD_W = 577, BLOOD_H = 960, BLOOD_AX = 297, BLOOD_AY = 232;
 
-    static volatile Bitmap dragon, flame, blood, slime;
-    /** 史莱姆皮肤的表情 / 姿态图（顺序见 SlimeArt.F_*）；站立立绘是上面的 slime。任何一张解不出来就是 null，画的时候跳过 */
+    // 飞龙模块化贴图
+    static volatile Bitmap dragonHead, dragonTorso, dragonMembrane, dragonTailStrip, dragonTailTip;
+    // 血铠模块化贴图
+    static volatile Bitmap bloodCore, bloodBladeA, bloodBladeB, bloodShard;
+    // 兼容 VoidEye 倒影（按需解码）
+    static volatile Bitmap dragon, flame, blood;
+    // 史莱姆皮肤（按需解码）
+    static volatile Bitmap slime;
     static volatile Bitmap[] slimeF;
-    /** 3D 史莱姆的脸图集（4×4 格，每格 288×175，格子顺序见 SlimeArt.FACE_*，由 tools/item_art/build_slime_face.py 做出来） */
     static volatile Bitmap slimeFace;
+
     private static boolean loading;
     private static volatile Resources resRef;
-    private static volatile boolean idleStarted, framesStarted, faceStarted;
+    private static volatile boolean idleStarted, framesStarted, faceStarted, legacyStarted;
 
     static void init(Resources res) {
         synchronized (ItemArt.class) {
@@ -42,21 +47,64 @@ final class ItemArt {
             o.inScaled = false;
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             try {
-                dragon = BitmapFactory.decodeResource(res, R.drawable.dragon_body, o);
-                flame = BitmapFactory.decodeResource(res, R.drawable.dragon_flame, o);
-                blood = BitmapFactory.decodeResource(res, R.drawable.blood_crystal, o);
+                dragonHead = BitmapFactory.decodeResource(res, R.drawable.dragon_head, o);
+                dragonTorso = BitmapFactory.decodeResource(res, R.drawable.dragon_torso, o);
+                dragonMembrane = BitmapFactory.decodeResource(res, R.drawable.dragon_membrane, o);
+                dragonTailStrip = BitmapFactory.decodeResource(res, R.drawable.dragon_tail_strip, o);
+                dragonTailTip = BitmapFactory.decodeResource(res, R.drawable.dragon_tail_tip, o);
+                bloodCore = BitmapFactory.decodeResource(res, R.drawable.blood_core, o);
+                bloodBladeA = BitmapFactory.decodeResource(res, R.drawable.blood_blade_a, o);
+                bloodBladeB = BitmapFactory.decodeResource(res, R.drawable.blood_blade_b, o);
+                bloodShard = BitmapFactory.decodeResource(res, R.drawable.blood_shard, o);
             } catch (Throwable e) {
-                Log.w(TAG, "道具贴图解码失败，用矢量画法", e);
+                Log.w(TAG, "模块化道具贴图解码失败，退回矢量画法", e);
             }
         }, "item-art");
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();
     }
 
-    /**
-     * 史莱姆皮肤的贴图按需解码（默认皮肤是小海星，用不到它们，约 8 MB）：站立立绘总要；
-     * 3D 版只要脸图集，2D 版要那 13 张表情 / 姿态图。选了史莱姆皮肤之后每帧调一次，已经在解 / 解完了就立刻返回。
-     */
+    /** 深空之眼角膜倒影需要旧整图时才按需解码（省下 ~7 MB 启动与常驻内存） */
+    static void needLegacyRefl() {
+        if (legacyStarted) return;
+        Resources res = resRef;
+        if (res == null) return;
+        synchronized (ItemArt.class) {
+            if (legacyStarted) return;
+            legacyStarted = true;
+        }
+        Thread t = new Thread(() -> {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            o.inSampleSize = 4; // 角膜倒影本身很小，1/4 解码内存骤降至 1/16！
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            try {
+                dragon = BitmapFactory.decodeResource(res, R.drawable.dragon_body, o);
+                blood = BitmapFactory.decodeResource(res, R.drawable.blood_crystal, o);
+            } catch (Throwable e) {
+                Log.w(TAG, "倒影贴图解码失败", e);
+            }
+        }, "item-refl");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    static boolean dragonPartsReady() {
+        return dragonHead != null && !dragonHead.isRecycled()
+                && dragonTorso != null && !dragonTorso.isRecycled()
+                && dragonMembrane != null && !dragonMembrane.isRecycled()
+                && dragonTailStrip != null && !dragonTailStrip.isRecycled()
+                && dragonTailTip != null && !dragonTailTip.isRecycled();
+    }
+
+    static boolean bloodPartsReady() {
+        return bloodCore != null && !bloodCore.isRecycled()
+                && bloodBladeA != null && !bloodBladeA.isRecycled()
+                && bloodBladeB != null && !bloodBladeB.isRecycled()
+                && bloodShard != null && !bloodShard.isRecycled();
+    }
+
+    /** 史莱姆皮肤按需解码（保持原逻辑） */
     static void needSlime(boolean threeD) {
         if (idleStarted && (threeD ? faceStarted : framesStarted)) return;
         Resources res = resRef;

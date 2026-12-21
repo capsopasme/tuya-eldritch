@@ -77,6 +77,7 @@ final class VoidEye {
 
     /** 角膜里倒映的贴图：原画缩小一次（原画还没解码好就先用空的，只剩光斑） */
     private BitmapShader reflShader() {
+        ItemArt.needLegacyRefl();
         if (reflNone == null) reflNone = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
         Bitmap src = itemKind == 0 ? ItemArt.dragon : ItemArt.blood;
         if (src != null && !src.isRecycled()) {
