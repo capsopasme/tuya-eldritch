@@ -20,6 +20,36 @@ float smax(float a, float b, float k) {
     return -smin(-a, -b, k);
 }
 
+float ell(float3 p, float3 r) {
+    float k0 = length(p / r);
+    float k1 = max(length(p / (r * r)), 1e-6);
+    return k0 * (k0 - 1.0) / k1;
+}
+
+// 起跳 / 下落时的“一坨”：三层越叠越小的软团，顶上一个小圆球再收成一根往旁边卷的小尖；
+// 每层各自带一点摇摆（越往上越晚、越大），尖尖随速度被带偏。u[36]=变形程度，u[37]=尖尖的偏移，u[38]=尖尖的长短
+float dollop(float3 q) {
+    float W = u[1];
+    float H = u[2];
+    float t = u[8] * 11.0;
+    float jg = 0.022 * W * u[36];
+    float x1 = 0.02 * W + 0.5 * jg * sin(t);
+    float x2 = -0.03 * W + jg * sin(t - 1.2);
+    float x3 = 0.04 * W + 1.4 * jg * sin(t - 2.4);
+    float x4 = 0.02 * W + 1.9 * jg * sin(t - 3.6);
+    float d = ell(q - float3(x1, -0.27 * H, 0.0), float3(0.44 * W, 0.27 * H, 0.35 * W));
+    d = smin(d, ell(q - float3(x2, -0.55 * H, 0.0), float3(0.375 * W, 0.21 * H, 0.30 * W)), 0.09 * H);
+    d = smin(d, ell(q - float3(x3, -0.77 * H, 0.0), float3(0.26 * W, 0.155 * H, 0.215 * W)), 0.08 * H);
+    // 顶上的小球 + 卷起来的尖
+    for (int i = 0; i < 6; i++) {
+        float s = float(i) * 0.2;
+        float3 c = float3(x4 + u[37] * s * s, -(0.92 + 0.21 * u[38] * s) * H, 0.0);
+        float r = max(mix(0.098 * W, 0.012 * W, pow(s, 0.8)), 1.35);
+        d = smin(d, length(q - c) - r, 0.04 * H);
+    }
+    return d;
+}
+
 // 身体坐标 -> 没有变形的“静止”坐标：被撞时往一侧歪、被挤窄，上升时顶部收尖
 float3 restq(float3 p) {
     float yn = clamp(-p.y / u[2], 0.0, 1.5);
@@ -33,12 +63,20 @@ float map(float3 p) {
     float W = u[1];
     float H = u[2];
     float3 q = restq(p);
-    // 圆顶
-    float3 rd = float3(0.415 * W, 0.50 * H, 0.33 * W);
-    float3 e = float3(q.x, q.y + 0.47 * H, q.z) / rd;
-    float k0 = length(e);
-    float k1 = max(length(e / rd), 1e-6);
-    float d = k0 * (k0 - 1.0) / k1;
+    // 圆顶（起跳 / 下落时按 u[36] 变成“一坨”）
+    float dl = u[36];
+    float d = 1e5;
+    if (dl < 0.999) {
+        float3 rd = float3(0.415 * W, 0.50 * H, 0.33 * W);
+        float3 e = float3(q.x, q.y + 0.47 * H, q.z) / rd;
+        float k0 = length(e);
+        float k1 = max(length(e / rd), 1e-6);
+        d = k0 * (k0 - 1.0) / k1;
+    }
+    if (dl > 0.001) {
+        float dd = dollop(q);
+        d = dl >= 0.999 ? dd : mix(d, dd, dl);
+    }
     // 脚下摊开的一圈：落地被挤扁时往四周溢出，边缘起伏成一圈圆瓣
     float oz = u[6];
     float rx = 0.485 * W * (1.0 + 0.16 * oz);
