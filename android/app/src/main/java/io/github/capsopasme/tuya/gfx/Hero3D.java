@@ -22,6 +22,8 @@ final class Hero3D {
     // 渲染范围（角色单位）：左右留出手臂摊开 + 倾斜 + 投影的余量
     static final float BX = -58, BY = -94, BW = 116, BH = 112;
     private static final float SQRT2 = 1.41421356f;
+    /** 手臂尖端的圆头半径（上臂 / 两条侧臂 / 两条腿）：着色器里的圆锥与圆头、packArm 共用同一组数，越小尖端越尖 */
+    static final float R2_TOP = 8.0f, R2_SIDE = 7.6f, R2_LEG = 8.2f;
 
     // 统一打包到 u[82] 以减少每帧 JNI setFloatUniform 调用（1 次替代 26 次）
     private static final String SRC = String.join("\n",
@@ -53,11 +55,11 @@ final class Hero3D {
             "  float3 qa = float3(pc.x, pc.y, pc.z * 1.35);",
             "  float p2 = dot(qa, qa);",
             "  float pLen = sqrt(p2);",
-            "  float a = sdCone3(qa.xy, p2, pLen, float4(u[24], u[25], u[26], u[27]), float2(u[44], u[45]), 7.6);",
-            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[28], u[29], u[30], u[31]), float2(u[46], u[47]), 7.2));",
-            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[32], u[33], u[34], u[35]), float2(u[48], u[49]), 7.2));",
-            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[36], u[37], u[38], u[39]), float2(u[50], u[51]), 7.8));",
-            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[40], u[41], u[42], u[43]), float2(u[52], u[53]), 7.8));",
+            "  float a = sdCone3(qa.xy, p2, pLen, float4(u[24], u[25], u[26], u[27]), float2(u[44], u[45]), " + R2_TOP + ");",
+            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[28], u[29], u[30], u[31]), float2(u[46], u[47]), " + R2_SIDE + "));",
+            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[32], u[33], u[34], u[35]), float2(u[48], u[49]), " + R2_SIDE + "));",
+            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[36], u[37], u[38], u[39]), float2(u[50], u[51]), " + R2_LEG + "));",
+            "  a = min(a, sdCone3(qa.xy, p2, pLen, float4(u[40], u[41], u[42], u[43]), float2(u[52], u[53]), " + R2_LEG + "));",
             "  d = smin(d, a * 0.8, 3.2);",
             "  float e = min(length(q - float3(u[64], u[65], u[66])), length(q - float3(u[67], u[68], u[69]))) - u[70];",
             "  return e < d ? float2(e, 1.0) : float2(d, 0.0);",
@@ -164,8 +166,8 @@ final class Hero3D {
             "      alb = mix(alb, mix(half3(0.86, 1.0, 0.66), half3(1.0, 0.82, 0.78), red), dots * 0.9 * front);",
             "      half belly = blob(q.xy, float2(0.0, by + 10.5 * sy + b2 * 5.0), half2(9.5 * sx * (1.0 + b2 * 0.28), max(3.0, 7.2 * sy * (1.0 - b2 * 0.2))));",
             "      alb = mix(alb, mix(half3(0.93, 1.0, 0.78), half3(1.0, 0.87, 0.83), red), belly * 0.85 * front);",
-            "      half blush = max(blob(q.xy, float2(-13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)), blob(q.xy, float2(13.0 * sx, by + 3.5 * sy), half2(3.6, 2.4)));",
-            "      alb = mix(alb, half3(1.0, 0.45, 0.56), blush * (u[73] > 1.5 ? 0.85 : 0.5) * front);",
+            "      half blush = max(blob(q.xy, float2(-13.0 * sx, by + 3.5 * sy), half2(4.3, 3.0)), blob(q.xy, float2(13.0 * sx, by + 3.5 * sy), half2(4.3, 3.0)));",
+            "      alb = mix(alb, half3(1.0, 0.45, 0.56), blush * (u[73] > 1.5 ? 0.9 : 0.62) * front);",
             "      float2 m = float2(u[74], u[75]);",
             "      if (u[76] < 0.5) {",
             "        half2 d = half2(q.xy - (m - float2(0.0, 3.0)));",
@@ -264,19 +266,19 @@ final class Hero3D {
     /** 包围球：身体中心到最远的手臂尖 / 眼睛 / 肚子 + 余量 */
     private static float boundR(HeroArt.Geom g, float ex, float re) {
         float r = 26;
-        r = Math.max(r, (float) Math.hypot(g.top[0], g.top[1] - g.by) + 9.5f);
+        r = Math.max(r, (float) Pen.hyp(g.top[0], g.top[1] - g.by) + 9.5f);
         for (int i = 0; i < 2; i++) {
-            r = Math.max(r, (float) Math.hypot(g.sides[i][0], g.sides[i][1] - g.by) + 9.5f);
-            r = Math.max(r, (float) Math.hypot(g.legs[i][0], g.legs[i][1] - g.by) + 9.5f);
+            r = Math.max(r, (float) Pen.hyp(g.sides[i][0], g.sides[i][1] - g.by) + 9.5f);
+            r = Math.max(r, (float) Pen.hyp(g.legs[i][0], g.legs[i][1] - g.by) + 9.5f);
         }
         r = Math.max(r, Math.max(9.5f * g.syB + Math.abs(g.b2) * 4.5f + 10 * Math.max(g.syB, 0.85f) + 2, 13.2f * g.sxB * 1.25f + 2));
-        r = Math.max(r, (float) Math.hypot(ex, 5 * g.syB) + re + 14);
+        r = Math.max(r, (float) Pen.hyp(ex, 5 * g.syB) + re + 14);
         return r + 1.5f;
     }
 
     private static void packArm(float[] u, int aIdx, int sIdx, float tx, float ty, float by, float r2) {
         float bax = tx, bay = ty - by;
-        float L = Math.max(1e-3f, (float) Math.hypot(bax, bay));
+        float L = Math.max(1e-3f, (float) Pen.hyp(bax, bay));
         float rr = 12.5f - r2;
         float sinA = Math.min(0.95f, rr / L);
         float cosA = (float) Math.sqrt(Math.max(0.05f, 1f - sinA * sinA));
@@ -406,11 +408,11 @@ final class Hero3D {
             u[18] = g.sides[1][0]; u[19] = g.sides[1][1];
             u[20] = g.legs[0][0]; u[21] = g.legs[0][1];
             u[22] = g.legs[1][0]; u[23] = g.legs[1][1];
-            packArm(u, 24, 44, g.top[0], g.top[1], g.by, 7.6f);
-            packArm(u, 28, 46, g.sides[0][0], g.sides[0][1], g.by, 7.2f);
-            packArm(u, 32, 48, g.sides[1][0], g.sides[1][1], g.by, 7.2f);
-            packArm(u, 36, 50, g.legs[0][0], g.legs[0][1], g.by, 7.8f);
-            packArm(u, 40, 52, g.legs[1][0], g.legs[1][1], g.by, 7.8f);
+            packArm(u, 24, 44, g.top[0], g.top[1], g.by, R2_TOP);
+            packArm(u, 28, 46, g.sides[0][0], g.sides[0][1], g.by, R2_SIDE);
+            packArm(u, 32, 48, g.sides[1][0], g.sides[1][1], g.by, R2_SIDE);
+            packArm(u, 36, 50, g.legs[0][0], g.legs[0][1], g.by, R2_LEG);
+            packArm(u, 40, 52, g.legs[1][0], g.legs[1][1], g.by, R2_LEG);
             u[54] = cosYaw; u[55] = sinYaw;
             u[56] = m9[Matrix.MSCALE_X]; u[57] = m9[Matrix.MSKEW_Y];
             u[58] = m9[Matrix.MSKEW_X]; u[59] = m9[Matrix.MSCALE_Y];

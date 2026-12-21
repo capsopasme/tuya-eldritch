@@ -23,8 +23,8 @@ public final class Jade {
     public static final int GOAL = 25;
     /** 一个露珠位有这么大的概率是并排的两颗 */
     static final double DEW_TWIN = 0.3;
-    /** 退场：背景渐糊、台阶渐渐镶上金边（BLOOM_CUT 秒），然后主角轻轻落到最后一块台阶上，脚下荡开金色涟漪，再换图 */
-    public static final double BLOOM_CUT = 2.0, LAND_T = 3.0, FINAL_T = 0.34, BLOOM_MAX = 6;
+    /** 风的画面淡出的快慢（每秒） */
+    static final double WIND_FADE = 2.5;
     public static final int SCORE = 3000;
 
     // ---------- 风 ----------
@@ -115,6 +115,8 @@ public final class Jade {
     /** 现在的风：横向速度（正 = 向右）、上升气流强度 0..1（负 = 下压） */
     public double wind, up;
     double tWind, tUp, gustLeft;
+    /** 风的画面还剩几成（1 = 全在）。最终 Boss 一倒就渐渐收掉 */
+    public double windShow = 1;
     /** 风一路累计吹出去的距离（画面上的叶子、风丝照着它走，跟手感完全同步） */
     public double driftX, driftY;
     /** 镜头推拉（神木演出用）：1 = 不推；中心在屏幕坐标（zoomY 相对镜头顶） */
@@ -125,8 +127,8 @@ public final class Jade {
         return u * u * (3 - 2 * u);
     }
 
-    /** 开花终幕走了多久（< 0 = 还没开花） */
-    public double bloomT = -1;
+    /** 灵鹿散尽：这一步走完就开花、像末世一样烧掉神木 */
+    private boolean leave;
     /** 打完灵鹿后的无敌时间里主角不闪烁（退出神木以后仍然有效，直到无敌时间用完） */
     public boolean calm;
     /** 画面用：进图多久了 / 离上一次收灵露、落雷、长藤梯过了多久 */
@@ -137,12 +139,6 @@ public final class Jade {
     public boolean beaten;
     /** 进图之前的场景，开完花回去 */
     int back;
-    /** 最后一落：落脚前 finalFall = true；脚一沾台阶 finalT 开始走（< 0 = 还没落），finalY = 落脚的高度 */
-    public boolean finalFall;
-    public double finalT = -1, finalY;
-    private double finalX;
-    /** 最后一块台阶：落脚前别的台阶一律踩不上，落点和时间都是排好的 */
-    public Platform finalPlat;
     private double nextVineY, nextWeedY, nextThornY, nextDinoY;
 
     private static final int[] DEW_COLS = {0xffffff, 0xc8ffe6, 0x5dffb0, 0x2fe0c8};
@@ -159,9 +155,10 @@ public final class Jade {
         dew = 0;
         age = 0;
         wind = up = tWind = tUp = gustLeft = 0;
+        windShow = 1;
         driftX = driftY = 0;
         zoom = 1;
-        bloomT = -1;
+        leave = false;
         dewT = strikeT = 99;
         clearToys();
         deer.reset();
@@ -181,8 +178,13 @@ public final class Jade {
     }
 
     /** 风有多大 0..1（画面用） */
+    /** 最终 Boss 已经倒了（正在散）：从这一刻起不再有任何风 */
+    public boolean windOff() {
+        return deer.phase == Deer.DYING;
+    }
+
     public double windK() {
-        return Math.min(1, Math.hypot(wind / WIND_MAX, up));
+        return Math.min(1, C.hyp(wind / WIND_MAX, up));
     }
 
     void start(Game g, int from) {
@@ -213,7 +215,6 @@ public final class Jade {
         on = false;
         wind = up = 0;
         zoom = 1;
-        bloomT = -1;
         Hero d = g.dd;
         if (d.state == Hero.VINE) d.state = Hero.NORMAL;
         if (d.dino) g.dinoLeave(false); // 恐龙只陪到这儿
@@ -255,7 +256,7 @@ public final class Jade {
 
     /** 生成到一行新台阶时：需要的话在附近长出灵藤 / 风滚草 / 荆棘 */
     void row(Game g, double y) {
-        if (deer.active() || bloomT >= 0) return;
+        if (deer.active()) return;
         if (y < nextVineY) {
             spawnVine(g, y - 46);
             nextVineY = y - (g.chill ? g.rand(560, 860) : g.rand(480, 760));
@@ -330,7 +331,7 @@ public final class Jade {
     }
 
     void gather(Game g, int n, double x, double y) {
-        if (!on || bloomT >= 0 || deer.active() || beaten) return;
+        if (!on || deer.active() || beaten) return;
         dew = Math.min(GOAL, dew + n);
         dewT = 0;
         g.sfx(Snd.DEW);
@@ -358,70 +359,18 @@ public final class Jade {
         if (!d.dino) g.jadeDino();
     }
 
-    /** 灵鹿退场：神木开花 */
+    /** 灵鹿散尽：神木开花（加分），和末世一样马上烧成灰、露出原来的世界——不再有托举、虚化、落脚那一套等待 */
     void bloom(Game g) {
         beaten = true;
         calm = true;
-        bloomT = 0;
-        finalFall = false;
-        finalT = -1;
-        finalPlat = null;
-        wind = 0;
-        up = 0;
+        wind = up = tWind = tUp = 0;
+        gustLeft = 99;
+        jetOn = false;
         Hero d = g.dd;
         d.ricoT = 0;
-        d.inv = Math.max(d.inv, BLOOM_MAX + 2);
+        d.inv = Math.max(d.inv, C.BURN_T + 1.3); // 烧纸这几秒和烧完以后的一小会儿不会挨打
         g.jadeBloom();
-    }
-
-    /** 背景虚化到几成（0..1） */
-    public double outroBlur() {
-        return bloomT < 0 ? 0 : smooth(bloomT / LAND_T);
-    }
-
-    /** 台阶金边镶到几成（0..1） */
-    public double outroGold() {
-        return bloomT < 0 ? 0 : smooth((bloomT - 0.15) / (LAND_T - 0.15));
-    }
-
-    /** 收尾：停掉托举，选好（或放一块）最后的台阶，再把主角的轨迹算好——正好在 LAND_T 那一刻脚沾到台阶，
-     *  也就是背景虚化和金边都到顶的那一刻 */
-    private void beginFinal(Game g) {
-        Hero d = g.dd;
-        finalFall = true;
-        d.glide = 0;
-        Platform best = null;
-        for (int i = 0; i < g.platforms.size(); i++) {
-            Platform p = g.platforms.get(i);
-            if (p.dead || p.mirage || p.type == P_BROWN || p.type == P_WHITE || p.type == P_MOVING || p.grow < 1) continue;
-            double dy = p.y - d.y, sy = p.y - g.camY;
-            if (dy > 80 && dy < 240 && sy < g.H - 40 && Math.abs(C.wrapDx(p.x, d.x)) < 90 && (best == null || p.y < best.y)) best = p;
-        }
-        if (best == null) {
-            double py = Math.min(d.y + 170, g.camY + g.H - 60);
-            best = g.addPlatform(P_NORMAL, clamp(d.x, C.PLAT_W / 2 + 4, W - C.PLAT_W / 2 - 4), py);
-            best.grow = 0.6;
-            best.item = null;
-        }
-        finalPlat = best;
-        finalX = best.x;
-        // 要的是：tau 秒之后，y = 台阶面。y(tau) = y0 + v*tau + G*tau²/2
-        double tau = Math.max(0.3, LAND_T - bloomT);
-        d.vy = (best.y - d.y - C.GRAVITY * tau * tau / 2) / tau;
-        d.vx = 0;
-    }
-
-    /** 脚沾到了台阶（Game.landing 回调）：放涟漪，稍后换图。返回 true = 这就是最后一落（主角要定格，见 Game.exitHold） */
-    boolean bloomLand(Game g, double y) {
-        if (!finalFall || finalT >= 0) return false;
-        finalT = 0;
-        finalY = y;
-        Hero d = g.dd;
-        g.shockwave(d.x, y, 640, 4, 0xffe27a, 0.9, 1.0, 0);
-        g.shockwave(d.x, y, 420, 3, 0xfff4c8, 0.7, 0.8, 0.12);
-        g.burst(d.x, y - 4, 26, 0, -C.PI, 0, 60, 260, 120, 2, 3, 4, 0.6, 1.2, 8, Game.SH_STAR_DOT, DEW_COLS);
-        g.sfx(Snd.BLOOM);
-        return true;
+        leave = true;
     }
 
     /** 碰到台阶上的专属道具 */
@@ -434,6 +383,7 @@ public final class Jade {
             return;
         }
         if (type == I_FEATHER) {
+            if (windOff()) return; // 最终 Boss 倒下之后不再起风
             // 风灵羽：唤来一股最猛的上升气流
             tUp = 1;
             up = 1;
@@ -492,34 +442,25 @@ public final class Jade {
         age += dt;
         dewT += dt;
         strikeT += dt;
-        for (Platform p : g.platforms) if (p.grow < 1) p.grow = Math.min(1, p.grow + dt * 3.2);
-        if (bloomT >= 0) {
-            bloomT += dt;
-            wind *= Math.exp(-4 * dt);
-            Hero d = g.dd;
-            up = bloomT < BLOOM_CUT ? 0.62 * Math.min(1, bloomT / 0.5) : 0; // 先托着人往上走一段，让画面慢慢虚下去
-            driftY -= up * UP_V * dt;
-            if (bloomT >= BLOOM_CUT && !finalFall) beginFinal(g);
-            if (finalFall && finalT < 0) {
-                d.x += (finalX - d.x) * Math.min(1, 7 * dt); // 轻轻飘到台阶正上方
-                d.vx = 0;
-                if (bloomT > LAND_T + 2) bloomLand(g, d.y); // 万一没踩上：别卡在这
-            }
-            if (finalT >= 0) {
-                finalT += dt;
-                if (finalT >= FINAL_T * 0.5 && finalT - dt < FINAL_T * 0.5) {
-                    g.flash = Math.max(g.flash, 0.6); // 亮光里换图：虚化和金边一并收掉
-                    g.flashCol = 0xffeab0;
-                }
-                if (finalT >= FINAL_T) g.jadeLeave(back);
-            }
-            stepVines(g, dt);
-            return;
+        for (int i = 0, n = g.platforms.size(); i < n; i++) { // 每一步都走：用下标，不建迭代器
+            Platform p = g.platforms.get(i);
+            if (p.grow < 1) p.grow = Math.min(1, p.grow + dt * 3.2);
         }
         weather(g, dt);
+        if (deer.phase == Deer.DYING) {
+            jetOn = false; // 强风带也一并收掉
+            windShow = Math.max(0, windShow - WIND_FADE * dt);
+        } else {
+            windShow = Math.min(1, windShow + WIND_FADE * dt);
+        }
         relic.step(g, dt);
         if (!relic.frozen()) deer.step(g, dt);
         else deer.hold(dt); // 定格：灵鹿和它的招全都不走
+        if (leave) { // 灵鹿散尽：火从它消散的地方烧起
+            leave = false;
+            g.jadeLeave(back, deer.x, g.camY + deer.y);
+            return;
+        }
         relic.stock(g, dt);
         flipStep(dt);
         launchAge += dt;
@@ -537,7 +478,11 @@ public final class Jade {
     private void weather(Game g, double dt) {
         gustLeft -= dt;
         double soft = g.chill ? 0.7 : 0.84;
-        if (deer.active()) {
+        boolean dying = deer.phase == Deer.DYING; // 最终 Boss 倒下了：风收住，不再换主意
+        if (dying) {
+            tWind = tUp = 0;
+            gustLeft = 99;
+        } else if (deer.active()) {
             // Boss 战的风由它的招式接管；平时只有微风
             if (!deer.stormy()) {
                 tWind = Math.sin(age * 0.7) * 46;
@@ -570,20 +515,25 @@ public final class Jade {
             }
         }
         double jit = Math.sin(age * 7.1) * 0.6 + Math.sin(age * 12.7 + 1.3) * 0.4;
-        double want = tWind * soft * (1 + 0.16 * jit);
-        wind += (want - wind) * Math.min(1, 2.8 * dt);
-        up += (tUp - up) * Math.min(1, (tUp > up ? 2.6 : 3.6) * dt);
+        double want = dying ? 0 : tWind * soft * (1 + 0.16 * jit);
+        wind += (want - wind) * Math.min(1, (dying ? 8 : 2.8) * dt);
+        up += (tUp - up) * Math.min(1, (dying ? 8 : tUp > up ? 2.6 : 3.6) * dt);
+        if (dying) { // 收到真的为零，别留一丝余风
+            if (Math.abs(wind) < 0.5) wind = 0;
+            if (Math.abs(up) < 0.004) up = 0;
+        }
         driftX += wind * dt;
         driftY -= up * UP_V * dt;
     }
 
     /** 风对主角的竖直作用（Game 在重力之后调用） */
     double lift(double vy, double dt) {
-        if (up > 0.02) {
+        double u = up;
+        if (u > 0.02) {
             // 阻力和“相对气流的下落速度”成正比：掉得越快被托得越狠，稳定下来就是缓缓上飘
-            double rel = vy + UP_V * up;
-            if (rel > 0) vy -= rel * Math.min(1, UP_DRAG * up * dt);
-        } else if (up < -0.02 && vy > 0) vy += -up * 620 * dt;
+            double rel = vy + UP_V * u;
+            if (rel > 0) vy -= rel * Math.min(1, UP_DRAG * u * dt);
+        } else if (u < -0.02 && vy > 0) vy += -u * 620 * dt;
         return vy;
     }
 
@@ -683,6 +633,7 @@ public final class Jade {
                     d.squashWall = false;
                     d.bounceT = 0;
                     d.bounceY = d.y;
+                    d.bounceX = d.x;
                     if (d.dino) { // 龙脚蹬在台阶底面上：软肚皮 duangduang、主角被颠离鞍子，和平时落地同一套
                         g.dinoSpring(1);
                         g.sfx(Snd.DINOJUMP);
@@ -720,7 +671,7 @@ public final class Jade {
             double gm = sp.wheelG();
             d.vy += C.GRAVITY * gm * dt;
             y += d.vy * dt;
-            double ex = x - cx, ey = y - cy, dist = Math.hypot(ex, ey);
+            double ex = x - cx, ey = y - cy, dist = C.hyp(ex, ey);
             if (dist > rr) {
                 x = cx + ex / dist * rr;
                 y = cy + ey / dist * rr;
@@ -898,6 +849,7 @@ public final class Jade {
         d.ricoT = 0;
         soarT = 0;
         d.trick = Hero.TRICK_NONE;
+        d.rollV = 0;
         d.glide = 0;
         v.gx = d.x - v.tx;
         v.gy = d.y - C.CENTER - v.ty;
@@ -1053,6 +1005,7 @@ public final class Jade {
         d.armPose = -1;
         d.look = clamp(v.vx / 300, -1, 1);
         d.roll = clamp(v.vx / 900, -0.6, 0.6) + Math.sin(v.age * 13) * 0.1;
+        d.rollV = 0; // 转角是这里直接定的：回正弹簧的转速别在背后偷偷积累（脱手时会带出去一直转）
         if (fling) {
             // 一直没点：最后一鞭自己把人扔出去（往上的力道平平，往下的抽下去）
             double side = Math.cos(v.th1) >= 0 ? 1 : -1;
@@ -1137,7 +1090,7 @@ public final class Jade {
         d.stateT = 0;
         d.vx = vx;
         d.vy = vy;
-        d.roll = 0;
+        d.roll = d.rollV = 0;
         // 往下抽的那种很快就能重新控住身子：看清台阶、赶紧倾斜手机
         d.ricoT = vy > 0 ? (g.chill ? 0.9 : 0.1) : C.RICO_T;
         d.inv = Math.max(d.inv, 0.35);
@@ -1294,7 +1247,7 @@ public final class Jade {
                 if (rideT <= 0) return;
             }
         }
-        for (Thorn t : thorns) if (t.on && Math.hypot(wrapDx(t.x, cx), t.y - cy) < 42) smash(g, t);
+        for (Thorn t : thorns) if (t.on && C.hyp(wrapDx(t.x, cx), t.y - cy) < 42) smash(g, t);
         if (rideT <= 0) burstBall(g);
     }
 

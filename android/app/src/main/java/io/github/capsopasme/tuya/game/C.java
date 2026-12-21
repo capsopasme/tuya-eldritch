@@ -68,8 +68,6 @@ public final class C {
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
     public static final int THEMES = 9;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
-    /** 神木退场最后一落：主角定格在台阶上，等换图的涟漪扩散到这个比例（0..1）再动 */
-    public static final double EXIT_HOLD_RIPPLE = 0.7;
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
@@ -81,11 +79,11 @@ public final class C {
 
     // 岩浆末世。水晶球里不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个球装着末世，之后每隔 LAVA_EVERY 个一次
     //（没吃到就顺延到下一个球，直到进去为止）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
-    public static final int LAVA_FIRST = 3, LAVA_EVERY = 6;
+    public static final int LAVA_FIRST = 4, LAVA_EVERY = 8;
     // 神木：开局后第 JADE_FIRST 个水晶球装着它，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
     /** 灵藤甩飞以后弹壁的时长、撞晕的时长、弹壁时镜头最快追多快（要慢一点，人才撞得到屏幕顶） */
     public static final double RICO_T = 1.35, DIZZY_T = 1.25, RICO_CAM_V = 820;
-    public static final int JADE_FIRST = 2, JADE_EVERY = 5;
+    public static final int JADE_FIRST = 3, JADE_EVERY = 7;
     public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /**
@@ -112,7 +110,8 @@ public final class C {
     /** 内测模式：设置页里有"直达邪神"。正式发布时改成 false */
     public static final boolean BOSS_BETA = true;
     public static final double BOSS_RISE_AT = 3.0; // 伏诛演出走到这一刻（烟刚好散了一半）开始重新凝结
-    public static final double BOSS_REBORN_T = 2.3; // 凝结 -> 睁眼咆哮 -> 重新开打
+    public static final double BOSS_REBORN_T = 2.3; // 凝结 -> 睁眼 -> 重新开打
+    public static final double REBORN_OPEN_AT = 1.45; // 凝结演出走到这一刻睁眼（倒放小提琴正好在这里收住）
     public static final int BOSS_HP2 = 260, BOSS_HP2_CHILL = 200;
     public static final double BOSS_CAM_FRAC = 0.53; // Boss 战时镜头把主角放低一点，给头顶留地方
 
@@ -290,6 +289,11 @@ public final class C {
     }
 
     /** 左右循环屏幕下 a 相对 b 的水平偏移（取最短路径） */
+    /** 平面距离。Math.hypot 为了防溢出走 StrictMath 软件实现，比 sqrt 慢一个数量级；游戏里的数都很小，直接 sqrt，结果一样 */
+    public static double hyp(double x, double y) {
+        return Math.sqrt(x * x + y * y);
+    }
+
     public static double wrapDx(double a, double b) {
         double d = a - b;
         if (d > W / 2) d -= W;

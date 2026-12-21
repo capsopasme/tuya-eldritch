@@ -143,7 +143,8 @@ final class Ui {
             btn(B_SOUND, "声音：" + (store.sound ? "开" : "关"), y0 + R, 190, bh, false, false);
             btn(B_VIBE, vibSupported ? "震动：" + (store.vibrate ? "开" : "关") : "震动：不支持", y0 + R * 2, 190, bh, false, !vibSupported);
             btn(B_SENS, "灵敏度：" + SENS_LABEL[store.sens], y0 + R * 3, 190, bh, false, false);
-            btn(B_HERO, "主角：" + (store.hero3d && has3d ? "3D" : "2D") + (has3d ? "" : "（不支持3D）"), y0 + R * 4, 190, bh, false, !has3d);
+            String heroLabel = "主角：" + (store.skin == 1 ? "史莱姆" : "海星") + (store.hero3d && has3d ? " 3D" : " 2D");
+            btn(B_HERO, heroLabel, y0 + R * 4, 190, bh, false, store.skin == 1);
             btn(B_FPS, store.fps == 60 ? "帧率：60（省电）" : "帧率：120", y0 + R * 5, 190, bh, false, store.fps == 60);
             btn(B_PERF, "性能信息：" + (store.perf ? "开" : "关"), y0 + R * 6, 190, bh, false, false);
             if (C.BOSS_BETA) {

@@ -24,6 +24,7 @@ final class Burn {
             "uniform float4 sy;",
             "uniform float4 sd;",
             "uniform float4 uK;", // x 火线位置 y 时间 z 哪一遍
+            "uniform float uPal;", // 0 = 红橙的火（末世） 1 = 金色和青色融在一起的火边（神木）
             "float hs(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }",
             "float ns(float2 p) {",
             "  float2 i = floor(p), f = fract(p);",
@@ -48,25 +49,33 @@ final class Burn {
             "    float a = smoothstep(-17.0, -2.0, v) * (1.0 - smoothstep(-1.0, 1.5, v));",
             "    a *= smoothstep(0.36, 0.62, ns(p * 0.17 + 3.0) * 0.7 + ns(p * 0.47) * 0.3);",
             "    float3 ash = mix(float3(0.16, 0.14, 0.15), float3(0.62, 0.60, 0.60), ns(p * 0.31));",
+            "    ash = mix(ash, ash * float3(0.62, 0.95, 0.85), uPal);",
             "    float spark = step(0.86, ns(p * 0.29 + float2(uK.y * 2.0, 0.0))) * smoothstep(-8.0, -1.0, v);",
-            "    ash = mix(ash, float3(1.0, 0.55, 0.12), spark);",
+            "    float3 sparkC = mix(float3(1.0, 0.55, 0.12), mix(float3(0.16, 0.95, 0.86), float3(1.0, 0.80, 0.26), step(0.5, ns(p * 0.09 + 5.0))), uPal);",
+            "    ash = mix(ash, sparkC, spark);",
             "    return half4(half3(ash * a), a);",
             "  }",
             "  // 旧场景上的焦痕（叠在原画上）",
             "  float scorch = (1.0 - smoothstep(24.0, 76.0, v)) * 0.72;",
-            "  float3 col = float3(0.36, 0.19, 0.08);",
+            "  float3 col = mix(float3(0.36, 0.19, 0.08), float3(0.07, 0.20, 0.15), uPal);",
             "  float a = scorch;",
             "  float charK = 1.0 - smoothstep(11.0, 30.0, v);",
-            "  col = mix(col, float3(0.055, 0.032, 0.028), charK);",
+            "  col = mix(col, mix(float3(0.055, 0.032, 0.028), float3(0.016, 0.042, 0.038), uPal), charK);",
             "  a = max(a, charK * 0.97);",
-            "  float glow = 1.0 - smoothstep(3.0, 13.0 + 5.0 * fl, v);",
-            "  col = mix(col, float3(0.95, 0.20, 0.02), glow);",
+            "  // 神木的火边：金色和青色在火线上缓缓流动、互相渗进对方（外圈和火线芯互补：外圈偏青的地方芯子偏金）",
+            "  float fuse = 0.5 + 0.5 * sin(p.x * 0.027 - p.y * 0.021 + uK.y * 1.4 + (n1 - 0.5) * 7.0);",
+            "  float3 gold = float3(1.0, 0.80, 0.20), cyan = float3(0.06, 0.94, 0.86);",
+            "  float glow = 1.0 - smoothstep(3.0, 13.0 + 5.0 * fl + 7.0 * uPal, v);",
+            "  // 沿着火线是金青交替，垂直火线是里金外青的渐变，两个方向叠在一起就融成一片",
+            "  float across = smoothstep(3.0, 16.0, v);",
+            "  float gk = smoothstep(0.15, 0.85, clamp(0.5 + (fuse - 0.5) * 1.5 + (0.5 - across) * 0.9, 0.0, 1.0));",
+            "  col = mix(col, mix(float3(0.95, 0.20, 0.02), mix(cyan, gold, gk), uPal), glow);",
             "  float hot = 1.0 - smoothstep(0.5, 3.5 + 3.5 * fl, v);",
-            "  col = mix(col, float3(1.0, 0.86, 0.36), hot);",
+            "  col = mix(col, mix(float3(1.0, 0.86, 0.36), mix(float3(0.78, 1.0, 0.96), float3(1.0, 0.94, 0.62), 1.0 - gk), uPal), hot);",
             "  a = max(a, glow);",
             "  // 炭化区里零星还亮着的火点",
             "  float dot1 = step(0.80, ns(p * 0.19 + float2(3.1, uK.y * 1.6))) * charK * (1.0 - glow);",
-            "  col = mix(col, float3(1.0, 0.42, 0.06), dot1);",
+            "  col = mix(col, mix(float3(1.0, 0.42, 0.06), mix(cyan, gold, step(0.5, ns(p * 0.07 + 9.0))), uPal), dot1);",
             "  return half4(half3(col * a), half(a));",
             "}");
 
@@ -107,7 +116,7 @@ final class Burn {
             sx[0] = x; sx[1] = x + 32; sx[2] = x - 32; sx[3] = x;
             sy[0] = y; sy[1] = y + 32; sy[2] = y - 32; sy[3] = y + 64;
             sd[0] = 0; sd[1] = 20; sd[2] = 40; sd[3] = 60;
-            uniforms(36, 0.4f);
+            uniforms(36, 0.4f, 0f);
             c.saveLayerAlpha(x - 4, y - 4, x + 4, y + 4, 1);
             c.drawColor(0xffffffff);
             paint.setBlendMode(BlendMode.SRC_ATOP);
@@ -129,6 +138,17 @@ final class Burn {
             Log.w(TAG, "烧纸预热失败", e);
             failed = true;
         }
+    }
+
+    /** 烧的是神木：火边换成金色和青色融合的配色 */
+    private static float pal(Game g) {
+        return g.themeFrom == C.TH_JADE ? 1f : 0f;
+    }
+
+    /** 火边上的亮点 / 光晕颜色：末世是橙，神木是金和青交替 */
+    static int edgeCol(Game g, float x, float y) {
+        if (g.themeFrom != C.TH_JADE) return 0xff8a20;
+        return ((int) ((x + y * 0.7f) * 0.031f) & 1) == 0 ? 0xffc83c : 0x2fe8d0;
     }
 
     /** 当前进度（0..1） */
@@ -171,7 +191,7 @@ final class Burn {
         float front = (float) g.burnFront(progress(g));
         if (!shaderOk()) return;
         try {
-            uniforms(front, clock);
+            uniforms(front, clock, pal(g));
             paint.setBlendMode(BlendMode.SRC_ATOP);
             fill(c, 0, w, h);
             paint.setBlendMode(BlendMode.DST_OUT);
@@ -188,7 +208,8 @@ final class Burn {
         c.drawRect(0, 0, w, h, paint);
     }
 
-    private void uniforms(float front, float clock) {
+    private void uniforms(float front, float clock, float pal) {
+        shader.setFloatUniform("uPal", pal);
         shader.setFloatUniform("sx", sx);
         shader.setFloatUniform("sy", sy);
         shader.setFloatUniform("sd", sd);
@@ -217,7 +238,7 @@ final class Burn {
         if (now < g.themeDur) {
             if (shaderOk()) {
                 try {
-                    uniforms(front, clock);
+                    uniforms(front, clock, pal(g));
                     paint.setBlendMode(BlendMode.SRC_OVER);
                     fill(c, 2, w, h);
                 } catch (RuntimeException e) {
@@ -228,8 +249,9 @@ final class Burn {
                 for (int i = 0; i < 4; i++) {
                     float r = front - (float) g.burnD[i];
                     if (r <= 0) continue;
-                    p.circleStroke((float) g.burnX[i], (float) g.burnY[i], r, 0xb0ff6a18, 7);
-                    p.circleStroke((float) g.burnX[i], (float) g.burnY[i], r, 0xffffd860, 2.4f);
+                    boolean jade = g.themeFrom == C.TH_JADE;
+                    p.circleStroke((float) g.burnX[i], (float) g.burnY[i], r, jade ? 0xb02fe8d0 : 0xb0ff6a18, 7);
+                    p.circleStroke((float) g.burnX[i], (float) g.burnY[i], r, jade ? 0xffffd860 : 0xffffd860, 2.4f);
                 }
             }
         }
@@ -244,8 +266,10 @@ final class Burn {
             if (i % 3 == 0) {
                 // 火星
                 float sz = (1.0f + 1.6f * hash(i, 8)) * k;
-                p.glowCircle(x, y, sz * 5, Grad.glow(0xff8a20), 0.65f * k);
-                p.circle(x, y, sz, Pen.rgba(k > 0.55f ? 0xffe9a0 : 0xff6a20, Math.min(1, k * 1.5f)));
+                boolean jade = g.themeFrom == C.TH_JADE;
+                boolean cy = jade && i % 2 == 0; // 金和青的火星各一半
+                p.glowCircle(x, y, sz * 5, Grad.glow(!jade ? 0xff8a20 : cy ? 0x2fe8d0 : 0xffc83c), 0.65f * k);
+                p.circle(x, y, sz, Pen.rgba(k > 0.55f ? (cy ? 0xc8fff4 : 0xffe9a0) : jade ? (cy ? 0x2fe8d0 : 0xffb830) : 0xff6a20, Math.min(1, k * 1.5f)));
             } else {
                 float sz = (2.2f + 4.6f * hash(i, 8)) * (0.55f + 0.45f * k);
                 float turn = s * (4 + 7 * hash(i, 9)) + i;
@@ -263,7 +287,8 @@ final class Burn {
                 flake.close();
                 int gray = i % 5 == 1 ? 0x8d8784 : i % 2 == 0 ? 0x2a2224 : 0x4a4042;
                 p.fill(flake, Pen.rgba(gray, Math.min(1, k * 2)));
-                if (s < 0.45f) p.stroke(flake, Pen.rgba(0xff7a22, (1 - s / 0.45f) * 0.95f), 1.1f);
+                if (s < 0.45f)
+                    p.stroke(flake, Pen.rgba(g.themeFrom != C.TH_JADE ? 0xff7a22 : i % 2 == 0 ? 0x2fe8d0 : 0xffc83c, (1 - s / 0.45f) * 0.95f), 1.1f);
                 c.restore();
             }
         }

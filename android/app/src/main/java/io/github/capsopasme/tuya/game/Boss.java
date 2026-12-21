@@ -82,6 +82,8 @@ public final class Boss {
     public int stage = 1;
     /** 这次伏诛是"假死"：烟散到一半会重新凝结 */
     public boolean rising;
+    /** 从开打到现在一次普通攻击都没打中它的身体（技能、奥义、飞龙 / 血遁不算）：真正打死时额外 +1 命和一记陨石闪现 */
+    public boolean pure;
     /** 只给测试用：打完一阶段就结束（爬高测试里的机器人不打 Boss，会一直困在二阶段里） */
     boolean oneStage;
     /** 二阶段正在施展的招式（本体动作用；-1 = 没有）和出手后的秒数 */
@@ -136,6 +138,24 @@ public final class Boss {
         clearAttacks();
     }
 
+    /** 正在放的大招（虫洞不在这时候开，开着的也合上） */
+    public boolean bigMove() {
+        for (Atk a : atks) {
+            if (!a.on) continue;
+            if (a.type == A_BEAM || a.type == A_FOLD || a.type == A_GATE || a.type == A_NOVA || a.type == A_WELL) return true;
+        }
+        return false;
+    }
+
+    /** 喘气的空档：场上没有招，离下一招还有一会儿（或者躲过终爆后正力竭） */
+    public boolean calm() {
+        if (phase != FIGHT) return false;
+        if (stunT > 0) return !bigMove();
+        if (atkCd < 1.3) return false;
+        for (Atk a : atks) if (a.on) return false;
+        return true;
+    }
+
     void clearAttacks() {
         for (Atk a : atks) a.on = false;
     }
@@ -148,6 +168,7 @@ public final class Boss {
     void start(boolean chill) {
         reset();
         phase = WAIT;
+        pure = true;
         maxHp = hp = chill ? C.BOSS_HP_CHILL : C.BOSS_HP;
         hpShown = hp;
         maxHearts = hearts = chill ? C.BOSS_HEARTS_CHILL : C.BOSS_HEARTS;
@@ -475,7 +496,7 @@ public final class Boss {
     double slow(double hx, double hy) {
         Atk a = phase == FIGHT ? find(A_NOVA) : null;
         if (a == null) return 1;
-        if (a.tag == 0) return a.t > a.warn + Math.hypot(wrapDx(hx, a.x), hy - a.y) / NOVA_V - 0.3 ? 0.45 : 1;
+        if (a.tag == 0) return a.t > a.warn + C.hyp(wrapDx(hx, a.x), hy - a.y) / NOVA_V - 0.3 ? 0.45 : 1;
         return a.tag == 1 && a.t - a.ang < 0.3 ? 0.45 : 1;
     }
 
@@ -528,7 +549,7 @@ public final class Boss {
                         // 前一段时间稍稍追着主角拐弯
                         double want = Math.atan2(hy - a.y, wrapDx(hx, a.x)), now = Math.atan2(a.vy, a.vx);
                         double diff = Math.atan2(Math.sin(want - now), Math.cos(want - now));
-                        double sp = Math.hypot(a.vx, a.vy);
+                        double sp = C.hyp(a.vx, a.vy);
                         now += clamp(diff, -1.1 * dt, 1.1 * dt);
                         a.vx = Math.cos(now) * sp;
                         a.vy = Math.sin(now) * sp;
@@ -608,7 +629,7 @@ public final class Boss {
                         g.shake = Math.max(g.shake, 14);
                         g.bossNova();
                     }
-                    if (a.tag == 0 && a.t >= a.warn && NOVA_V * (a.t - a.warn) >= Math.hypot(wrapDx(hx, a.x), hy - a.y)) {
+                    if (a.tag == 0 && a.t >= a.warn && NOVA_V * (a.t - a.warn) >= C.hyp(wrapDx(hx, a.x), hy - a.y)) {
                         a.ang = a.t;
                         // 冲击波扫到的这一刻正在往上弹，就翻过去了
                         if (d.vy < (g.chill ? 220 : 0)) {
@@ -659,6 +680,7 @@ public final class Boss {
         }
         double dx = (bx - x) / RX, dy = (by - y) / RY;
         if (dx * dx + dy * dy > 1) return false;
+        pure = false; // 普通攻击打中了身体
         damage(g, dmg, bx, by);
         return true;
     }

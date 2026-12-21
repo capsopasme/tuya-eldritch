@@ -34,12 +34,13 @@ public final class Game {
     public double phaseT, camY, pCam, maxH;
     private double camFrac = C.CAM_FRAC;
     public int score;
-    public final ArrayList<Platform> platforms = new ArrayList<>();
-    public final ArrayList<Monster> monsters = new ArrayList<>();
-    public final ArrayList<Hole> holes = new ArrayList<>();
-    public final ArrayList<Bullet> bullets = new ArrayList<>();
-    public final ArrayList<Debris> debris = new ArrayList<>();
-    public final ArrayList<Spark> sparks = new ArrayList<>();
+    // 容量一次给够：游戏过程中列表不再扩容（扩容 = 分配新数组 + 拷贝）
+    public final ArrayList<Platform> platforms = new ArrayList<>(64);
+    public final ArrayList<Monster> monsters = new ArrayList<>(16);
+    public final ArrayList<Hole> holes = new ArrayList<>(16);
+    public final ArrayList<Bullet> bullets = new ArrayList<>(48);
+    public final ArrayList<Debris> debris = new ArrayList<>(24);
+    public final ArrayList<Spark> sparks = new ArrayList<>(48);
     public final ArrayList<Fx> fx = new ArrayList<>(400);
     private final ArrayList<Fx> fxPool = new ArrayList<>(400);
     public double shake, flash;
@@ -176,9 +177,14 @@ public final class Game {
     double boltT, ashT;
     /** 顿帧：剩余秒数（期间物理冻结，画面照常画、照常抖） */
     public double hitStop;
-    /** 神木退场最后一落：脚一沾台阶主角就定格（不起跳、不动），等换图的涟漪扩散到 C.EXIT_HOLD_RIPPLE 成再动 */
-    public boolean exitHold;
-    private double exitHoldT;
+    /** 不用普攻打败灵鹿的奖励：打败它时先记下，神木烧完、回到原来的世界后闪现一次（陨石碎片） */
+    boolean meteorReward;
+    /** 不用普攻打败旧日支配者 / 灵鹿：末世（神木）烧完、回到原来的世界后再闪现 */
+    private boolean meteorAfterBurn;
+    /** Boss 战里偶尔裂开的虫洞（钻进去直接去一张随机的新地图） */
+    public final Warp warp = new Warp();
+    /** 这一局开过几个虫洞、穿过了几次 */
+    public int warpOpens, warps;
     /** 血遁连击：这一次血遁劈碎了多少东西；comboT = 上一次加连击后的秒数（HUD 动画用） */
     public int combo;
     public double comboT = 99;
@@ -316,8 +322,11 @@ public final class Game {
         dinoJumps = 0;
         dinoRunT = 99;
         holding = false;
-        exitHold = false;
-        exitHoldT = 0;
+        meteorReward = false;
+        meteorAfterBurn = false;
+        warp.reset();
+        warps = warpOpens = 0;
+        dd.warp = 0;
         clearLavaSkills();
         nextOrbAt = rand(C.ORB_FIRST_MIN, C.ORB_FIRST_MAX);
         double baseY = H - 56;
@@ -805,6 +814,7 @@ public final class Game {
         double bossDt = boss.phase == Boss.DYING ? realDt * killClock : dt;
         boss.step(this, bossDt);
         if (jade.on && phase == PLAY) jade.step(this, dt);
+        if (phase == PLAY) warp.step(this, dt);
         if (boss.phase == Boss.REBORN) {
             // 二阶段重新凝结：烟的时间倒着走（往里收），中心也慢慢挪回它悬停的位置
             if (smokeT < C.SMOKE_T) {
@@ -917,6 +927,10 @@ public final class Game {
         Hero d = dd;
         d.t += dt;
         d.stateT += dt;
+        if (warp.sucking()) { // 正被虫洞吸进去：位置由 Warp 带着走，别的都先不管
+            nShots = 0;
+            return;
+        }
         if (d.appear > 0) d.appear = Math.max(0, d.appear - dt);
         d.bounceT += dt;
         d.shootT += dt;
@@ -971,13 +985,6 @@ public final class Game {
         else if (!orbPurged) purgeOrbs();
         double axis = clamp(axisIn, -1, 1);
         if (jade.on && jade.deer.dreamT > 0) axis = -axis; // 庄周梦蝶：梦里左右是反的
-        if (exitHold) {
-            exitHoldStep(dt);
-            if (exitHold) { // 定格：倾斜不管用，也不带任何速度
-                axis = 0;
-                d.vx = d.vy = 0;
-            }
-        }
         if (st == BLOOD && d.stateT < C.BLOOD_BURST) {
             // 入魔：披甲聚气时整个人定在半空（方向键不管用，原来的冲劲迅速卸掉），暗红能量正好聚在身上、不会和人分开
             axis = 0;
@@ -1014,9 +1021,7 @@ public final class Game {
 
         // 垂直方向
         boolean driven = st == NORMAL && jade.drives(); // 神木：本事演出 / 倒悬 / 时轮，另一套走法
-        if (exitHold) {
-            d.vy = 0; // 神木退场最后一落：人定在台阶上，重力和弹跳都先不走
-        } else if (driven) {
+        if (driven) {
             jade.drive(this, dt);
         } else if (st == NORMAL) {
             // 道具用完后的慢落：只在快到顶点、开始往下掉的时候减小重力
@@ -1191,7 +1196,7 @@ public final class Game {
         }
 
         // 神木的阵风推着人走
-        if (jade.on && st == NORMAL && !exitHold) d.x += jade.wind * dt; // 退场定格时风也推不动
+        if (jade.on && st == NORMAL) d.x += jade.wind * dt;
 
         // 左右循环
         if (d.ricoT > 0 && d.state == NORMAL) {
@@ -1290,6 +1295,8 @@ public final class Game {
             d.rollV += (C.DARK_SPIN * d.spinDir * ramp - d.rollV) * (dt == STEP ? EASE_6 : (1 - Math.exp(-6 * dt)));
             d.roll += d.rollV * dt;
         } else if (d.trick == TRICK_NONE && (d.roll != 0 || d.rollV != 0)) {
+            // 转速超过 ~25 弧度/秒时，“往前看 0.2 秒”的目标会一直跑在人前面，越追越快、永远收不住（灵藤缠住期间转角被覆盖更会一路飙到 46）：限个速
+            d.rollV = clamp(d.rollV, -ROLL_V_MAX, ROLL_V_MAX);
             double tgt = Math.round((d.roll + d.rollV * 0.2) / TAU) * TAU;
             d.rollV += (110 * (tgt - d.roll) - 15 * d.rollV) * dt;
             d.roll += d.rollV * dt;
@@ -1298,6 +1305,9 @@ public final class Game {
         if (d.roll > PI) d.roll -= TAU;
         else if (d.roll < -PI) d.roll += TAU;
     }
+
+    /** 翻腾 / 黑翼收势时回正弹簧允许的最大转速（翻腾峰值约 23.6，黑翼 15；再高就是异常） */
+    private static final double ROLL_V_MAX = 18;
 
     void beginFalling() {
         phase = FALLING;
@@ -1550,7 +1560,7 @@ public final class Game {
     void addGhost() {
         if (dd.state == DRAGON || comet(dd.state)) return;
         Fx f = newFx(Fx.GHOST);
-        f.d.copyFrom(dd);
+        f.ghost().copyFrom(dd);
         f.x = dd.x;
         f.y = dd.y;
         f.col = dd.state == DARKWINGS ? 0xa46bff : dd.state == WINGS ? 0xffe07a : dd.state == OCTOPUS ? OCTO_GLOW[dd.octoTier]
@@ -1848,7 +1858,6 @@ public final class Game {
     private static final int[] OCTO_WAVE_B = {0xd6ff6a, 0xff9ee8, 0xff6b7a};
     private static final int[] OCTO_GLOW = {0x7dffb8, 0xc59bff, 0x5ef2e6};
     private static final int[] OCTO_FLASH = {0xd0ffe8, 0xe6d4ff, 0xc8fff6};
-    private static final int[] OCTO_TEXT = {0x1fa87a, 0x7a4cd0, 0x22b8b0};
 
     private int[] octoInk() {
         return OCTO_INK_T[dd.octoTier];
@@ -1967,7 +1976,7 @@ public final class Game {
             ghostCd -= dt;
             if (d.trick == TRICK_TRAMP && d.swim > 0.3) {
                 // 划水的多重残像按“走过的距离”均匀出层（而不是按时间），这样在最高点慢下来的时候层也不会叠成一团
-                double dist = Math.hypot(d.x - ghostX, d.y - ghostY);
+                double dist = C.hyp(d.x - ghostX, d.y - ghostY);
                 if ((ghostCd <= 0 && dist >= CENTER * (1.3 - 0.3 * swimLate) * (d.dino ? 1.9 : 1)) || ghostCd < -0.14) {
                     ghostCd = ghostGap;
                     ghostX = d.x;
@@ -2392,7 +2401,7 @@ public final class Game {
         // 在世界坐标里直线飞向目标，速度比飞龙自己再快 1800
         double sp = 1800 + Math.abs(d.vy);
         double ax = wrapDx(tx, mx), ay = ty - my;
-        double len = Math.max(1, Math.hypot(ax, ay));
+        double len = Math.max(1, C.hyp(ax, ay));
         Bullet b = newBullet();
         b.fire = true;
         b.x = b.px = mx;
@@ -2415,7 +2424,9 @@ public final class Game {
         return r * clamp(left, 0, 1);
     }
 
-    private final float[] wingTmp = new float[DragonWing.O_N];
+    private final float[] wingPt = new float[2];
+    /** 贴图龙三个翼尖（摊平时：离中线的距离、纵向位置、翅膀权重），翼尖火星从这里甩出去 */
+    private static final float[] TIP_AX = {125f, 128f, 122f}, TIP_BY = {-75.6f, 39.6f, 86.4f}, TIP_WW = {1f, 1f, 0.72f};
 
     void dragonTrail(double dt) {
         Hero d = dd;
@@ -2442,7 +2453,7 @@ public final class Game {
         if (trailT > 0 || fx.size() > 330) return;
         trailT = 0.018;
         // 尾巴尖的火焰（尾巴左右摆，和画面里的摆动大致同步）
-        double tailX = d.x + Math.sin(t * 7 - 15 * 0.55) * 14 - clamp(d.vx / 400, -1, 1) * 22;
+        double tailX = d.x + DragonWing.tailSway((float) t, 7f, (float) clamp(d.vx / 450, -1, 1), 0.2f);
         for (int k = 0; k < 2; k++) {
             Fx f = newFx(Fx.FIRE);
             f.x = tailX + (rnd() - 0.5) * 8;
@@ -2455,13 +2466,13 @@ public final class Game {
         }
         // 翅尖甩出的火星
         int s = rnd() < 0.5 ? -1 : 1;
-        // 翼尖的真实位置和画面共用同一个拍动模型（DragonWing）；翅膀往下猛压的时候甩得最多
+        // 翼尖的真实位置和画面共用同一个拍动模型（DragonWing.wingPoint）；翅膀往下猛压的时候甩得最多
         float ph = (float) (t * DragonWing.speed(C.DRAGON_T - d.stateT) + roar * 0.6);
-        DragonWing.solve(ph, wingTmp);
-        float pw = DragonWing.power(ph);
+        float pw = DragonWing.spritePower(ph);
         if (rnd() < 0.25 + 0.75 * pw) {
             int tip = (int) (rnd() * 3);
-            double tx = d.x + s * (wingTmp[DragonWing.O_TIP + 2 * tip] * DragonWing.K), ty = d.y - 32 + wingTmp[DragonWing.O_TIP + 2 * tip + 1] * DragonWing.K;
+            DragonWing.wingPoint(TIP_AX[tip], TIP_BY[tip], ph, TIP_WW[tip], 1f, wingPt);
+            double tx = d.x + s * wingPt[0], ty = d.y + DragonWing.bob(ph) + wingPt[1];
             part(rnd() < 0.3 ? Fx.S_STAR : rnd() < 0.5 ? Fx.S_FIRE : Fx.S_DOT, tx, ty,
                     s * (30 + rnd() * 70 + 90 * pw), d.vy + 500 + rnd() * 400, 0, 1.4, 2.2 + rnd() * 2.4, (rnd() - 0.5) * 14,
                     EMBER[(int) (rnd() * EMBER.length)], 0.4 + rnd() * 0.35);
@@ -3042,12 +3053,6 @@ public final class Game {
         sfx(Snd.CRUMBLE);
     }
 
-    /** 倒霉蘑菇剩余的比例（HUD 用） */
-    public double doomLeft() {
-        if (!doom) return 0;
-        return clamp(doomLeftT / C.DOOM_T, 0, 1);
-    }
-
     // ---------- 随机宝箱 ----------
     /** 史诗级道具池（权重）：飞翼、紫黑飞翼、暗夜斗篷、变身药剂、暗红血铠 */
     static final int[] CHEST_POOL = {I_WINGS, I_DARK, I_CLOAK, I_DRAGON, I_BLOOD};
@@ -3171,6 +3176,7 @@ public final class Game {
         d.vy = -v;
         d.bounceT = 0;
         d.bounceY = d.y;
+        d.bounceX = d.x;
     }
 
     private final ArrayList<Platform> brownHits = new ArrayList<>();
@@ -3186,7 +3192,6 @@ public final class Game {
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
             if (p.dead || p.grow < 0.35) continue;
-            if (jade.on && jade.finalFall && jade.finalT < 0 && p != jade.finalPlat) continue; // 神木退场：只认最后那一块
             if (p.mirage) { // 水中幻影：一脚踩空，散成蝴蝶
                 if (prev <= p.y + 0.01 && cur >= p.y && Math.abs(wrapDx(d.x, p.x)) <= p.w / 2 + C.FEET) jade.mirageBreak(this, p);
                 continue;
@@ -3221,15 +3226,6 @@ public final class Game {
         }
         if (bestP == null) return;
         Platform p = bestP;
-        if (jade.on && jade.bloomT >= 0 && jade.bloomLand(this, bestY)) { // 神木退场：脚沾到台阶的这一刻放金色涟漪
-            // 这是最后一落：人就定在台阶上——不弹起、不压扁、不扬尘；等换图的涟漪扩散到七成再动（exitHoldStep）
-            d.y = bestY;
-            d.vx = d.vy = 0;
-            d.glide = 0;
-            exitHold = true;
-            exitHoldT = 0;
-            return;
-        }
         d.trick = TRICK_NONE; // 落地：体操动作收势（团身 / 张开交给 trickStep 慢慢放松）
         if (bestIt != null) {
             d.y = bestY;
@@ -3276,18 +3272,6 @@ public final class Game {
             p.fade = 0;
         } else if (doom) {
             crumble(p);
-        }
-    }
-
-    /** 定格到换图的涟漪扩散到 EXIT_HOLD_RIPPLE 成：涟漪半径 = far * (1 - (1 - v)^2)，v 是它自己的进度（见 themeRadius） */
-    private void exitHoldStep(double dt) {
-        exitHoldT += dt;
-        double need = RIPPLE_PRE + (1 - Math.sqrt(1 - C.EXIT_HOLD_RIPPLE)) * (themeDur - RIPPLE_PRE);
-        boolean swept = !jade.on && theme != C.TH_JADE && themeT >= need;
-        if (swept || exitHoldT > 2.5) { // 万一换图没发生也别把人卡住
-            exitHold = false;
-            bounce(C.JUMP_V, 1.2); // 涟漪荡开了，脚下一蹬，接着往上跳
-            sfx(Snd.JUMP);
         }
     }
 
@@ -3767,7 +3751,7 @@ public final class Game {
         while (blinkGhostY - d.y >= 110) {
             blinkGhostY -= 110;
             Fx f = newFx(Fx.GHOST);
-            f.d.copyFrom(d);
+            f.ghost().copyFrom(d);
             f.d.y = blinkGhostY;
             f.x = d.x;
             f.y = blinkGhostY;
@@ -3975,6 +3959,61 @@ public final class Game {
         }
     }
 
+    // ---------- 虫洞 ----------
+    /** 虫洞裂开：一声低低的呼啸，洞口一圈光 */
+    void warpOpened(double sx, double sy) {
+        warpOpens++;
+        double x = sx, y = sy + camY;
+        shockwave(x, y, 120, 3, warp.kind == 0 ? 0x9dffd0 : 0xd8a0ff, 0.8, 0.5, 0);
+        sfx(Snd.WHOOSH);
+    }
+
+    /** 主角被虫洞抓住：恐龙吓跑，场上子弹作废 */
+    void warpSuck() {
+        if (dd.dino) dinoLeave(true);
+        for (int i = 0; i < bullets.size(); i++) bullets.get(i).life = 0;
+        shake = Math.max(shake, 6);
+        sfx(Snd.HOLE);
+    }
+
+    /** 穿过虫洞：这一战作废，从新地图里的同一个位置被吐出来 */
+    void warpJump(double sx, double sy) {
+        Hero d = dd;
+        int back = jade.on ? jade.back : theme == C.TH_LAVA ? lavaBackTheme : theme;
+        int next = warpTheme(back);
+        warps++;
+        d.x = sx;
+        d.y = camY + sy + CENTER;
+        d.vx = 0;
+        d.vy = -C.JUMP_V * 1.1;
+        d.inv = Math.max(d.inv, 2.2);
+        d.state = NORMAL;
+        d.stateT = 0;
+        changeTheme(sx, sy + camY, next);
+        flash = Math.max(flash, 0.75);
+        flashCol = 0xffffff;
+        shake = Math.max(shake, 12);
+        burst(sx, sy + camY, 28, 0, 0, TAU, 160, 520, 60, 2.2, 3, 6, 0.5, 1.0, 10, SH_SSD, THEME_COLS[next]);
+        sfx(Snd.BLINK_LAND);
+    }
+
+    /** 虫洞那头的地图：除了末世、神木、此刻的地图和进 Boss 之前的那张，随便一张 */
+    private int warpTheme(int avoid) {
+        int n = 0;
+        for (int i = 0; i < C.THEMES; i++) if (i != C.TH_LAVA && i != C.TH_JADE && i != avoid && i != theme) n++;
+        int k = (int) (rnd() * n);
+        for (int i = 0; i < C.THEMES; i++) {
+            if (i == C.TH_LAVA || i == C.TH_JADE || i == avoid || i == theme) continue;
+            if (k-- == 0) return i;
+        }
+        return C.TH_PAPER;
+    }
+
+    /** 内测用：立刻裂开一个虫洞（只在 Boss 战里有效） */
+    public void debugWarp() {
+        if (jade.deer.active() || boss.active()) warp.open(this);
+    }
+
     /** 内测用的"直达神木" */
     public void jumpToJade() {
         changeTheme(dd.x, dd.y - CENTER, C.TH_JADE);
@@ -4176,6 +4215,26 @@ public final class Game {
         sfx(Snd.BOSS_DIE);
         // 可能正是在子弹循环里打死它的：不能直接清列表，让子弹自己过期
         for (int i = 0; i < bullets.size(); i++) bullets.get(i).life = 0;
+        if (jade.deer.pure) deerPureReward();
+    }
+
+    /** 全程没用普攻打败灵鹿：当场多一条命（心从灵鹿身上飞过来），回到原来的世界时再送一记陨石闪现 */
+    private void deerPureReward() {
+        lives = Math.min(C.MAX_LIVES, lives + 1);
+        lifeT = 0;
+        meteorReward = true;
+        sfx(Snd.LIFE);
+        pureRewardFx();
+    }
+
+    /** “全程没用普攻”的奖励演出：心从身上冒出来 */
+    private void pureRewardFx() {
+        Hero d = dd;
+        double x = d.x, y = d.y - CENTER;
+        shockwave(x, y, 260, 4, 0xffffff, 0.9, 0.5, 0.25);
+        glow(x, y, 70, 0xfff4d0, 0.5, 0.25);
+        rays(x, y, 12, 0, TAU * 11 / 12, 140, 2.6, 0xffffff, 0.7, 0.3);
+        itemFx(I_LIFE, x, y);
     }
 
     /** 灵鹿退场：神木开花、加分 */
@@ -4190,19 +4249,30 @@ public final class Game {
         sfx(Snd.BLOOM);
     }
 
-    /** 花开完了：回到进来之前的场景 */
-    void jadeLeave(int back) {
-        changeTheme(dd.x, dd.y - CENTER, back == C.TH_JADE || back == C.TH_LAVA ? C.TH_PAPER : back);
+    /** 灵鹿散尽：和末世一样，神木从它消散的地方 (x, y) 起火，烧成灰、露出进来之前的世界（火边是金色和青色融在一起的，见 Burn） */
+    void jadeLeave(int back, double x, double y) {
+        jade.end(this);
+        igniteBurn(x, y, back == C.TH_JADE || back == C.TH_LAVA ? C.TH_PAPER : back);
+        if (meteorReward) { // 不用普攻：烧完以后顺势一记陨石闪现
+            meteorReward = false;
+            meteorAfterBurn = true;
+        }
     }
 
     /** 打完 Boss：末世从几处起火点像纸一样烧成灰，慢慢露出进来之前的那个场景 */
     public void burnAway(double x, double y) {
+        igniteBurn(x, y, lavaBackTheme);
+        lavaEnd();
+    }
+
+    /** 从 (x, y) 起火，旧场景烧成灰、露出 to 场景（末世和神木共用；烧的是 themeFrom） */
+    private void igniteBurn(double x, double y, int to) {
         themeSlow = false;
         gazeT = -1;
         gazeFearT = -1;
         gazeCd = gazeNextCd(true);
         themeFrom = theme;
-        theme = lavaBackTheme;
+        theme = to;
         if (theme == C.TH_PAPER) orbSincePaper = 0;
         themeT = 0;
         themeR = 0;
@@ -4231,7 +4301,6 @@ public final class Game {
         }
         burnMax = max + 46;
         sfx(Snd.BURN);
-        lavaEnd();
     }
 
     /** 屏幕上 (x, y) 处纸张的“着火顺序”：小于火线位置的地方已经烧穿（和 Burn 里的着色器同一条公式） */
@@ -4311,7 +4380,7 @@ public final class Game {
         double u = themeT / themeDur;
         if (theme != C.TH_LAVA && themeFrom != C.TH_LAVA) {
             // 水波：从起点到最远的屏角，弹开快、收尾慢
-            double far = Math.hypot(Math.max(themeX, W - themeX), Math.max(themeY, H - themeY)) + 40;
+            double far = C.hyp(Math.max(themeX, W - themeX), Math.max(themeY, H - themeY)) + 40;
             double v = clamp((themeT - RIPPLE_PRE) / (themeDur - RIPPLE_PRE), 0, 1);
             return far * (1 - Math.pow(1 - v, 2.0));
         }
@@ -4324,6 +4393,11 @@ public final class Game {
         if (theme == C.TH_LAVA && lavaEnterT < C.LAVA_PEEK_T) lavaEnterT += dt;
         if (themeT >= themeBusyT()) {
             burning = false;
+            if (meteorAfterBurn && phase == PLAY && dd.state == NORMAL) { // 末世 / 神木烧完了：顺势一记陨石闪现
+                meteorAfterBurn = false;
+                itemFx(I_METEOR, dd.x, dd.y - CENTER);
+                startMeteor(dd.x, dd.y - CENTER);
+            }
             return;
         }
         boolean sweeping = themeT < themeDur;
@@ -4345,7 +4419,7 @@ public final class Game {
         themeR = r;
         for (int i = 0; i < platforms.size(); i++) {
             Platform p = platforms.get(i);
-            double dist = Math.hypot(p.x - themeX, p.y - camY - themeY);
+            double dist = C.hyp(p.x - themeX, p.y - camY - themeY);
             if (dist > prev && dist <= r) p.dipV += 110;
         }
     }
@@ -4712,7 +4786,7 @@ public final class Game {
             double steer = s.kind == LavaShot.SPEAR ? 8.2 : s.kind == LavaShot.SLASH ? 4.4 : 11.5;
             double want = Math.atan2(ty - s.y, tx - s.x), now = Math.atan2(s.vy, s.vx);
             double diff = Math.atan2(Math.sin(want - now), Math.cos(want - now));
-            double sp = Math.hypot(s.vx, s.vy);
+            double sp = C.hyp(s.vx, s.vy);
             if (s.kind == LavaShot.SPEAR) sp = Math.min(940, sp + 620 * dt);
             else if (s.kind == LavaShot.SLASH) {
                 sp = Math.min(820, sp + 260 * dt);
@@ -5152,6 +5226,7 @@ public final class Game {
     /** 烟散到一半，它开始重新凝结：一声极低的长鸣，烟的时间倒着走 */
     void bossReborn() {
         sfx(Snd.GAZE);
+        sfx(Snd.BOSS_REWIND); // 倒放的小提琴一路涨到睁眼那一刻（C.REBORN_OPEN_AT），咔地切断
         smokeT = C.BOSS_RISE_AT - 1.75; // 化烟是演出时钟 1.75 秒那一刻冒出来的
         // 场上已经摆着、还没吃到的飞龙 / 血铠收走
         for (int i = 0; i < platforms.size(); i++) {
@@ -5179,11 +5254,10 @@ public final class Game {
         }
         if (crossed(prev, now, 1.0)) {
             glow(x, y, 160, 0xb890ff, 0.5, 0);
-            sfx(Snd.BOSS_WARN);
         }
-        if (crossed(prev, now, 1.45)) {
-            // 睁眼：整个人猛地炸开一圈虚空色的冲击
-            sfx(Snd.BOSS_ROAR);
+        if (crossed(prev, now, C.REBORN_OPEN_AT)) {
+            // 睁眼：整个人猛地炸开一圈虚空色的冲击——但出声的是一声从容的轻笑，不是咆哮
+            sfx(Snd.BOSS_LAUGH2);
             shake = Math.max(shake, 12);
             flash = Math.max(flash, 0.5);
             flashCol = 0x7a50ff;
@@ -5210,9 +5284,14 @@ public final class Game {
 
     /** 演出结束：发奖励，离开末世 */
     void bossGone() {
-        lives = Math.min(C.MAX_LIVES, lives + 1);
+        boolean pure = boss.pure; // 全程没用普攻：多一条命，末世烧完后再送一记陨石闪现
+        lives = Math.min(C.MAX_LIVES, lives + (pure ? 2 : 1));
         lifeT = 0;
         sfx(Snd.LIFE);
+        if (pure) {
+            meteorAfterBurn = true;
+            pureRewardFx();
+        }
         Hero d = dd;
         if (phase == PLAY && d.state == NORMAL) {
             d.shield = Math.max(d.shield, 2.6);
@@ -5401,11 +5480,11 @@ public final class Game {
             if (m.dead) continue;
             double sy = m.y - camY;
             if (sy < 4 || sy > H || m.x < -10 || m.x > W + 10) continue;
-            double d = Math.hypot(m.x - bx, m.y - by);
+            double d = C.hyp(m.x - bx, m.y - by);
             monsterAt(m, d / C.BULLET_V);
             double a = Math.atan2(tgY - by, tgX - bx);
             if (a > hi || a < lo) continue;
-            d = Math.hypot(tgX - bx, tgY - by);
+            d = C.hyp(tgX - bx, tgY - by);
             if (d < bd) {
                 bd = d;
                 fx0 = tgX;
@@ -5416,7 +5495,7 @@ public final class Game {
         if (jade.deer.targetable()) {
             tgX = jade.deer.targetX(dd.x);
             tgY = camY + jade.deer.targetY(dd.x);
-            double a = Math.atan2(tgY - by, tgX - bx), dd2 = Math.hypot(tgX - bx, tgY - by);
+            double a = Math.atan2(tgY - by, tgX - bx), dd2 = C.hyp(tgX - bx, tgY - by);
             if (a <= hi && a >= lo && dd2 < bd) {
                 bd = dd2;
                 fx0 = tgX;
@@ -5436,12 +5515,12 @@ public final class Game {
                     if (!a.on || a.type != Boss.A_ORB || a.t < a.warn) continue;
                     px = a.x + a.vx * 0.12;
                     py = camY + a.y + a.vy * 0.12;
-                    if (Math.hypot(px - bx, py - by) > 230) continue;
+                    if (C.hyp(px - bx, py - by) > 230) continue;
                     bias = 0.4;
                 }
                 double ang = Math.atan2(py - by, px - bx);
                 if (ang > hi || ang < lo) continue;
-                double dist = Math.hypot(px - bx, py - by) * bias;
+                double dist = C.hyp(px - bx, py - by) * bias;
                 if (dist < bd) {
                     bd = dist;
                     fx0 = px;
@@ -5620,7 +5699,11 @@ public final class Game {
             b.y += b.vy * dt;
             b.life -= dt;
             boolean hit = boss.phase == Boss.FIGHT && boss.bullet(this, b.x, b.y - camY, b.dmg);
-            if (!hit && jade.deer.phase == Deer.FIGHT) hit = jade.deer.hitBody(this, b.x, b.y - camY, b.dmg);
+            if (!hit && jade.deer.phase == Deer.FIGHT) {
+                hit = jade.deer.hitBody(this, b.x, b.y - camY, b.dmg);
+                // 普攻（子弹 / 恐龙火球）打中了灵鹿：这一战就不算“不用普攻”了（定格沙漏里点出来的那几下属于沙漏，不算）
+                if (hit && !jade.relic.frozen()) jade.deer.pure = false;
+            }
             for (int j = 0; !hit && j < monsters.size(); j++) {
                 Monster m = monsters.get(j);
                 if (m.dead) continue;
@@ -5639,7 +5722,7 @@ public final class Game {
             if (!hit && b.fire) {
                 for (int j = holes.size() - 1; j >= 0; j--) {
                     Hole h = holes.get(j);
-                    if (Math.hypot(b.x - h.x, b.y - h.y) < h.r + 12) {
+                    if (C.hyp(b.x - h.x, b.y - h.y) < h.r + 12) {
                         holePool.add(holes.remove(j));
                         dragonBlastFx(h.x, h.y, 0);
                         sfx(Snd.BOOM);

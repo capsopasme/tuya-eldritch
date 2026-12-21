@@ -25,7 +25,7 @@ public final class Sim {
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
             "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear",
-            "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer"};
+            "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer", "boss_rewind", "boss_laugh2"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -233,23 +233,24 @@ public final class Sim {
         }
         System.out.printf("无怪物 16 局得分中位数 %.0f%n", median(clean));
 
-        int[] full = new int[16];
-        for (int s = 100; s < 116; s++) {
+        // 机器人会死在宝箱的诅咒 / 神木等障碍上，得分是“早死 / 一路爬”两头堆的分布：样本太少中位数会在两堆之间来回跳，所以各取 40 局
+        int[] full = new int[40];
+        for (int s = 100; s < 140; s++) {
             Run r = run(s, false, false, 400);
             full[s - 100] = r.score;
             if (r.nan) fails.add("seed " + s + " 出现 NaN");
             if (r.maxPlat > 120) fails.add("seed " + s + " 平台数组过大 " + r.maxPlat);
         }
-        System.out.printf("有怪物 16 局得分中位数 %.0f%n", median(full));
+        System.out.printf("有怪物 40 局得分中位数 %.0f%n", median(full));
         if (median(full) < 1500) fails.add("有怪物时中位数过低");
 
-        int[] ch = new int[12];
-        for (int s = 200; s < 212; s++) {
+        int[] ch = new int[40];
+        for (int s = 200; s < 240; s++) {
             Run r = run(s, false, true, 400);
             ch[s - 200] = r.score;
             if (r.nan) fails.add("畅快 seed " + s + " 出现 NaN");
         }
-        System.out.printf("畅快模式 12 局得分中位数 %.0f%n", median(ch));
+        System.out.printf("畅快模式 40 局得分中位数 %.0f%n", median(ch));
         if (!(median(ch) > median(full))) fails.add("畅快模式得分中位数没有比普通模式高");
 
         // 弹簧：身体中心在平台内、离弹簧较远时也触发；身体中心出了平台只算普通落地
@@ -584,6 +585,8 @@ public final class Sim {
         lavaTests(fails);
         impactAndLuck(fails);
         jade(fails);
+        warpTests(fails);
+        windOffTests(fails);
         bossBalance(fails);
         trickTests(fails);
     }
@@ -990,17 +993,33 @@ public final class Sim {
         if (!won || !raged) fails.add("持续开火应该经过狂暴并打死 Boss：" + won + "," + raged);
         if (!g.boss.rising || g.bonus != 0) fails.add("只靠普攻磨死第一阶段应该是假死（不发奖励）：" + g.boss.rising + "," + g.bonus);
         int lives = g.lives;
-        boolean reborn = false, rebSting = false;
-        double smokeAtRise = -1;
+        boolean reborn = false, rebSting = false, rewind = false, calmLaugh = false, roar = false;
+        double smokeAtRise = -1, rewindAt = -1, laughAt = -1, rebornClock = 0;
         for (int i = 0; i < 8 * 120 && g.boss.phase != Boss.FIGHT; i++) {
             hover(g);
-            for (int k = 0; k < g.nEvents; k++) rebSting |= g.events[k] == Snd.GAZE;
+            if (g.boss.phase == Boss.REBORN) rebornClock += DT;
+            for (int k = 0; k < g.nEvents; k++) {
+                int ev = g.events[k];
+                rebSting |= ev == Snd.GAZE;
+                if (ev == Snd.BOSS_REWIND && !rewind) {
+                    rewind = true;
+                    rewindAt = rebornClock;
+                }
+                if (ev == Snd.BOSS_LAUGH2 && !calmLaugh) {
+                    calmLaugh = true;
+                    laughAt = rebornClock;
+                }
+                roar |= ev == Snd.BOSS_ROAR && g.boss.phase == Boss.REBORN;
+            }
             g.nEvents = 0;
             if (g.boss.phase == Boss.REBORN && !reborn) {
                 reborn = true;
                 smokeAtRise = g.smokeT;
             }
         }
+        if (!rewind || rewindAt > 0.1) fails.add("烟雾倒流一开始就该响倒放小提琴：" + rewind + "," + rewindAt);
+        if (!calmLaugh || Math.abs(laughAt - C.REBORN_OPEN_AT) > 0.1) fails.add("二阶段正式登场（睁眼）该响冷静的笑声：" + calmLaugh + "," + laughAt);
+        if (roar) fails.add("二阶段登场不该再是咆哮");
         if (!reborn || g.boss.phase != Boss.FIGHT || g.boss.stage != 2) fails.add("假死以后应重新凝结并开打二阶段：" + reborn + "," + g.boss.phase + "," + g.boss.stage);
         if (!rebSting) fails.add("重新凝结应该有一声低鸣");
         if (smokeAtRise < 1.0 || smokeAtRise > 1.5) fails.add("应在烟散到一半时重新凝结：smokeT=" + smokeAtRise);
@@ -1464,6 +1483,220 @@ public final class Sim {
     }
 
     /** 翡翠风暴 · 神木：风、灵藤、风滚草、荆棘、专属道具、守木灵鹿，以及机器人能不能稳定通关 */
+    /** 虫洞：空档才开、大招合上、擦过不算、钻进去换图结束 Boss 战；不用普攻打败灵鹿的奖励 */
+    /** 让主角悬在屏幕中段（不摔死），测试里用 */
+    private static void keep(Game g) {
+        Hero d = g.dd;
+        if (d.state != Hero.NORMAL) return;
+        d.y = Math.min(d.y, g.camY + g.H * 0.6);
+        if (d.vy > 0) d.vy = -60;
+    }
+
+    static void warpTests(List<String> fails) {
+        Game g = jadeGame(41, false);
+        g.jumpToDeer();
+        for (int i = 0; i < 120 * 4 && g.jade.deer.phase != Deer.FIGHT; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        Deer deer = g.jade.deer;
+        deer.ultT = 0.1;
+        if (deer.calm()) fails.add("灵鹿放大招时不算空档");
+        deer.ultT = -1;
+        // 开一个：擦过（高速竖着穿过洞芯）不该被吸进去
+        g.debugWarp();
+        if (!g.warp.on) fails.add("Boss 战里应能开出虫洞");
+        for (int i = 0; i < 120; i++) {
+            deer.atkCd = 5; // 别让它出招把虫洞合上
+            keep(g);
+            step(g, 0);
+        }
+        Warp w = g.warp;
+        if (!w.on) fails.add("虫洞不该自己这么快合上");
+        Hero d = g.dd;
+        d.x = w.x;
+        d.y = g.camY + w.y + C.CENTER + 60;
+        d.vy = -1100;
+        for (int i = 0; i < 24; i++) {
+            deer.atkCd = 5;
+            d.x = w.x;
+            step(g, 0);
+        }
+        if (w.sucking() || g.warps > 0) fails.add("高速擦过虫洞不应被吸进去");
+        // 大招一放就合上
+        boolean closed = false;
+        for (int i = 0; i < 12 && !closed; i++) {
+            deer.ultT = Math.max(deer.ultT, 0);
+            keep(g);
+            step(g, 0);
+            closed = w.closeT >= 0 || !w.on;
+        }
+        if (!closed) fails.add("灵鹿开大招时虫洞应当合上：on=" + w.on + " t=" + w.t + " hit=" + g.hitStop);
+        deer.ultT = -1;
+        // 再开一个，停在洞芯里：被吸进去、换到一张新地图、灵鹿战结束
+        g = jadeGame(42, false);
+        g.jumpToDeer();
+        for (int i = 0; i < 120 * 4 && g.jade.deer.phase != Deer.FIGHT; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        g.debugWarp();
+        w = g.warp;
+        d = g.dd;
+        int before = g.theme;
+        for (int i = 0; i < 120 * 3 && g.warps == 0; i++) {
+            g.jade.deer.atkCd = 5;
+            keep(g);
+            if (!w.sucking() && w.on && w.t > Warp.OPEN_T) {
+                d.x = w.x;
+                d.y = g.camY + w.y + C.CENTER;
+                d.vy = 0;
+            }
+            step(g, 0);
+        }
+        if (g.warps != 1) fails.add("停在虫洞芯里应当被吸进去");
+        if (g.theme == C.TH_JADE || g.theme == C.TH_LAVA || g.theme == before || g.jade.on || g.jade.deer.active())
+            fails.add("穿过虫洞应当去一张新地图并结束灵鹿战：theme=" + g.theme);
+        for (int i = 0; i < 120; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        if (d.warp != 0 || Math.abs(d.scale - 1) > 1e-9) fails.add("从虫洞出来后主角应恢复原样");
+        // 末世 Boss：大招时不算空档
+        Game b = bare(7);
+        b.jumpToBoss();
+        for (int i = 0; i < 120 * 12 && b.boss.phase != Boss.FIGHT; i++) step(b, 0);
+        if (b.boss.phase == Boss.FIGHT) {
+            b.boss.atks[0].on = true;
+            b.boss.atks[0].type = Boss.A_BEAM;
+            if (b.boss.calm()) fails.add("邪神放光束时不算空档");
+            b.boss.atks[0].on = false;
+        }
+        // 不用普攻打败灵鹿：多一条命，退场后闪现一次
+        g = jadeGame(43, false);
+        g.jumpToDeer();
+        for (int i = 0; i < 120 * 4 && g.jade.deer.phase != Deer.FIGHT; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        int lives0 = g.lives;
+        g.jade.deer.form = 2;
+        g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
+        if (g.lives != Math.min(C.MAX_LIVES, lives0 + 1)) fails.add("不用普攻打败灵鹿应当多一条命");
+        boolean blinked = false;
+        for (int i = 0; i < 120 * 14 && !blinked; i++) {
+            if (g.theme == C.TH_JADE && g.dd.state == Hero.NORMAL) {
+                g.dd.y = Math.min(g.dd.y, g.camY + g.H * 0.6);
+                g.dd.vy = -60;
+            }
+            step(g, 0);
+            blinked = g.dd.state == Hero.BLINK;
+            if (g.burning && blinked) fails.add("闪现应在烧纸退场结束后才开始");
+        }
+        if (!blinked) fails.add("不用普攻打败灵鹿：退场后应当闪现一次");
+        // 用了普攻就没有
+        g = jadeGame(44, false);
+        g.jumpToDeer();
+        for (int i = 0; i < 120 * 4 && g.jade.deer.phase != Deer.FIGHT; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        for (int i = 0; i < 120 * 2 && g.jade.deer.pure; i++) {
+            g.shootUp();
+            step(g, 0);
+        }
+        if (g.jade.deer.pure) fails.add("普攻打中灵鹿后就不该再算“不用普攻”");
+        lives0 = g.lives;
+        g.jade.deer.form = 2;
+        g.jade.deer.damage(g, 9999, g.jade.deer.x, g.jade.deer.y);
+        if (g.lives != lives0) fails.add("用了普攻不该有额外的命");
+        // 旧日支配者：全程不用普攻打死它 -> 通常那 1 条命之外再多 1 条，末世烧完后闪现一次
+        for (int variant = 0; variant < 2; variant++) {
+            boolean usedShots = variant == 1;
+            g = stage2(80 + variant, false);
+            if (!g.boss.pure) fails.add("旧日支配者：开打时应当算“没用普攻”");
+            if (usedShots) {
+                g.boss.bullet(g, g.boss.x, g.boss.y, 1);
+                if (g.boss.pure) fails.add("旧日支配者：普攻打中身体后就不该再算“没用普攻”");
+            }
+            g.boss.damage(g, 9999, g.boss.x, g.boss.y); // 技能 / 奥义这类不算普攻的伤害
+            if (g.boss.phase != Boss.DYING || g.boss.rising) {
+                fails.add("旧日支配者：二阶段血条打空应当真死：" + g.boss.phase + "," + g.boss.rising);
+                continue;
+            }
+            int lv = g.lives;
+            boolean blink = false, early = false;
+            for (int i = 0; i < 120 * 30 && !blink; i++) {
+                hover(g);
+                g.nEvents = 0;
+                if (g.dd.state == Hero.BLINK) {
+                    blink = true;
+                    early = g.burning;
+                }
+            }
+            int gained = g.lives - lv;
+            if (g.boss.phase != Boss.NONE) fails.add("旧日支配者：演出应当走完：" + g.boss.phase);
+            if (gained != (usedShots ? 1 : 2)) fails.add("旧日支配者：" + (usedShots ? "用过普攻只给 1 条命" : "没用普攻应给 2 条命") + "（实际 +" + gained + "）");
+            if (blink == usedShots) fails.add("旧日支配者：" + (usedShots ? "用过普攻不该闪现" : "没用普攻应在末世烧完后闪现"));
+            if (blink && early) fails.add("旧日支配者：闪现应等末世烧完以后");
+        }
+        System.out.printf(Locale.ROOT, "虫洞 / 不用普攻的奖励：检查完毕%n");
+    }
+
+    /** 打败神木最终 Boss 之后：风、气流、风灵羽、强风带都不再有 */
+    static void windOffTests(List<String> fails) {
+        for (int seed = 0; seed < 6; seed++) {
+            boolean chill = seed % 2 == 1;
+            Game g = jadeGame(70 + seed, chill);
+            g.jumpToDeer();
+            for (int i = 0; i < 120 * 4 && g.jade.deer.phase != Deer.FIGHT; i++) {
+                keep(g);
+                step(g, 0);
+            }
+            Jade j = g.jade;
+            // 开打时让风正猛着，最好还有一道强风带
+            j.tWind = 200;
+            j.tUp = 0.9;
+            j.wind = 200;
+            j.up = 0.9;
+            j.gustLeft = 5;
+            j.jetOn = true;
+            j.jetAge = 0;
+            j.deer.form = 2;
+            j.deer.damage(g, 9999, j.deer.x, j.deer.y);
+            if (j.deer.phase != Deer.DYING) {
+                fails.add("风：灵鹿应当进入散去：" + j.deer.phase);
+                continue;
+            }
+            double dieAt = -1, maxWind = 0, maxUp = 0, maxShow = 0, driftX0 = Double.NaN;
+            int gusts = 0;
+            boolean left = false;
+            for (int i = 0; i < 120 * 16 && !left; i++) {
+                if (g.theme == C.TH_JADE && g.dd.state == Hero.NORMAL) {
+                    g.dd.y = Math.min(g.dd.y, g.camY + g.H * 0.6);
+                    g.dd.vy = -60;
+                }
+                g.update(DT, 0);
+                for (int k = 0; k < g.nEvents; k++) if (g.events[k] == Snd.WIND) gusts++;
+                g.nEvents = 0;
+                dieAt = Math.max(dieAt, 0) + DT;
+                if (dieAt > 1.2) { // 散去的头一会儿让风自己收，之后一丝都不该剩
+                    maxWind = Math.max(maxWind, Math.abs(j.wind));
+                    maxUp = Math.max(maxUp, Math.abs(j.up));
+                    if (Double.isNaN(driftX0)) driftX0 = j.driftX;
+                    if (j.jetOn) fails.add("风：最终 Boss 倒下后不该还有强风带");
+                }
+                if (dieAt > 1.2) maxShow = Math.max(maxShow, j.windShow);
+                left = g.theme != C.TH_JADE && g.themeT > 0.2;
+            }
+            if (maxWind != 0 || maxUp != 0) fails.add("风：最终 Boss 倒下后风应当为零：" + maxWind + " " + maxUp);
+            if (maxShow > 0) fails.add("风：风的画面应当收完：" + maxShow);
+            if (gusts > 0) fails.add("风：最终 Boss 倒下后不该再响起风声：" + gusts);
+            if (!Double.isNaN(driftX0) && Math.abs(j.driftX - driftX0) > 1e-6) fails.add("风：吹出去的距离应当不再增加");
+        }
+        System.out.printf(Locale.ROOT, "最终 Boss 倒下后无风：检查完毕%n");
+    }
+
     static void jade(List<String> fails) {
         Game g = jadeGame(5, false);
         if (g.theme != C.TH_JADE || !g.jade.on) fails.add("直达神木没有生效");
@@ -1574,6 +1807,30 @@ public final class Sim {
         if (tapped < 20) fails.add("每根灵藤都应当有金边窗口：" + tapped);
         if (minRise < 800 || minRise < maxAuto + 300) fails.add("金边抛射应当远远高过不点：" + minRise + " / " + maxAuto);
         if (flung < 4 || down2 < 3) fails.add("灵藤应当有时往上抛、有时往下甩：" + flung + "/" + down2);
+
+        // 灵藤：翻腾 / 黑翼旋转到一半被缠住（身上带着很大的转速），脱手以后不能一直转下去
+        int spinStuck = 0;
+        double spinWorst = 0;
+        for (int seed = 1; seed <= 12; seed++) {
+            g = jadeGame(seed * 17, false);
+            Jade.Vine sv = g.jade.spawnVine(g, g.camY + g.H * 0.3);
+            g.dd.rollV = (seed % 2 == 0 ? 1 : -1) * (14 + seed * 2.5); // 14 ~ 44 弧度/秒：翻腾（峰值 23）、黑翼（15）收势时的转速
+            g.dd.roll = 1.0;
+            g.jade.grab(g, sv);
+            double held = 0;
+            while (g.dd.state == Hero.VINE && held < 8) {
+                step(g, 0);
+                held += DT;
+            }
+            for (int i = 0; i < 120 * 3 && g.phase == Game.PLAY; i++) step(g, 0);
+            if (g.phase == Game.PLAY && g.dd.state == Hero.NORMAL && g.dd.trick == Hero.TRICK_NONE) {
+                double w = Math.abs(g.dd.roll) + Math.abs(g.dd.rollV);
+                spinWorst = Math.max(spinWorst, w);
+                if (w > 0.05) spinStuck++;
+            }
+        }
+        System.out.println("灵藤抛出后的旋转：12 局里 " + spinStuck + " 局三秒后还在转（残余 " + String.format(Locale.ROOT, "%.2f", spinWorst) + "）");
+        if (spinStuck > 0) fails.add("灵藤抛出后主角应当停止旋转：" + spinStuck + "/12 局三秒后还在转");
 
         // 灵藤：平时蜷着够不远；隔一会儿收紧、探出去，探到了才抓得住
         g = jadeGame(8, false);
@@ -2050,8 +2307,8 @@ public final class Sim {
         for (boolean chill : new boolean[]{false, true}) {
             int done = 0, met = 0, reborn = 0;
             double sum = 0, worst = 0, fight = 0;
-            long heldRuns = 0;
-            double holdX = Double.NaN, holdDx = 0, holdLen = 0;
+            int burned = 0;
+            int warped = 0, opened = 0;
             for (int seed = 1; seed <= 30; seed++) {
                 g = jadeGame(seed * 31 + 7, chill);
                 double t = 0, tf = 0, shot = 0;
@@ -2072,23 +2329,19 @@ public final class Sim {
                     step(g, ax);
                     second |= g.jade.deer.form == 2 && g.jade.deer.active();
                     t += DT;
-                    if (g.exitHold) {
-                        heldRuns |= 1L << seed;
-                        if (Double.isNaN(holdX)) holdX = g.dd.x;
-                        holdDx = Math.max(holdDx, Math.abs(g.dd.x - holdX));
-                        if (g.dd.vy != 0) fails.add("退场定格时主角不应有速度：" + g.dd.vy);
+                }
+                // 通关离开神木：和末世一样烧纸，烧的是神木、露出原来的世界
+                if (g.theme != C.TH_JADE && g.warps == 0) {
+                    if (g.burning && g.themeFrom == C.TH_JADE && g.theme != C.TH_LAVA) burned++;
+                    else fails.add("离开神木应当像末世一样烧纸退场");
+                    if (g.themeRipple()) fails.add("离开神木不该再用涟漪");
+                    for (int i = 0; i < 120 * 5 && g.themeT < g.themeBusyT(); i++) {
+                        keep(g);
+                        step(g, 0);
                     }
+                    step(g, 0);
+                    if (g.burning) fails.add("神木烧完以后烧纸状态应当结束");
                 }
-                // 换图那一刻定格往往还没解除：接着走，应当在涟漪扩到七成（约 0.7 秒）后放开
-                holdX = Double.NaN;
-                for (int i = 0; i < 120 * 3 && g.exitHold; i++) {
-                    if (Double.isNaN(holdX)) holdX = g.dd.x;
-                    step(g, 1); // 一直往右倾也不该动
-                    if (g.exitHold) holdDx = Math.max(holdDx, Math.abs(g.dd.x - holdX)); // 放开的那一帧已经可以动了
-                    else holdLen = Math.max(holdLen, (i + 1) * DT);
-                }
-                if (g.exitHold) fails.add("定格应当在涟漪扩散到七成后解除");
-                holdX = Double.NaN;
                 if (saw) met++;
                 if (second) reborn++;
                 if (g.theme != C.TH_JADE) {
@@ -2097,11 +2350,12 @@ public final class Sim {
                     fight += tf;
                     worst = Math.max(worst, t);
                 }
-                if (g.theme != C.TH_JADE && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
+                if (g.theme != C.TH_JADE && g.warps == 0 && (g.jade.on || g.bonus < Jade.SCORE)) fails.add("开花后应离开神木并加分");
+                if (g.warps > 0) warped++;
+                opened += g.warpOpens;
             }
-            if (Long.bitCount(heldRuns) < 25) fails.add("退出神木最后一落应当定格：" + Long.bitCount(heldRuns) + "/30");
-            if (holdDx > 0.001) fails.add("定格时主角横向不该动：" + holdDx);
-            System.out.printf(Locale.ROOT, "神木退场定格：%d/30 局触发，换图后又定了至多 %.2f 秒%n", Long.bitCount(heldRuns), holdLen);
+            System.out.printf(Locale.ROOT, "神木退场：%d/30 局烧纸离开；虫洞开过 %d 个、机器人误入 %d 局%n", burned, opened, warped);
+            if (warped > 2) fails.add("机器人太容易误入虫洞：" + warped + "/30");
             System.out.printf(Locale.ROOT, "神木（%s，机器人 30 局）：见到灵鹿 %d，打到真身 %d，开花 %d；平均 %.0f 秒（其中打鹿 %.0f 秒），最慢 %.0f 秒%n",
                     chill ? "畅快" : "普通", met, reborn, done, sum / Math.max(1, done), fight / Math.max(1, done), worst);
             if (met < 24) fails.add("神木里应当能稳定攒满灵露：" + met + "/30");

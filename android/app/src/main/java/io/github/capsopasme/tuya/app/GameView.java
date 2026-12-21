@@ -113,6 +113,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         hap.enabled = store.vibrate;
         if (!store.vibrate) hap.cancel();
         scene.hero.use3d = store.hero3d;
+        scene.hero.skin = store.skin;
         host.setPerfListening(store.perf);
         syncSensor();
     }
@@ -358,10 +359,17 @@ final class GameView extends View implements Choreographer.FrameCallback {
                     if (store.vibrate) hap.confirm(); // 打开时震一下，让人知道这台手机能震
                 }
                 break;
-            case Ui.B_HERO:
-                store.hero3d = !store.hero3d;
+            case Ui.B_HERO: { // 海星 3D → 海星 2D → 史莱姆 3D → 史莱姆 2D → 回到海星 3D（不支持 3D 的手机跳过 3D 那两档）
+                boolean can3d = scene.has3d();
+                if (store.hero3d && can3d) {
+                    store.hero3d = false;
+                } else {
+                    store.skin = 1 - store.skin;
+                    store.hero3d = can3d;
+                }
                 changed();
                 break;
+            }
             case Ui.B_CHILL:
                 store.chill = !store.chill; // 下一局开始生效
                 changed();
@@ -637,6 +645,9 @@ final class GameView extends View implements Choreographer.FrameCallback {
         Log.i("tuya", "CI 场景：" + s);
         boolean twoD = s.startsWith("2d-");
         if (twoD) s = s.substring(3);
+        boolean slimeSkin = s.startsWith("slime-");
+        if (slimeSkin) s = s.substring(6);
+        store.skin = slimeSkin ? 1 : 0;
         store.hero3d = !twoD;
         store.perf = s.equals("live");
         applySettings();

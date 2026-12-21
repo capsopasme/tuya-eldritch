@@ -113,4 +113,53 @@ public final class DragonWing {
             out4[2 * i + 1] = wy + exy;
         }
     }
+
+    // ---------- 贴图龙（DragonArt.drawSprite 的网格变形）和翼尖火星共用的几何 ----------
+    // 坐标单位是游戏单位，原点在身体中心；翅膀整体绕肩转动：翼尖往上抬时翅膀竖起来、往下压时摊平并后掠，
+    // 越靠外滞后越多（WING_LAG 弧度），所以拍动像鞭子一样从翼根传到翼尖
+    /** 肩（单侧）：离中线的水平距离、纵向位置 */
+    public static final float SH_X = 16f, SH_Y = 20f;
+    /** 最大转角（弧度）、翼尖相对翼根的相位滞后（弧度）、抬起时额外的横向缩短、翅膀半径（归一化用） */
+    public static final float WING_A = 0.44f, WING_LAG = 1.15f, WING_SHR = 0.24f, WING_R = 125f;
+
+    /**
+     * 摊平状态下 (ax, by)（ax = 离中线的水平距离，必须 >= 0）的点，在拍动相位 ph、翅膀权重 ww、展开程度 open（1 = 全开）时的位置，
+     * 写进 o[0]（离中线的水平距离）和 o[1]（纵向）
+     */
+    public static void wingPoint(float ax, float by, float ph, float ww, float open, float[] o) {
+        if (ww <= 0) {
+            o[0] = ax;
+            o[1] = by;
+            return;
+        }
+        float rx = ax - SH_X, ry = by - SH_Y;
+        float s = (float) Math.sqrt(rx * rx + ry * ry) / WING_R;
+        s = s > 1 ? 1 : s;
+        float f = flap(ph - WING_LAG * s);
+        float phi = WING_A * f * ww;
+        float cp = (float) Math.cos(phi), sp = (float) Math.sin(phi);
+        float nx = rx * cp + ry * sp;
+        float ny = -rx * sp + ry * cp;
+        nx *= 1 - ww * (WING_SHR * (0.5f + 0.5f * f) + 0.55f * (1 - open));
+        o[0] = SH_X + nx;
+        o[1] = SH_Y + ny + ww * (1 - open) * 20;
+    }
+
+    /** 贴图龙尾巴的横向摆动：u = 尾巴上的位置 0..1（0 = 尾根），wave = 摆动频率（rad/s），bank = 左右飞时的甩动 -1..1 */
+    public static float tailSway(float t, float wave, float bank, float u) {
+        float u14 = (float) Math.pow(u, 1.4);
+        return (float) Math.sin(t * wave - u * 3.8f) * 40 * u14
+                + (float) Math.sin(t * wave * 1.9f - u * 7.4f + 1.3f) * 10 * (float) Math.pow(u, 2.6)
+                - bank * 36 * (float) Math.pow(u, 1.3);
+    }
+
+    /** 身体随拍动起伏：翅膀压到底时身子被托起来，抬到顶时往下沉一点 */
+    public static float bob(float ph) {
+        return 6.5f * flap(ph - 0.3f);
+    }
+
+    /** 贴图龙下压的“力度”：翼尖比翼根慢半拍，整片翼膜的发力取中间 */
+    public static float spritePower(float ph) {
+        return power(ph - 0.7f * WING_LAG);
+    }
 }

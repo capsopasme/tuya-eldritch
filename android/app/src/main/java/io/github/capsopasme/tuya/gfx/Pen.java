@@ -190,11 +190,6 @@ public final class Pen {
         p.addRoundRect(rect, r, r, Path.Direction.CW);
     }
 
-    public void oval(Path p, float cx, float cy, float rx, float ry) {
-        rect.set(cx - rx, cy - ry, cx + rx, cy + ry);
-        p.addOval(rect, Path.Direction.CW);
-    }
-
     /** 十角星（五个尖） */
     public static void star(Path p, float x, float y, float r) {
         for (int i = 0; i < 10; i++) {
@@ -430,6 +425,11 @@ public final class Pen {
 
     public static int clamp255(float a) {
         return a <= 0 ? 0 : a >= 1 ? 255 : (int) (a * 255f + 0.5f);
+    }
+
+    /** 平面距离（Math.hypot 走 StrictMath 软件实现，慢一个数量级；画面里的数都很小，直接 sqrt，结果一样） */
+    public static double hyp(double x, double y) {
+        return Math.sqrt(x * x + y * y);
     }
 
     public static float clamp(float v, float a, float b) {

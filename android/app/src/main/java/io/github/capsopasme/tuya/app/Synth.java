@@ -423,6 +423,112 @@ final class Synth {
         edges(0.004, 0.35);
     }
 
+    /** 整段缓冲区首尾颠倒（倒放） */
+    private void reverseAll() {
+        for (int i = 0, j = bufLen - 1; i < j; i++, j--) {
+            float t = buf[i];
+            buf[i] = buf[j];
+            buf[j] = t;
+        }
+    }
+
+    /** 回声：延迟 delay 秒、每次衰减到 gain，尾巴会把缓冲区延长 taps 个间隔 */
+    private void echo(double delay, double gain, int taps) {
+        int d = (int) Math.round(delay * SR);
+        ensure((double) bufLen / SR + delay * taps);
+        for (int i = d; i < bufLen; i++) buf[i] += buf[i - d] * (float) gain;
+    }
+
+    // 琴身共鸣（空气 / 木板 / 琴桥山）：{中心频率, Q, 权重}
+    private static final double[][] VIOLIN_BODY = {{290, 6, 0.7}, {550, 5, 0.5}, {1100, 4, 0.8}, {2500, 3, 1.0}, {3600, 3, 0.6}};
+
+    /**
+     * 拉弦（小提琴）：弓毛带动弦做锯齿波式的亥姆霍兹运动 + 弓毛的沙沙摩擦 + 颤音 + 并联的琴身共鸣；
+     * 音高从 f0 滑到 f1；起音 8ms，之后按 tau 指数消散；trem = 弓的快速颤弓（Hz，0 = 没有）；bright = 靠琴码拉（越大越尖）。
+     * 峰值归一到 vol，所以多个声部的相对音量好控制。
+     */
+    private void violin(double f0, double f1, double dur, double vol, double delay, double tau, double trem, double bright) {
+        double end = delay + dur + 0.05;
+        ensure(end);
+        int i0 = (int) Math.round(delay * SR), n = (int) Math.ceil(dur * SR);
+        int m = VIOLIN_BODY.length;
+        double[] low = new double[m], band = new double[m], out = new double[n];
+        double ph = 0, wob = 0, lp = 0, peak = 1e-9;
+        int seed = (int) (delay * 977) + (int) (f0 * 13);
+        for (int i = 0; i < n; i++) {
+            double t = (double) i / SR, u = t / dur;
+            double nz = noise[(i * 5 + seed) % noise.length];
+            wob += (nz - wob) * 0.003;
+            double f = expRamp(f0, f1, u) * (1 + wob * 0.05 + 0.006 * Math.sin(2 * Math.PI * 5.7 * t));
+            double dt = f / SR;
+            ph += dt;
+            if (ph >= 1) ph -= 1;
+            double saw = 2 * ph - 1 - blep(ph, dt);
+            double x = saw + nz * (0.05 + 0.1 * bright);
+            double fc = Math.min(9000, f * (3 + 9 * bright));
+            lp += (x - lp) * (1 - Math.exp(-2 * Math.PI * fc / SR));
+            double y = lp * 0.5;
+            for (int k = 0; k < m; k++) {
+                double[] b = VIOLIN_BODY[k];
+                double ff = 2 * Math.sin(Math.PI * Math.min(0.45, b[0] / SR));
+                double high = lp - low[k] - band[k] / b[1];
+                band[k] += ff * high;
+                low[k] += ff * band[k];
+                y += band[k] / b[1] * b[2] * (k >= 3 ? 0.6 + 0.8 * bright : 1);
+            }
+            double env = Math.min(1, t / 0.008) * Math.exp(-t / tau) * Math.min(1, (dur - t) / 0.02);
+            if (trem > 0) env *= 1 - 0.55 * (0.5 - 0.5 * Math.cos(2 * Math.PI * trem * t));
+            out[i] = y * env;
+            peak = Math.max(peak, Math.abs(out[i]));
+        }
+        for (int i = 0; i < n; i++) buf[i0 + i] += (float) (out[i] / peak * vol);
+    }
+
+    /**
+     * 悬疑片的“回溯”：先按正着放的做——几把小提琴（一小二度 + 三全音的不协和）从高处颤着弓滑下来，起音干脆、慢慢消散，
+     * 垫一记潜下去的低音、一缕玻璃似的泛音和一道从亮到暗的噪声，混响拖着长尾；然后整段倒过来：
+     * 琴声一路涨上去、音高一路抬高，混响的尾巴变成起音之前的“吸气”，涨到顶的那一刻被咔地切断。
+     * 总长正好是烟雾倒流到睁眼的这段（C.REBORN_OPEN_AT），切断的瞬间就是它睁开眼的瞬间。
+     */
+    static final double REWIND_T = C.REBORN_OPEN_AT; // 倒放琴声的长度：从烟开始倒流，到睁眼那一刻
+    private void rewind() {
+        violin(1318.5, 659.3, 0.80, 1.0, 0.000, 0.55, 11, 0.9);
+        violin(1396.9, 698.5, 0.80, 0.85, 0.012, 0.55, 12.5, 0.9);
+        violin(659.3, 329.6, 0.80, 0.7, 0.024, 0.6, 10, 0.5);
+        violin(932.3, 466.2, 0.78, 0.5, 0.040, 0.5, 13, 0.8);
+        tone(SINE, 72, 50, 0.8, 0.42, 0);
+        bell(BELL_GLOCK, 2637, 0.7, 0.05, 0.02);
+        swell(0.8, 0.1, 5200, 500, 0, 0, 1.6);
+        reverb(0.5, 2.2); // 长尾巴：倒过来就是一条从无到有、慢慢涨上来的“吸气”
+        reverseAll();
+        int keep = (int) Math.round(REWIND_T * SR); // 只留最后 REWIND_T 秒：开头从尾巴中段切进来，淡入
+        if (bufLen > keep) {
+            System.arraycopy(buf, bufLen - keep, buf, 0, keep);
+            bufLen = keep;
+        }
+        edges(0.3, 0);
+        ensure((double) bufLen / SR + 0.1); // 末尾留一小截静音，收尾那一下淡出不会吃掉顶点
+    }
+
+    /** 从容的轻笑：不是狂笑，是低低的“呵……呵……呵……”，最后一口气缓缓沉下去的“哈——”；气声、一点回声、很深的混响，不加失真 */
+    private void calmLaugh() {
+        double[] uh = {420, 940, 2200, 3000}, ah = {700, 1080, 2450, 3350};
+        double[] at = {0.0, 0.52, 1.04, 1.64}, f0 = {112, 106, 100, 92}, f1 = {97, 91, 83, 56};
+        double[] dur = {0.32, 0.3, 0.36, 1.15}, vol = {0.56, 0.5, 0.54, 0.62};
+        for (int i = 0; i < 4; i++) {
+            boolean last = i == 3;
+            double[] fm = last ? ah : uh, shadow = new double[4];
+            for (int k = 0; k < 4; k++) shadow[k] = fm[k] * 0.85;
+            double h = last ? 0.1 : 0.06;
+            voice(at[i], dur[i], f0[i], f1[i], fm, vol[i], 0.07, h, last ? 0.02 : 0);
+            voice(at[i] + 0.008, dur[i], f0[i] * 0.5, f1[i] * 0.5, shadow, vol[i] * 0.45, 0.04, h, last ? 0.02 : 0);
+            swell(dur[i] + 0.12, 0.03, 1800, 3200, at[i], 0.3, 2.2); // 一缕气声
+        }
+        echo(0.27, 0.3, 3);
+        reverb(0.42, 2.4);
+        edges(0.004, 0.3);
+    }
+
     /** 合成一个音效，返回 16 位 PCM */
     short[] render(int id) {
         bufLen = SR / 2;
@@ -1163,6 +1269,12 @@ final class Synth {
             case Snd.BOSS_LAUGH:
                 laugh();
                 break;
+            case Snd.BOSS_REWIND:
+                rewind();
+                break;
+            case Snd.BOSS_LAUGH2:
+                calmLaugh();
+                break;
             default:
                 break;
         }
@@ -1243,6 +1355,7 @@ final class Synth {
             case Snd.BLINK:
             case Snd.BLINK_LAND: return 9000;
             case Snd.GAZE: return 5000;
+            case Snd.BOSS_REWIND: return 8500;
             case Snd.DINO:
             case Snd.BOSS_ROAR:
             case Snd.BOSS_DIE:
@@ -1296,6 +1409,8 @@ final class Synth {
             case Snd.BOSS_ROAR: return 0.8;
             case Snd.IMPACT: return 0.8;
             case Snd.BOSS_LAUGH: return 0.86;
+            case Snd.BOSS_REWIND: return 0.7;
+            case Snd.BOSS_LAUGH2: return 0.6;
             case Snd.BOSS_BEAM: return 0.55;
             case Snd.BOSS_SLAM: return 0.6;
             case Snd.BOSS_DIE: return 0.8;

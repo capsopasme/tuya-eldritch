@@ -48,6 +48,8 @@ public final class Snd {
             VINE = 74, // 被灵藤缠住
             WHIP = 75, // 鞭梢炸响
             BOING = 76, // Q 弹的一撞
-            DEER = 77; // 灵鹿长鸣
-    public static final int COUNT = 78;
+            DEER = 77, // 灵鹿长鸣
+            BOSS_REWIND = 78, // 旧日支配者二阶段：烟雾倒流时的悬疑片倒放小提琴（涨上去、在睁眼那一刻咔地切断）
+            BOSS_LAUGH2 = 79; // 旧日支配者二阶段正式登场：低沉、从容、神秘的轻笑
+    public static final int COUNT = 80;
 }

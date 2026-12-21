@@ -121,6 +121,7 @@ public final class Scene {
         hero.prewarm();
         comet.prewarm();
         waves.prewarm();
+        warpArt.prewarm();
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -138,6 +139,8 @@ public final class Scene {
     }
 
     private int warmLeft = 2;
+    private final WarpArt warpArt = new WarpArt();
+    private final io.github.capsopasme.tuya.game.Warp warmWarp = new io.github.capsopasme.tuya.game.Warp();
 
     /**
      * 着色器预热：菜单的头两帧，在画面中央用几乎看不见的透明度（1/255）把所有道具、飞翼、飞龙、护盾、火球、水墨特效、闪现、彗星各画一遍，
@@ -153,6 +156,14 @@ public final class Scene {
         c.save();
         enterLogical(c);
         float x = v.W / 2, y = v.H / 2, t = 1.3f;
+        warmWarp.on = true;
+        warmWarp.t = 1;
+        warmWarp.x = x;
+        warmWarp.y = y;
+        for (int k = 0; k < 2; k++) {
+            warmWarp.kind = k;
+            warpArt.draw(c, warmWarp, t, 1.2f / 255);
+        }
         Art.wingItem(p, false, x, y, t);
         Art.wingItem(p, true, x, y, t);
         Art.lifeItem(p, x, y, t);
@@ -188,6 +199,9 @@ public final class Scene {
         themes.warm(v, t);
         bossArt.warm(t);
         burn.warm(c, x, y);
+        hero.dragon.warm(c);
+        hero.slime.warm(c);
+        hero.warm3(c);
         comet.warm(x, y, t);
         tmpMon.kind = Entities.M_OCTO;
         tmpMon.t = t;
@@ -417,7 +431,16 @@ public final class Scene {
 
     // ---------- 主角 ----------
     public void heroAt(Hero d, float x, float y) {
+        hero.lift3 = hero.anchor3 = 0;
         if (!d.dino || d.state != Hero.NORMAL) {
+            if (hero.skin == HeroArt.SKIN_SLIME && hero.use3d && d.state == Hero.NORMAL && d.bounceT < 0.34) {
+                // 3D 史莱姆起跳时脚底的丝：冲出去多高（按插值后的位置算）、丝的另一头粘在起跳点
+                Jade jd = themes.jade.state;
+                if (jd == null || !jd.flipping()) {
+                    hero.lift3 = clamp((float) (d.bounceY - ix(d.py, d.y, ra)) / HeroArt.HS, 0f, 400f);
+                    hero.anchor3 = (float) (d.bounceX - ix(d.px, d.x, ra)) / HeroArt.HS;
+                }
+            }
             hero.drawAt(d, x, y, v.s);
             return;
         }
@@ -991,7 +1014,7 @@ public final class Scene {
                 gy = cy + (b - 0.5f) * h * 0.9f;
             }
             // 崩落顺序：沿冲击波来的方向，近的一侧先掉（和本体的剥落边缘对齐）
-            float q = radial ? Math.min(1, (float) Math.hypot(gx - cx, gy - cy) / half) : clamp(((gx - cx) * ux + (gy - cy) * uy) / half * 0.5f + 0.5f, 0, 1);
+            float q = radial ? Math.min(1, (float) Pen.hyp(gx - cx, gy - cy) / half) : clamp(((gx - cx) * ux + (gy - cy) * uy) / half * 0.5f + 0.5f, 0, 1);
             float rel = 0.03f + 0.22f * q + 0.05f * c2;
             float s = age - rel;
             float r0 = 1.6f + 4.2f * e * e + 1.2f * c2;
@@ -1341,7 +1364,7 @@ public final class Scene {
     /** 龙息火球：外焰 + 内焰 + 白芯，拖着一道火痕 */
     void fireball(float x, float y, float vx, float vy) {
         Pen p = pen;
-        float v = (float) Math.hypot(vx, vy);
+        float v = (float) Pen.hyp(vx, vy);
         float dx = v > 0 ? -vx / v : 0, dy = v > 0 ? -vy / v : 1;
         p.line(x, y, x + dx * 26, y + dy * 26, 0x99ff6a2a, 9);
         p.line(x, y, x + dx * 16, y + dy * 16, 0xccffc23a, 5);
@@ -1426,7 +1449,7 @@ public final class Scene {
         if (vigD == null) vigD = Grad.radial(0, 0, 1, new int[]{0x00300800, 0x00300800, 0x8c3a0c02, 0xf2180400}, new float[]{0, 0.42f, 0.78f, 1});
         RadialGradient vigG = dragonCine ? vigD : this.vigG;
         float cx = (v.x0 + v.x1) / 2, cy = (v.y0 + v.y1) / 2;
-        float R = (float) Math.hypot(v.x1 - v.x0, v.y1 - v.y0) * 0.5f;
+        float R = (float) Pen.hyp(v.x1 - v.x0, v.y1 - v.y0) * 0.5f;
         float beat = 0.88f + 0.12f * (float) Math.sin(clock * 14);
         float r = R * (1.05f - 0.3f * k);
         p.setShade(vigG, Pen.clamp255(k * beat));
@@ -1558,8 +1581,6 @@ public final class Scene {
                 if (killSh > sh) sh = killSh;
             }
         }
-        boolean outro = g.jade.on && g.jade.bloomT >= 0 && g.theme == C.TH_JADE;
-        if (outro) focusBlur = (float) g.jade.outroBlur() * 0.8f; // 神木退场：背景渐渐虚下去
         float shx = 0, shy = 0;
         if (sh > 0) {
             if (focusBlur > 0.05f) {
@@ -1663,7 +1684,7 @@ public final class Scene {
             }
             double mt = g.jade.on ? g.jade.deer.mirageT : 0;
             mirageFade = mt > 0 ? (float) Math.max(0, Math.min(1, g.jade.deer.mirageAge / 0.35)) : g.jade.on ? 1 : 0;
-            for (int i = 0, n = outro ? 0 : g.platforms.size(); i < n; i++) {
+            for (int i = 0, n = g.platforms.size(); i < n; i++) {
                 Platform pl = g.platforms.get(i);
                 if (pl.y > top && pl.y < bot) {
                     float x = pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x;
@@ -1672,7 +1693,7 @@ public final class Scene {
                         float f = (float) g.burnField(x, pl.y - cam);
                         if (f > front) th = g.themeFrom;
                         if (Math.abs(f - front) < 26) // 正烧到这块台阶
-                            p.glowCircle(x, (float) pl.y + 6, 46, Grad.glow(0xff8a20), 0.8f * (1 - Math.abs(f - front) / 26));
+                            p.glowCircle(x, (float) pl.y + 6, 46, Grad.glow(Burn.edgeCol(g, x, (float) pl.y)), 0.8f * (1 - Math.abs(f - front) / 26));
                     } else if (sweeping) {
                         float dx = x - (float) g.themeX, dy = (float) (pl.y - cam - g.themeY);
                         if (dx * dx + dy * dy > waveR * waveR) th = g.themeFrom;
@@ -1741,9 +1762,6 @@ public final class Scene {
 
         c.save();
         enterLogical(c);
-        if (outro) { // 虚化之上再罩一层薄雾，老机型没有 GPU 模糊时也有“渐渐朦胧”的感觉
-            p.rectFill(0, 0, v.W, v.H, Pen.rgba(0xdcfff0, 0.2f * (float) g.jade.outroBlur()));
-        }
         if (focusSpot > 0.01f) {
             float hx = clamp(ix(d.px, d.x, a), 24f, v.W - 24f);
             float hy = clamp(ix(d.py, d.y, a) - cam + (d.dino && d.state == Hero.NORMAL && dinoSprite.ok() ? pinLag(d) - saddle(d) : 0f) - (float) C.CENTER, 48f, v.H - 48f);
@@ -1755,17 +1773,6 @@ public final class Scene {
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
         c.translate(0, -cam);
-        if (outro) { // 清清楚楚的台阶，一点点镶上金边
-            themes.jade.goldK = (float) g.jade.outroGold();
-            for (int i = 0, n = g.platforms.size(); i < n; i++) {
-                Platform pl = g.platforms.get(i);
-                if (pl.y > top && pl.y < bot) platform(c, pl, pl.vx != 0 ? ix(pl.px, pl.x, a) : (float) pl.x, g.theme, clock);
-            }
-            themes.jade.goldK = 0;
-            p.setBmpAlpha(255);
-            p.ga = 1;
-            themes.jade.outroFront(g, v, cam, clock);
-        }
         c.save();
         c.translate(0, cam);
         if (animeKill) {
@@ -1783,6 +1790,12 @@ public final class Scene {
         if (CometArt.visible(g, d, now)) {
             boolean act = Hero.comet(d.state);
             comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot);
+        }
+        if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
+            c.save();
+            c.translate(0, cam);
+            warpArt.draw(c, g.warp, (float) clock, 1);
+            c.restore();
         }
         doodler(d, a, g.theme == C.TH_LAVA);
         effects(c, g.fx, true, top, bot);

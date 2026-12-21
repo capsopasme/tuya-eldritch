@@ -275,9 +275,4 @@ final class BossFigure {
         Bitmap[] all = {ea.bossOne, ea.bossOneGlow, ea.bossTwo, ea.bossTwoGlow, ea.bossTwoWing, ea.bossTwoWingGlow, ea.bossTwoHalo};
         for (Bitmap b : all) ea.drawBitmapRect(p.c, b, 120, 160, 200, 240, 255, null, false);
     }
-
-    /** 二阶段翅膀的缓动参数复位（每帧由 BossArt 先复位再按演出改） */
-    void resetPose() {
-        lit = focus = eyeOpen = wingOpen = haloShow = 1;
-    }
 }

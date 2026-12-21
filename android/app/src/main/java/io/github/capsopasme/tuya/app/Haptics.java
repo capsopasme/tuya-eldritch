@@ -254,6 +254,9 @@ final class Haptics {
         cues[Snd.DINOJUMP] = new Cue(2, 0, NONE, 16, 180, 34, 0, 12, 115, 38, 0, 10, 75, 40, 0, 8, 45);
         cues[Snd.IMPACT] = new Cue(4, 150, NONE, 35, 255, 25, 0, 70, 150, 60, 70);
         cues[Snd.BOSS_LAUGH] = laughCue();
+        // 回溯：前半截几乎没有，越到睁眼越密越强，最后一下最重；轻笑：三下低低的闷颤和一口缓缓的长息
+        cues[Snd.BOSS_REWIND] = new Cue(2, 0, NONE, 450, 0, 30, 28, 150, 0, 30, 38, 120, 0, 30, 52, 95, 0, 30, 70, 75, 0, 30, 95, 60, 0, 30, 125, 45, 0, 30, 160, 30, 0, 40, 210);
+        cues[Snd.BOSS_LAUGH2] = new Cue(3, 0, NONE, 60, 70, 600, 0, 55, 65, 600, 0, 60, 75, 680, 0, 380, 55);
         cues[Snd.BOSS_ROAR] = new Cue(4, 0, NONE, 60, 90, 40, 150, 60, 200, 80, 255, 80, 210, 60, 150, 40, 0, 60, 120, 50, 0, 60, 70);
         cues[Snd.BOSS_HIT] = new Cue(1, 90, TICK, 8, 90);
         cues[Snd.BOSS_WARN] = new Cue(2, 250, NONE, 14, 100, 90, 0, 14, 100);

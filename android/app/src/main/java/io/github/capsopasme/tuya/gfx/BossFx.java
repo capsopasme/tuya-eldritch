@@ -171,7 +171,7 @@ final class BossFx {
 
     /** 一条从 (x0,y0) 收尖到 (x1,y1) 的火舌 */
     private void flame(float x0, float y0, float x1, float y1, float w, int col, float alpha) {
-        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.max(1, Math.hypot(dx, dy));
+        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.max(1, Pen.hyp(dx, dy));
         float nx = -dy / len * w, ny = dx / len * w;
         Path q = path;
         q.rewind();
@@ -230,7 +230,7 @@ final class BossFx {
         float pulse = 1 + 0.1f * (float) Math.sin(clock * 14 + x * 0.1f);
         p.glowCircle(x, y, r * 2.8f * pulse, Grad.glow(0x9a40ff), 0.9f);
         if (a.t > a.warn) {
-            float sp = (float) Math.max(1, Math.hypot(a.vx, a.vy));
+            float sp = (float) Math.max(1, Pen.hyp(a.vx, a.vy));
             float ux = (float) a.vx / sp, uy = (float) a.vy / sp;
             for (int i = -1; i <= 1; i++) {
                 float wob = (float) Math.sin(clock * 15 + i * 2.2f) * r * 0.5f;

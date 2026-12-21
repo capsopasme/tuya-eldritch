@@ -23,7 +23,7 @@ import io.github.capsopasme.tuya.game.Rng;
  */
 public final class HeroArt {
     static final float HS = (float) C.HERO;
-    static final float OUT_W = 2.3f, ARM_ROOT = 11.5f, ARM_TIP = 6.6f, ARM_LEN = 24, DISC = 13, FOOT_Y = -7.8f;
+    static final float OUT_W = 2.3f, ARM_ROOT = 11.5f, ARM_TIP = 7.0f, ARM_LEN = 24, DISC = 13, FOOT_Y = -7.8f; // 圆头手臂（3D 版的尖端半径见 Hero3D.R2_*）
 
     /** 把当前姿态换算成各部位的位置，画角色、画残影、3D 着色器共用 */
     public static final class Geom {
@@ -40,6 +40,44 @@ public final class HeroArt {
     final Sprites sprites;
     Hero3D h3; // 3D 主角（不支持时为 null）
     public boolean use3d = true;
+    /** 主角皮肤：0 = 小海星，1 = 暗影史莱姆（贴图没解码好时先画小海星） */
+    public static final int SKIN_STAR = 0, SKIN_SLIME = 1;
+    public int skin;
+    final SlimeArt slime;
+    /** 3D 史莱姆（脸图集解出来之后才建；不支持 / 失败时为 null，退回 2D 立绘） */
+    private Slime3D s3;
+    private boolean s3Tried;
+    /** 起跳拉丝用：离上一次起跳点的高度和那一点的 x 偏移（角色单位），Scene 在画之前按插值后的位置填好 */
+    float lift3, anchor3;
+
+    private Slime3D slime3d() {
+        if (s3 == null && !s3Tried && ItemArt.slimeFace != null) {
+            s3Tried = true;
+            s3 = Slime3D.create(ItemArt.slimeFace);
+        }
+        return s3;
+    }
+
+    /** 要不要 3D 版史莱姆：用户选了 3D、系统支持（安卓 13+），且着色器没失败过；否则用 2D 立绘（要多解码那 13 张图） */
+    private boolean slime3dWanted() {
+        return use3d && android.os.Build.VERSION.SDK_INT >= 33 && !(s3Tried && (s3 == null || !s3.ok()));
+    }
+
+    /** 3D 史莱姆预热（菜单阶段）：先把着色器编译好 */
+    void warm3(Canvas c) {
+        Slime3D s = slime3d();
+        if (s != null && skin == SKIN_SLIME && use3d) s.warm(c);
+    }
+
+    private boolean slimeOn() {
+        return skin == SKIN_SLIME && slime.ready();
+    }
+
+    /** 当前皮肤的外形剪影（残影、披甲 / 化龙特效的裁剪共用） */
+    private void bodyShape(Path path, Geom g, float extra, int n) {
+        if (slimeOn()) SlimeArt.shape(path, g, extra);
+        else starPath(path, g, extra, n);
+    }
 
     final DragonArt dragon;
 
@@ -47,6 +85,7 @@ public final class HeroArt {
         this.p = p;
         this.sprites = sprites;
         dragon = new DragonArt(p);
+        slime = new SlimeArt(p);
         for (int i = 0; i < GHOST_CACHE; i++) {
             gcPath[i] = new Path();
             gcMat[i] = new Matrix();
@@ -99,7 +138,7 @@ public final class HeroArt {
                 dy = lerp(dy, (float) Math.sin(aim), shootK);
                 len = ARM_LEN + 3 * shootK;
             }
-            float n = (float) Math.hypot(dx, dy);
+            float n = (float) Pen.hyp(dx, dy);
             if (n == 0) n = 1;
             g.sides[i][0] = (dx / n) * len * sxA;
             g.sides[i][1] = by + (dy / n) * len * syB;
@@ -312,12 +351,13 @@ public final class HeroArt {
             gcRoll[slot] = d.roll;
             Geom g = ghostGeom;
             geom(d, g);
+            if (slimeOn()) SlimeArt.fit(g);
             float ln = (float) d.lean, roll = (float) d.roll, air = (float) d.leanAir;
             Matrix m = gcMat[slot];
             m.reset();
             if (Math.abs(ln) > 1e-4f) m.setRotate(deg(ln), g.legs[1][0] * clamp(ln / 0.2f, -1, 1) * (1 - air), lerp(FOOT_Y, g.by, air));
             if (Math.abs(roll) > 1e-4f) m.preRotate(deg(roll), 0, g.by);
-            starPath(gcPath[slot], g, 1.5f, 4);
+            bodyShape(gcPath[slot], g, 1.5f, 4);
         }
         Canvas c = p.c;
         c.save();
@@ -621,13 +661,14 @@ public final class HeroArt {
     private RadialGradient bodyGrad;
     private android.graphics.Shader redGrad;
     private static final float[] DOTS = {0.55f, 2.1f, 0.76f, 1.7f, 0.94f, 1.2f};
+    private final float[] smugExs = new float[2];
 
     // ---------- 复活亮相：花滑式转体 → 撩一个“我就很……你懂吧”的 pose，慢慢飘下来 ----------
     static boolean showing(Hero d) {
         return d.state == Hero.NORMAL && d.showT < C.SHOW_T;
     }
 
-    private static float ease01(float a, float b, float v) {
+    static float ease01(float a, float b, float v) {
         float k = clamp((v - a) / (b - a), 0, 1);
         return k * k * (3 - 2 * k);
     }
@@ -662,6 +703,11 @@ public final class HeroArt {
         return poseK(d) > 0.4f;
     }
 
+    /** 亮相姿势的浓度 0..1（史莱姆用它淡入淡出“得意”那张图） */
+    static float smugK(Hero d) {
+        return showing(d) ? poseK(d) : 0;
+    }
+
     private static void showPose(Geom g, Hero d, float by, float sxA, float syB) {
         float t = (float) d.showT, spin = (float) C.SHOW_SPIN;
         float turn = ease01(0, 0.18f, t) * (1 - ease01(spin - 0.35f, spin, t)), k = poseK(d);
@@ -683,7 +729,7 @@ public final class HeroArt {
         g.sides[1][1] = lerp(g.sides[1][1], by + (float) Math.sin(-0.98f) * (ARM_LEN + 4) * syB, k);
         g.sides[0][0] = lerp(g.sides[0][0], -(float) Math.cos(0.8f) * ARM_LEN * 0.74f * sxA, k);
         g.sides[0][1] = lerp(g.sides[0][1], by + (float) Math.sin(0.8f) * ARM_LEN * 0.74f * syB, k);
-        float len = (float) Math.hypot(g.top[0], g.top[1] - by);
+        float len = (float) Pen.hyp(g.top[0], g.top[1] - by);
         g.top[0] = lerp(g.top[0], (float) Math.sin(-0.28f) * len, k);
         g.top[1] = lerp(g.top[1], by - (float) Math.cos(-0.28f) * len, k);
         g.legs[0][0] = lerp(g.legs[0][0], -fx * 0.5f, k);
@@ -729,7 +775,7 @@ public final class HeroArt {
         float depth = 13 * (float) Math.sqrt(sxB) * 0.62f;
         float ga0 = p.ga;
         p.ga = ga0 * k;
-        float[] exs = new float[2];
+        float[] exs = smugExs;
         for (int i = 0; i < 2; i++) {
             int side = i == 0 ? -1 : 1;
             float ex = three ? side * 7 * sxB * c + depth * s : (side * 7 - 0.8f) * sxB;
@@ -1052,10 +1098,11 @@ public final class HeroArt {
             } else {
                 p.circleInk(ex, ey, re, 0xffffffff, 1.7f);
                 p.circle(ex + px, ey + py, 2.8f, INK);
+                p.circle(ex + px - 0.9f, ey + py - 1.0f, 0.95f, 0xffffffff); // 瞳孔上的小高光，眼睛更亮更萌
             }
         }
-        int blushCol = happy ? 0xa8ff6e8a : 0x6bff6e82;
-        float brx = happy ? 4.0f : 3.4f, bry = happy ? 2.7f : 2.3f;
+        int blushCol = happy ? 0xb8ff6e8a : 0x80ff6e82;
+        float brx = happy ? 4.7f : 4.1f, bry = happy ? 3.2f : 2.8f;
         for (int i = 0; i < 2; i++) {
             float bx = (i == 0 ? -13 + f : 13 + f) * sxB;
             p.ovalFill(bx, by + 3.5f * syB, brx, bry, blushCol);
@@ -1121,7 +1168,7 @@ public final class HeroArt {
         if (heatTint == null) heatTint = Grad.radial(0, 0, 1, new int[]{0xf0fff4c8, 0xe6ffa83a, 0xb8ff4a1a, 0x00ff4a1a}, new float[]{0, 0.4f, 0.8f, 1});
         float spread = clamp((pu - 0.05f) / 0.8f, 0, 1);
         float R = 6 + 48 * (1 - (1 - spread) * (1 - spread));
-        starPath(possClip, g, 0.8f, 4);
+        bodyShape(possClip, g, 0.8f, 4);
         c.save();
         c.clipPath(possClip);
         p.glowCircle(0, by, R, heatTint, Math.min(1, 0.3f + 0.8f * spread));
@@ -1175,7 +1222,7 @@ public final class HeroArt {
         // 2) 染色：从心口往外一圈圈漫开，指尖最后被吞掉
         float spread = clamp((pu - 0.08f) / 0.8f, 0, 1);
         float R = 5 + 46 * (1 - (1 - spread) * (1 - spread));
-        starPath(possClip, g, 0.8f, 4);
+        bodyShape(possClip, g, 0.8f, 4);
         c.save();
         c.clipPath(possClip);
         p.glowCircle(0, by, R, possTint, Math.min(1, 0.35f + 0.75f * spread));
@@ -1285,7 +1332,7 @@ public final class HeroArt {
             c.translate(0, 24);
             extraScale = pop;
         }
-        if (st == Hero.BLACKHOLE || st == Hero.ABDUCTED) {
+        if (st == Hero.BLACKHOLE || st == Hero.ABDUCTED || d.warp > 0) {
             float sc = Math.max(0.01f, (float) d.scale);
             c.translate(0, -24);
             c.rotate(deg((float) d.spin));
@@ -1297,6 +1344,9 @@ public final class HeroArt {
         }
         Geom g = geom;
         geom(d, g);
+        if (skin == SKIN_SLIME) ItemArt.needSlime(slime3dWanted());
+        boolean sl = slimeOn();
+        if (sl) SlimeArt.fit(g); // 头顶 / 肢尖挂的东西（螺旋桨帽、星星、血铠的角……）落到史莱姆身上
         float by = g.by, sxB = g.sxB;
         float topY = g.top[1] - ARM_TIP - OUT_W;
         xf(d, g);
@@ -1318,7 +1368,31 @@ public final class HeroArt {
         boolean show = showing(d), three = use3d && h3 != null && h3.ok();
         if (show) showRibbons(d, g, false);
 
-        if (use3d && h3 != null && h3.ok()) {
+        Slime3D s3d = sl && use3d ? slime3d() : null;
+        if (s3d != null && s3d.ok()) {
+            // 3D 史莱姆：和 3D 小海星一样，着色器在“没有倾斜”的角色坐标里算
+            c.save();
+            if (hasLean) {
+                lean.invert(leanInv);
+                c.concat(leanInv);
+            }
+            s3d.draw(c, d, g, body, 1f / (viewScale * HS * extraScale), p.ga, lift3, anchor3);
+            c.restore();
+        } else if (sl) {
+            if (hasSpin) {
+                c.save();
+                c.concat(spin);
+                slime.draw(d, g);
+                c.restore();
+            } else if (show) {
+                c.save();
+                c.scale(Math.max(0.24f, Math.abs((float) Math.cos(showYaw(d, g.look * 0.32f)))), 1);
+                slime.draw(d, g);
+                c.restore();
+            } else {
+                slime.draw(d, g);
+            }
+        } else if (use3d && h3 != null && h3.ok()) {
             // 3D：着色器在“没有倾斜”的角色坐标里算（倾斜和旋转交给着色器，光照和投影方向始终不变）
             c.save();
             if (hasLean) {
@@ -1341,12 +1415,14 @@ public final class HeroArt {
             body2d(d, g);
         }
         if (show) {
-            smugFace(d, g, three);
+            if (!sl) smugFace(d, g, three);
             showRibbons(d, g, true);
         }
-        if (crying(d)) cryFace(d, g, three);
-        if (dizzy(d)) dizzyFace(d, g, three);
-        if (d.dino && st == Hero.NORMAL) goggles(d, g);
+        if (!sl) { // 史莱姆的表情由 SlimeArt 自己叠
+            if (crying(d)) cryFace(d, g, three);
+            if (dizzy(d)) dizzyFace(d, g, three);
+            if (d.dino && st == Hero.NORMAL) goggles(d, g);
+        }
         if (st == Hero.DARKWINGS) darkFront(d, g);
         if (st == Hero.OCTOPUS) octopusFront(d, g);
         if (pu >= 0) {

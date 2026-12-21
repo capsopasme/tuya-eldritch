@@ -52,9 +52,7 @@ final class JadeArt {
 
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint add = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-    private final PorterDuffColorFilter goldF = new PorterDuffColorFilter(0xffffd860, PorterDuff.Mode.SRC_IN),
-            redF = new PorterDuffColorFilter(0xffff3a5c, PorterDuff.Mode.SRC_IN),
-            whiteF = new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN);
+    private final PorterDuffColorFilter whiteF = new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN);
     private final Paint shade = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint leafy = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final RectF dst = new RectF();
@@ -348,22 +346,10 @@ final class JadeArt {
         float dh = b.getHeight() * s * 0.92f;
         // 图里苔面的落脚线大约在上沿往下 36 像素
         float top = y - 36 * s * 0.92f;
-        if (goldK > 0.01f) { // 退场：台阶一点点镶上金边（先垫一圈放大的金色剪影，再画本体）
-            p.glowOval(x, y + 4, w * 0.75f, 16, Grad.glow(0xffd860), 0.5f * goldK * a);
-            if (goldPaint == null) {
-                goldPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-                goldPaint.setColorFilter(new PorterDuffColorFilter(0xffffd868, PorterDuff.Mode.SRC_IN));
-            }
-            float e = 1 + 0.1f * goldK;
-            image(b, x, top + dh / 2 - dh * (e - 1) * 0.12f, dw * e, dh * e, 0, a * goldK, goldPaint);
-        }
         image(b, x, top + dh / 2, dw, dh, 0, a, bmp);
         return true;
     }
 
-    /** 退场金边进度 0..1（Scene 在画台阶前设、画完清掉）；goldPaint = 金色剪影用的画笔 */
-    float goldK;
-    private Paint goldPaint;
 
     // ---------- 道具：(x, y) 是平台顶边 ----------
     void item(int type, float x, float y, float t, int arg) {
@@ -459,7 +445,7 @@ final class JadeArt {
         hull.rewind();
         for (int i = 0; i <= n; i++) hull.addCircle(vx[i], vy[i], vh[i] + extra, Path.Direction.CCW);
         for (int i = 0; i < n; i++) {
-            float dx = vx[i + 1] - vx[i], dy = vy[i + 1] - vy[i], len = (float) Math.hypot(dx, dy);
+            float dx = vx[i + 1] - vx[i], dy = vy[i + 1] - vy[i], len = (float) Pen.hyp(dx, dy);
             if (len < 1e-3f) continue;
             float nx = -dy / len, ny = dx / len, a = vh[i] + extra, b = vh[i + 1] + extra;
             hull.moveTo(vx[i] + nx * a, vy[i] + ny * a);
@@ -481,7 +467,7 @@ final class JadeArt {
         for (int i = 0; i <= VSEG; i++) {
             int i0 = Math.max(0, i - 1), i1 = Math.min(VSEG, i + 1);
             float dx = vx[i1] - vx[i0], dy = vy[i1] - vy[i0];
-            float len = (float) Math.hypot(dx, dy);
+            float len = (float) Pen.hyp(dx, dy);
             vnx[i] = len < 1e-3f ? 0 : -dy / len;
             vny[i] = len < 1e-3f ? 1 : dx / len;
         }
@@ -1690,7 +1676,7 @@ final class JadeArt {
         float flap = 0.22f + 0.78f * Math.abs(sin(t * (f.dark ? 17 : 12) + i * 1.7f));
         float tilt = clamp((float) f.vx * 0.12f, -32, 32);
         float a = clamp((float) (f.life - f.t) / 0.4f, 0, 1);
-        float sp = (float) Math.hypot(f.vx, f.vy);
+        float sp = (float) Pen.hyp(f.vx, f.vy);
         if (sp > 1) {
             float ux = (float) f.vx / sp, uy = (float) f.vy / sp;
             for (int k = 1; k <= 4; k++)
@@ -1783,13 +1769,14 @@ final class JadeArt {
         begin(v, (float) g.camY, clock);
         float t = (float) clock;
         float wx = (float) j.wind, wy = (float) (-j.up * Jade.UP_V);
-        float k = (float) j.windK();
+        float ws = (float) j.windShow; // 最终 Boss 倒下后风的画面渐渐收掉
+        float k = (float) j.windK() * ws;
         float w = x1 - x0, h = y1 - y0;
 
         // 上升气流：一股股风带从下面往上卷
         Bitmap gust = art(GUST);
-        float lift = clamp((float) j.up, 0, 1);
-        if (gust != null && lift > 0.08f && j.bloomT < 0) {
+        float lift = clamp((float) j.up, 0, 1) * ws;
+        if (gust != null && lift > 0.08f) {
             Canvas c = p.c;
             float skew = clamp(wx / 600, -0.35f, 0.35f);
             for (int i = 0; i < 3; i++) {
@@ -1805,7 +1792,7 @@ final class JadeArt {
             p.glowOval((x0 + x1) / 2, y1, w * 0.7f, 90, Grad.glow(0xc8ffe8), 0.55f * lift);
         }
         // 风丝和叶子：照着风实际吹过的距离走，方向就是风向
-        float sp = (float) Math.hypot(wx, wy);
+        float sp = (float) Pen.hyp(wx, wy);
         if (k > 0.06f && sp > 1) {
             float ux = wx / sp, uy = wy / sp;
             for (int i = 0; i < 28; i++) {
@@ -1816,11 +1803,11 @@ final class JadeArt {
                 p.line(x, y, x - ux * len, y - uy * len, Pen.rgba(i % 3 == 0 ? MINT : 0xf4fffa, k * (0.18f + 0.34f * hash(i + 340))), 1 + 1.4f * hash(i + 350));
             }
         }
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 12 && ws > 0.02f; i++) {
             float depth = 0.8f + 0.9f * hash(i + 370);
             float x = x0 + wrap(hash(i + 360) * w + j.driftX * depth + sin(t * 1.7 + i) * 9, w);
             float y = y0 + wrap(hash(i + 380) * h + j.driftY * depth + t * 34 - cam * 0.4, h);
-            leafAt(x, y, 3.6f + 3 * hash(i + 390), t * (60 + 500 * k) + i * 40, Pen.rgba(i % 2 == 0 ? 0x9cf06a : 0xb0ffd8, 0.85f));
+            leafAt(x, y, 3.6f + 3 * hash(i + 390), t * (60 + 500 * k) + i * 40, Pen.rgba(i % 2 == 0 ? 0x9cf06a : 0xb0ffd8, 0.85f * ws));
         }
         jetFront(j, t);
         attacks(g, t);
@@ -1864,35 +1851,6 @@ final class JadeArt {
         }
     }
 
-    /** 退场最后一落的涟漪：台阶画完以后、主角之前再画，才压得过台阶 */
-    void outroFront(Game g, View2 v, float camY, double clock) {
-        if (g.jade.finalT < 0) return;
-        build();
-        begin(v, camY, clock);
-        finalRipple(g.jade, (float) g.dd.x, (float) clock);
-    }
-
-    /** 退场最后一落：脚一沾台阶，一圈圈金色涟漪贴着台阶面荡开，越荡越大、越淡，亮到满屏时换图 */
-    private void finalRipple(Jade j, float hx, float t) {
-        if (j.finalT < 0) return;
-        float u = clamp((float) (j.finalT / Jade.FINAL_T), 0, 1), y = (float) j.finalY - 2;
-        float fade = 1 - ease((u - 0.6f) / 0.4f);
-        p.glowOval(hx, y, 120 + 300 * ease(u), 26 + 70 * ease(u), Grad.glow(0xffe08a), 0.7f * (1 - u) * fade);
-        for (int i = 0; i < 4; i++) {
-            float q = clamp(u * 1.25f - i * 0.12f, 0, 1);
-            if (q <= 0) continue;
-            float rx = 20 + 480 * ease(q), ry = rx * 0.26f, al = (1 - q) * (1 - q) * fade;
-            p.ovalStroke(hx, y, rx, ry, Pen.rgba(i == 0 ? 0xffffff : 0xffd860, al), 3.4f * (1 - q) + 0.7f);
-            if (i < 2) p.ovalStroke(hx, y, rx * 0.97f, ry * 0.97f, Pen.rgba(0xfff6d0, 0.5f * al), 7 * (1 - q) + 1);
-        }
-        for (int i = 0; i < 14; i++) { // 涟漪里升起的金色光点
-            float q = clamp(u * 1.3f - hash(i + 400) * 0.3f, 0, 1);
-            if (q <= 0) continue;
-            float px = hx + (hash(i + 410) - 0.5f) * 260 * ease(u), py = y - 8 - 90 * q * (0.5f + hash(i + 420));
-            star(px, py, 2.2f + 2 * hash(i + 430), 0xffe9a0, (1 - q) * fade);
-        }
-    }
-
     private String dewText = "";
     private int dewShown = -1;
 
@@ -1900,7 +1858,7 @@ final class JadeArt {
     void hud(Game g, float viewH, float top, float t) {
         hudTop = top;
         Jade j = g.jade;
-        if (!j.on || j.bloomT >= 0) return;
+        if (!j.on) return;
         build();
         Deer d = j.deer;
         Canvas c = p.c;

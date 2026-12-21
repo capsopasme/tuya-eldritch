@@ -16,7 +16,6 @@ import android.graphics.RadialGradient;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Entities;
-import io.github.capsopasme.tuya.game.Game;
 
 /**
  * 幻境水晶球换出来的场景：星夜 / 雪原 / 深空 / 深海 / 樱花 / 霓虹 / 岩浆末世（纸页就是原来的方格纸，由 Scene 自己画）。
@@ -181,7 +180,7 @@ final class ThemeArt {
         line.moveTo(xy[0], xy[1]);
         for (int i = 2; i < xy.length; i += 2) {
             float ax = xy[i - 2], ay = xy[i - 1], bx = xy[i], by = xy[i + 1];
-            int n = Math.max(1, (int) (Math.hypot(bx - ax, by - ay) / 11));
+            int n = Math.max(1, (int) (Pen.hyp(bx - ax, by - ay) / 11));
             for (int k = 1; k <= n; k++) {
                 float u = k / (float) n;
                 double h = Math.sin((i * 31 + k) * 127.1) * 43758.5453;
@@ -204,7 +203,7 @@ final class ThemeArt {
             float y = m * m * m * y0 + 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t * y3;
             float dx = 3 * m * m * (x1 - x0) + 6 * m * t * (x2 - x1) + 3 * t * t * (x3 - x2);
             float dy = 3 * m * m * (y1 - y0) + 6 * m * t * (y2 - y1) + 3 * t * t * (y3 - y2);
-            float len = Math.max(0.01f, (float) Math.hypot(dx, dy));
+            float len = Math.max(0.01f, (float) Pen.hyp(dx, dy));
             float w = (w0 + (w1 - w0) * t) * 0.5f * (1 + 0.16f * (float) Math.sin(i * 2.3f));
             lx[i] = x - dy / len * w;
             ly[i] = y + dx / len * w;
@@ -907,7 +906,7 @@ final class ThemeArt {
             int m = links[i * 2] * 4, k = links[i * 2 + 1] * 4;
             float ax = x + st[m] * sc, ay = y + st[m + 1] * sc, bx = x + st[k] * sc, by = y + st[k + 1] * sc;
             float ex = ax + (bx - ax) * prog, ey = ay + (by - ay) * prog;
-            float len = (float) Math.hypot(ex - ax, ey - ay);
+            float len = (float) Pen.hyp(ex - ax, ey - ay);
             if (len < 1) continue;
             float deg = (float) Math.toDegrees(Math.atan2(ey - ay, ex - ax));
             p.glowOvalRot((ax + ex) * 0.5f, (ay + ey) * 0.5f, len * 0.62f, 6f, deg, Grad.glow(0xa8c0ff), 0.3f * lineK);
@@ -919,7 +918,7 @@ final class ThemeArt {
             if (k2 > 0.02f) {
                 float ax = x + st[0] * sc, ay = y + st[1] * sc;
                 float bx = x + st[8 * 4] * sc, by = y + st[8 * 4 + 1] * sc;
-                float len = (float) Math.hypot(bx - ax, by - ay);
+                float len = (float) Pen.hyp(bx - ax, by - ay);
                 int dots = (int) ((len - 10) / 8);
                 for (int d = 1; d <= dots; d++) {
                     float f = 8f * d / len;

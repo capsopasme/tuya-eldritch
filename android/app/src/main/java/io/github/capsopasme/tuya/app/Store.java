@@ -13,6 +13,8 @@ final class Store {
     boolean vibrate = true;
     int sens = 1;
     boolean hero3d = true;
+    /** 主角皮肤：0 = 小海星，1 = 暗影史莱姆 */
+    int skin;
     boolean chill;
     int fps = 120;
     boolean perf;
@@ -28,6 +30,7 @@ final class Store {
         sens = sp.getInt("sens", 1);
         if (sens < 0 || sens > 2) sens = 1;
         hero3d = sp.getBoolean("hero3d", true);
+        skin = sp.getInt("skin", 0) == 1 ? 1 : 0;
         chill = sp.getBoolean("chill", false);
         fps = sp.getInt("fps", 120);
         if (fps != 60 && fps != 120) fps = 120;
@@ -45,7 +48,7 @@ final class Store {
     }
 
     void saveSettings() {
-        sp.edit().putBoolean("sound", sound).putBoolean("vibrate", vibrate).putInt("sens", sens).putBoolean("hero3d", hero3d).putBoolean("chill", chill)
+        sp.edit().putBoolean("sound", sound).putBoolean("vibrate", vibrate).putInt("sens", sens).putBoolean("hero3d", hero3d).putInt("skin", skin).putBoolean("chill", chill)
                 .putInt("fps", fps).putBoolean("perf", perf).apply();
     }
 

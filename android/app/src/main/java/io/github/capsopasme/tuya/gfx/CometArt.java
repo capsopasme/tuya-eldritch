@@ -446,6 +446,40 @@ final class CometArt {
         p.ga = ga0;
     }
 
+    // 血铠原画增强（API 33+）：血光沿竖线和飘带往下流、晶面高光扫过、星芯脉动、飘带边缘飘动；不可用时退回普通贴图
+    private static final int BMC = 16, BMR = 28;
+    private final SpriteFx bloodFx = SpriteFx.create(AgslBloodfx.SRC, BMC, BMR, ItemArt.BLOOD_W, ItemArt.BLOOD_H);
+    private final float[] bloodMesh = new float[(BMC + 1) * (BMR + 1) * 2];
+    /** 本体上的黑气：一层随呼吸起伏的暗烟（吸气时稀薄、呼气时涨浓并往外溢），不可用时退回一团呼吸的黑雾 */
+    private final SpriteFx smokeFx = SpriteFx.create(AgslBloodsmoke.SRC, 1, 1, ItemArt.BLOOD_W, ItemArt.BLOOD_H);
+
+    private static float sm(float a, float b, float x) {
+        float t = (x - a) / (b - a);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        return t * t * (3 - 2 * t);
+    }
+
+    /** 贴图网格：飘带越往下摆得越大（行波），翎随扇动微微起伏，星芒随呼吸 */
+    private void buildBloodMesh(float t) {
+        float s = BLOOD_S;
+        float sw = (float) Math.sin(t * 8);
+        int n = 0;
+        for (int r = 0; r <= BMR; r++) {
+            float py = ItemArt.BLOOD_H * r / BMR;
+            float dy = py - ItemArt.BLOOD_AY;
+            float tail = sm(260, 900, py);
+            float sway = (float) Math.sin(py * 0.0125f - t * 3f) * 7.5f * (float) Math.pow(tail, 1.3);
+            float rowM = 1 - sm(300, 520, py);
+            for (int c = 0; c <= BMC; c++) {
+                float px = ItemArt.BLOOD_W * c / BMC;
+                float dx = px - ItemArt.BLOOD_AX;
+                float wingM = sm(0.12f, 0.5f, Math.abs(dx) / 290f) * rowM;
+                bloodMesh[n++] = dx * s * (1 + 0.025f * sw * wingM) + sway;
+                bloodMesh[n++] = dy * s + wingM * sw * 2.6f * Math.abs(dx) / 290f;
+            }
+        }
+    }
+
     private final Paint bloodPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint bloodAdd = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final RectF bloodDst = new RectF();
@@ -472,11 +506,47 @@ final class CometArt {
         float s = BLOOD_S;
         bloodDst.set(-ItemArt.BLOOD_AX * s, -ItemArt.BLOOD_AY * s, (ItemArt.BLOOD_W - ItemArt.BLOOD_AX) * s, (ItemArt.BLOOD_H - ItemArt.BLOOD_AY) * s);
         bloodPaint.setAlpha(Pen.clamp255(ga0 * fade));
-        c.drawBitmap(art, null, bloodDst, bloodPaint);
-        // 再叠一层叠加的辉光：亮部更亮，暗夜里像在发光
-        if (bloodAdd.getXfermode() == null) bloodAdd.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD));
-        bloodAdd.setAlpha(Pen.clamp255(0.34f * ga0 * fade * (0.8f + 0.2f * flick)));
-        c.drawBitmap(art, null, bloodDst, bloodAdd);
+        boolean fxDrawn = false;
+        if (bloodFx.ok()) {
+            try {
+                buildBloodMesh(t);
+                android.graphics.RuntimeShader sh = bloodFx.shader();
+                sh.setFloatUniform("uT", t % 1000f);
+                sh.setFloatUniform("uAlpha", Math.max(0f, Math.min(1f, ga0 * fade)));
+                sh.setFloatUniform("uFlick", flick);
+                fxDrawn = bloodFx.drawMesh(c, art, bloodMesh);
+            } catch (RuntimeException e) {
+                bloodFx.fail(e);
+            }
+        }
+        if (!fxDrawn) {
+            c.drawBitmap(art, null, bloodDst, bloodPaint);
+            // 再叠一层叠加的辉光：亮部更亮，暗夜里像在发光
+            if (bloodAdd.getXfermode() == null) bloodAdd.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD));
+            bloodAdd.setAlpha(Pen.clamp255(0.34f * ga0 * fade * (0.8f + 0.2f * flick)));
+            c.drawBitmap(art, null, bloodDst, bloodAdd);
+        }
+        // ---- 黑气：盖在本体上的一层暗烟，节奏像呼吸 ----
+        boolean smoked = false;
+        if (smokeFx.ok()) {
+            c.save();
+            c.scale(s, s);
+            c.translate(-ItemArt.BLOOD_AX, -ItemArt.BLOOD_AY);
+            try {
+                smokeFx.shader().setFloatUniform("uT", t % 1000f);
+                smokeFx.shader().setFloatUniform("uAlpha", Math.max(0f, Math.min(1f, ga0 * fade)));
+                smoked = smokeFx.drawRect(c, art, -130, -130, ItemArt.BLOOD_W + 130, ItemArt.BLOOD_H + 130);
+            } catch (RuntimeException e) {
+                smokeFx.fail(e);
+            }
+            c.restore();
+        }
+        if (!smoked) {
+            float br = 0.5f + 0.5f * (float) Math.sin(t * 1.9f + 0.55f * Math.sin(t * 0.63f));
+            p.ga = ga0 * fade * (0.18f + 0.18f * br);
+            p.glowCircle(0, 6, 30 + 9 * br, Grad.glow(0x08000c), 1);
+            p.ga = ga0 * fade;
+        }
         c.restore();
         // 电弧：两根，每 1/24 秒换一次形状和方向
         for (int i = 0; i < 2; i++) {
