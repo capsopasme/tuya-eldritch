@@ -6,9 +6,9 @@ final class AgslDragonflame {
     }
 
     static final String SRC = """
-// 赤焰飞龙·体积龙息火锥着色器（API 33+ AGSL）：
-// 彻底取代旧版带方框切边的 3×3 龙焰贴图。片元坐标为归一化锥体空间：
-// x in [-1, 1]（横向），y in [0, 1]（0 = 龙嘴出口，1 = 火尾消散）。
+// 赤焰飞龙·古龙吐息体积火柱着色器（API 33+ AGSL）：
+// 归一化锥体空间：x in [-1.2, 1.2]，y in [0, 1]（0 = 龙嘴出口，1 = 火舌撕裂消散）。
+// 包含超高温青白/炽金核心激波菱形（Mach diamonds）、高速湍流火浪、外层深暗焦红火廓与飞溅火星。
 uniform float uT;
 uniform float uRoar;
 uniform float uAlpha;
@@ -45,42 +45,45 @@ half4 main(float2 p) {
   float y = clamp(p.y, 0.0, 1.0);
   if (y <= 0.0 || y >= 1.0) return half4(0.0);
 
-  // 锥宽：嘴口紧凑汇拢，中段饱满膨胀，末端被湍流撕裂出锐利火舌
-  float cone = mix(0.09, 0.78, pow(max(y, 0.0001), 0.58));
+  // 喷流形态：嘴口紧束，咆哮时骤然扩成烈焰巨柱，末梢被高速湍流撕裂成锐利火舌
+  float flare = mix(0.68, 0.94, uRoar);
+  float cone = mix(0.11, flare, pow(max(y, 0.0001), 0.52)) * (1.0 - 0.18 * sstep(0.68, 1.0, y));
   float ax = abs(p.x) / max(cone, 0.05);
   if (ax > 1.38) return half4(0.0);
 
-  // 高速向上（-y）喷射的域扭曲湍流
-  float speed = 5.6 + 4.8 * uRoar;
-  float2 q = float2(p.x * (3.0 - 1.1 * y), y * 4.4 - uT * speed);
-  float w = fbm(q * 0.95 + float2(0.0, -uT * 2.4));
-  float n = fbm(q * 1.55 + float2((w - 0.5) * 1.85, -uT * 1.6));
+  float speed = 6.8 + 6.4 * uRoar;
+  float2 q = float2(p.x * (3.2 - 1.15 * y), y * 4.8 - uT * speed);
+  float w = fbm(q * 0.95 + float2(0.0, -uT * 2.8));
+  float n = fbm(q * 1.65 + float2((w - 0.5) * 2.05, -uT * 2.0));
 
-  // 火焰密度场：嘴口极亮极稳，往外缘被撕成跳动的红橙火舌
-  float radial = 1.0 - sstep(0.10, 1.02, ax - (n - 0.44) * (0.48 + 0.72 * y));
-  float tailFade = 1.0 - sstep(0.46, 0.96, y - (n - 0.48) * 0.38);
-  float mouthIn = sstep(0.0, 0.075, y);
-  float coreBoost = exp(-y * 3.8) * exp(-ax * ax * 4.2);
-  float density = clamp((radial * tailFade * mouthIn) * (0.58 + 0.92 * n) + coreBoost * (0.85 + 0.6 * uRoar), 0.0, 1.5);
+  // 咆哮激波菱形（Mach diamonds）：沿着吐息中轴高速跃动的高能压缩波节
+  float machWave = 0.5 + 0.5 * cos(y * 28.0 - uT * 22.0);
+  float mach = uRoar * (1.0 - sstep(0.02, 0.65, y)) * exp(-ax * ax * 9.0) * (machWave * machWave * machWave);
+
+  float radial = 1.0 - sstep(0.08, 1.04, ax - (n - 0.44) * (0.50 + 0.78 * y));
+  float tailFade = 1.0 - sstep(0.48, 0.98, y - (n - 0.48) * 0.40);
+  float mouthIn = sstep(0.0, 0.065, y);
+  float coreBoost = exp(-y * 3.1) * exp(-ax * ax * 4.4);
+  float density = clamp((radial * tailFade * mouthIn) * (0.62 + 0.96 * n) + coreBoost * (0.95 + 0.7 * uRoar) + mach * 0.85, 0.0, 1.7);
 
   if (density < 0.03) return half4(0.0);
 
-  // 色谱：深暗余烬红 -> 烈焰猩红 -> 熔岩橙 -> 炽金 -> 白热核心
-  float temp = clamp(density * (1.15 - 0.45 * y) + coreBoost * 0.55, 0.0, 1.35);
-  float3 col = float3(0.26, 0.02, 0.01);
+  // 色谱：焦暗炭烟红廓 -> 烈焰猩红 -> 熔岩橙 -> 炽金 -> 白金核心（保留古龙烈焰质感）
+  float temp = clamp(density * (1.14 - 0.44 * y) + coreBoost * 0.52 + mach * 0.55, 0.0, 1.42);
+  float3 col = float3(0.22, 0.015, 0.01);
   col = mix(col, float3(0.92, 0.14, 0.02), sstep(0.12, 0.42, temp));
-  col = mix(col, float3(1.0, 0.52, 0.06), sstep(0.38, 0.72, temp));
-  col = mix(col, float3(1.0, 0.86, 0.34), sstep(0.68, 0.98, temp));
-  col = mix(col, float3(1.0, 0.98, 0.88), sstep(0.94, 1.25, temp));
+  col = mix(col, float3(1.0, 0.48, 0.05), sstep(0.38, 0.72, temp));
+  col = mix(col, float3(1.0, 0.82, 0.28), sstep(0.70, 1.04, temp));
+  col = mix(col, float3(1.0, 0.96, 0.80), sstep(1.02, 1.38, temp));
 
-  // 偶尔迸出的白金火星微粒
-  float2 sg = float2(p.x * 7.5, y * 9.0 - uT * (speed * 2.1));
+  // 迸溅火星微粒
+  float2 sg = float2(p.x * 8.0, y * 10.0 - uT * (speed * 2.2));
   float2 si = floor(sg), sf = fract(sg);
   float2 so = float2(hash(si), hash(si + 5.7));
-  float spk = sstep(0.16, 0.0, length(sf - so)) * step(0.76, hash(si + 13.1)) * tailFade * (1.0 - sstep(0.6, 1.2, ax));
-  col += float3(1.0, 0.88, 0.45) * spk * 1.4;
+  float spk = sstep(0.15, 0.0, length(sf - so)) * step(0.74, hash(si + 13.1)) * tailFade * (1.0 - sstep(0.55, 1.2, ax));
+  col += float3(1.0, 0.90, 0.48) * spk * 1.55;
 
-  float a = clamp(sstep(0.05, 0.62, density) * uAlpha * (0.85 + 0.15 * uRoar), 0.0, 1.0);
+  float a = clamp(sstep(0.05, 0.56, density) * uAlpha * (0.86 + 0.14 * uRoar), 0.0, 1.0);
   return half4(half3(col * a), half(a));
 }
 """;
