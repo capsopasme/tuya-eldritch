@@ -13,6 +13,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 
+import io.github.capsopasme.tuya.game.C;
+
 /**
  * 大漠：一幅水墨长卷。宣纸底上一轮朱砂落日，远山只用淡墨晕两层、山脚留白化进雾里；沙丘用赭石分出阴阳面，
  * 丘脊一笔提按分明的焦墨，背阴处皴几道飞白；左边一座烽燧，右边一株枯胡杨挂着几片金叶，驼队沿着沙脊慢慢走，雁阵掠过。
@@ -37,7 +39,12 @@ final class DesertArt {
     private static boolean built;
     private static Path camel, tower;
 
-    DesertArt(Pen pen, float[] rnd) {
+    private final VistaArt vista;
+    /** 后面那排沙丘的轮廓：蜃楼画完以后按它把沙丘盖回来 */
+    private final Path duneMask = new Path();
+
+    DesertArt(Pen pen, float[] rnd, VistaArt vista) {
+        this.vista = vista;
         p = pen;
         r = rnd;
     }
@@ -304,6 +311,7 @@ final class DesertArt {
         d.cubicTo(322, H - 170, 342, H - 150, x1, H - 146);
         d.lineTo(x1, y1);
         d.close();
+        duneMask.set(d);
         q.fill(d, 0xff000000 | PAPER);
         q.fillShader(d, Grad.linear(0, H - 196, 0, H - 92,
                 new int[]{Pen.rgba(SAND, 0.62f), Pen.rgba(SAND, 0.30f), Pen.rgba(SAND, 0.06f)}, new float[]{0, 0.5f, 1}), 1);
@@ -480,6 +488,13 @@ final class DesertArt {
         Canvas c = p.c;
         float g = gust();
         c.drawBitmap(backBmp, null, backDst, blit);
+        if (vista.on(C.TH_DESERT)) { // 蜃楼在沙脊背后：先画城，再把沙丘那一块盖回来
+            vista.desert(H, x0, y0, x1, y1, g);
+            c.save();
+            c.clipPath(duneMask);
+            c.drawBitmap(backBmp, null, backDst, blit);
+            c.restore();
+        }
         windStrokes(g);
         geese();
         flag(g);

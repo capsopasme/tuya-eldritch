@@ -40,6 +40,8 @@ final class ThemeArt {
     final JadeArt jade;
     private final RainArt rain;
     private final DesertArt desert;
+    /** 雨天 / 大漠 / 樱花 / 雪原 / 霓虹的远景彩蛋 */
+    final VistaArt vista;
 
     // ---------- 夜晚的云：一张图集（2 列 × 2 行，见 tools/night_clouds），后台线程解码 ----------
     private static final int CLOUD_W = 512, CLOUD_H = 176;
@@ -74,8 +76,9 @@ final class ThemeArt {
     ThemeArt(Pen pen, EldritchArt ea) {
         this.p = pen;
         jade = new JadeArt(pen);
-        rain = new RainArt(pen, r);
-        desert = new DesertArt(pen, r);
+        vista = new VistaArt(pen);
+        rain = new RainArt(pen, r, vista);
+        desert = new DesertArt(pen, r, vista);
         this.ea = ea;
         long s = 0x9E3779B97F4A7C15L;
         for (int i = 0; i < r.length; i++) {
@@ -637,8 +640,12 @@ final class ThemeArt {
     }
 
     private void snow() {
-        aurora(auroraG, H * 0.16f, 46, 0.45, 0);
-        aurora(auroraG2, H * 0.27f, 38, -0.33, 2.1f);
+        float wk = vista.whaleK(), ga0 = p.ga; // 光鲸来的时候，极光先涨起来，再被它收走一大半
+        p.ga = ga0 * (1 - 0.55f * wk);
+        aurora(auroraG, H * 0.16f, 46 * (1 + 0.5f * wk), 0.45, 0);
+        aurora(auroraG2, H * 0.27f, 38 * (1 + 0.5f * wk), -0.33, 2.1f);
+        p.ga = ga0;
+        if (vista.on(C.TH_SNOW)) vista.snow(H, x0, y0, x1, y1);
         atBottom(mountFar, 0xff93aad2);
         atBottom(capFar, 0xffeef5ff);
         atBottom(mountNear, 0xff7590bd);
@@ -1454,6 +1461,7 @@ final class ThemeArt {
     private void sakura() {
         p.circle(250, H * 0.2f, 42, 0x66ff9a8a);
         p.glowCircle(250, H * 0.2f, 92, Grad.glow(0xffb0a0), 0.55f);
+        if (vista.on(C.TH_SAKURA)) vista.sakura(H, x0, y0, x1, y1);
         atBottom(fuji, 0xffc3a6d8);
         atBottom(fujiCap, 0xfffff8fc);
         atBottom(sakuraHill, 0xfff2a8c4);
@@ -1501,10 +1509,13 @@ final class ThemeArt {
         Canvas c = p.c;
         float beat = 0.5f + 0.5f * (float) Math.pow(Math.max(0, Math.sin(time * PI * 1.9)), 6);
         p.glowCircle(160, hz - 52, 130 + 14 * beat, Grad.glow(0xff3f9a), 0.34f + 0.18f * beat);
-        c.save();
-        c.translate(160, hz - 56);
-        p.fillShader(sun, sunG, 1);
-        c.restore();
+        if (vista.on(C.TH_NEON)) vista.neon(H, x0, y0, x1, y1, 160, hz - 56, sun, sunG);
+        else {
+            c.save();
+            c.translate(160, hz - 56);
+            p.fillShader(sun, sunG, 1);
+            c.restore();
+        }
         c.save();
         c.translate(0, hz);
         p.fill(wire, 0xff17063a);
@@ -2096,6 +2107,7 @@ final class ThemeArt {
         }
         meteorItem(v.W / 2, v.H / 2, clock);
         meteorShower(v, 0, clock, 1);
+        vista.warm(p.c);
     }
 
 }

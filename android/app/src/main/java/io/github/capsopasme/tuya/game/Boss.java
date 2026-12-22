@@ -63,6 +63,8 @@ public final class Boss {
         public int tag;
         /** 回响：落后的秒数；终爆：扫到主角的时刻（ang）；黑洞：半径（spin）；折页：拍下去过没有（spin） */
         public double ang, spin;
+        /** 擦弹：贴得最近的距离 */
+        double near = Entities.FAR;
     }
 
     public int phase = NONE;
@@ -322,6 +324,7 @@ public final class Boss {
         a.side = 0;
         a.tag = 0;
         a.ang = a.spin = 0;
+        a.near = Entities.FAR;
         return a;
     }
 
@@ -519,6 +522,7 @@ public final class Boss {
             a.t += dt;
             hx = d.x;
             boolean hit = false;
+            double gap = Entities.FAR; // 离打中还差多远：贴着边掠过去算擦弹
             switch (a.type) {
                 case A_METEOR: {
                     if (a.t < a.warn) break;
@@ -526,7 +530,8 @@ public final class Boss {
                     a.vy += 900 * dt;
                     a.y += a.vy * dt;
                     double dx = wrapDx(hx, a.x), dy = hy - a.y;
-                    hit = dx * dx + dy * dy < (METEOR_R + hr) * (METEOR_R + hr);
+                    gap = C.hyp(dx, dy) - (METEOR_R + hr);
+                    hit = gap < -2;
                     if (a.y > g.H + 40) a.on = false;
                     break;
                 }
@@ -557,7 +562,8 @@ public final class Boss {
                     a.x = (((a.x + a.vx * dt) % W) + W) % W;
                     a.y += a.vy * dt;
                     double dx = wrapDx(hx, a.x), dy = hy - a.y;
-                    hit = dx * dx + dy * dy < (ORB_R + hr) * (ORB_R + hr);
+                    gap = C.hyp(dx, dy) - (ORB_R + hr);
+                    hit = gap < -2;
                     if (hit) a.on = false;
                     if (a.t > ORB_LIFE || a.y > g.H + 30 || a.y < -40) a.on = false;
                     break;
@@ -605,6 +611,7 @@ public final class Boss {
                     }
                     // 刚现身的那一小会儿不算数
                     if (a.t < a.warn + 0.35) hit = false;
+                    else gap = C.hyp(wrapDx(hx, a.x), hy - a.y) - ECHO_R;
                     if (a.t >= a.warn + ECHO_T - a.side * ECHO_STAGGER) a.on = false;
                     break;
                 }
@@ -615,7 +622,8 @@ public final class Boss {
                     }
                     if (a.t >= a.warn && a.t < a.warn + WELL_ON) {
                         double dx = wrapDx(hx, a.x), dy = hy - a.y, rr = a.spin * 0.9 + hr * 0.3;
-                        hit = dx * dx + dy * dy < rr * rr;
+                        gap = C.hyp(dx, dy) - rr;
+                        hit = gap < 0;
                     }
                     if (a.t >= a.warn + WELL_ON) a.on = false;
                     break;
@@ -656,6 +664,7 @@ public final class Boss {
                     break;
                 }
             }
+            if (!hit) a.near = g.graze(a.near, gap, a.x, a.y + g.camY);
             if (hit) {
                 // 被打飞的方向：横扫顺着扫的方向，其余往远离招式的方向
                 int dir;
@@ -663,6 +672,17 @@ public final class Boss {
                 else dir = wrapDx(hx, a.x) >= 0 ? 1 : -1;
                 g.bossHit(dir);
             }
+        }
+    }
+
+    /** 极之身法（原地版）的星光扫过：主角身边的追踪球和陨石一起斩碎。(x, y) 是主角中心的屏幕坐标 */
+    void shred(Game g, double sx, double sy) {
+        if (phase != FIGHT) return;
+        for (Atk a : atks) {
+            if (!a.on || a.t < a.warn || a.type != A_ORB && a.type != A_METEOR) continue;
+            if (C.hyp(wrapDx(sx, a.x), sy - a.y) > C.ULT_R_STILL + 24) continue;
+            a.on = false;
+            g.orbPop(a.x, a.y);
         }
     }
 

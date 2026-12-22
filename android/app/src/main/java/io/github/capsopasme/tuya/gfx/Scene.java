@@ -222,8 +222,10 @@ public final class Scene {
         tmpMon.flash = 0;
         for (int tier = 0; tier < C.OCTO_TIERS; tier++) {
             tmpMon.tier = tier;
-            for (int form = 0; form < Hero.FORMS; form++) Art.monster(p, tmpMon, x, y, x, y - 50, form);
+            for (int form = 0; form < Hero.FORMS; form++) Art.monster(p, tmpMon, x, y, x, y - 50, form, 0);
         }
+        tmpMon.kind = Entities.M_BLOB;
+        for (int who = 1; who <= 4; who++) Art.monster(p, tmpMon, x, y, x, y - 50, 0, who);
         fireball(x, y, 0, -500);
         p.glowCircle(x, y, 30, Grad.glow(0xffffff), 1);
         sprites.shape(c, Sprites.SH_STAR, x, y, 1, 30, p.mul(0xffffffff, 1), p.mul(INK, 1));
@@ -565,11 +567,13 @@ public final class Scene {
     /** 踩中正中心：砖面正中竖着劈开一线紫光，往两边切开（告诉人“就是这里”） */
     private void perfectMark(Game g) {
         float t = (float) g.perfectT;
-        if (t > 0.34f) return;
+        if (t > 0.34f || g.perfectGraze) return;
+        boolean gold = g.streak > 1 || g.flashUlt && g.flashAge < 0.5; // 连着的第二下起换成金的
+        int main = gold ? RoyalArt.GOLD : VioletArt.MAIN;
         float u = t / 0.34f, k = 1 - u, x = (float) g.perfectX, y = (float) g.perfectY;
         float e = 1 - k * k * k;
-        pen.glowCircle(x, y, 30 + 16 * e, Grad.glow(VioletArt.MAIN), 0.7f * k);
-        pen.line(x, y + 9 * k, x, y - 14 - 46 * e, Pen.rgba(VioletArt.MAIN, 0.8f * k), 5 * k);
+        pen.glowCircle(x, y, 30 + 16 * e, Grad.glow(main), 0.7f * k);
+        pen.line(x, y + 9 * k, x, y - 14 - 46 * e, Pen.rgba(main, 0.8f * k), 5 * k);
         pen.line(x, y + 7 * k, x, y - 10 - 38 * e, Pen.rgba(0xffffff, k), 1.9f * k);
         float hw = 34 * e;
         pen.line(x - hw, y, x + hw, y, Pen.rgba(VioletArt.SOFT, k), 2.4f * k);
@@ -589,6 +593,10 @@ public final class Scene {
         themes.meteorItem(0, 17, (float) clock);
         c.restore();
     }
+
+    private boolean tearing;
+    /** 顶栏里分数的中心（灯笼妖的花瓣往这儿飞） */
+    private float scoreX = 40;
 
     private double blinkStartY(Hero d) {
         return blinkY0;
@@ -627,6 +635,20 @@ public final class Scene {
         boolean calm = jadeOn || (jade != null && jade.calm); // 神木里、以及打完灵鹿退出神木以后剩下的无敌时间：不闪
         if (!noBlink && !calm && invNormal && d.cryT >= C.CRY_T && ((int) (d.inv * 15) & 1) == 1) return; // 哭的时候不闪，让表情看得清
         Canvas hc = pen.c;
+        if (d.skipT < 0.13 && d.state == Hero.NORMAL && !tearing) { // 掉帧：整个人被横着撕成几条，各自错开
+            tearing = true;
+            float hh = (float) C.BODY_H + 22, top = y - hh + 6;
+            for (int i = 0; i < 6; i++) {
+                float off = LocalArt.tear(i, (float) d.skipT);
+                hc.save();
+                hc.clipRect(x - 90, top + hh * i / 6, x + 90, top + hh * (i + 1) / 6);
+                hc.translate(off, 0);
+                doodler(d, a, noBlink);
+                hc.restore();
+            }
+            tearing = false;
+            return;
+        }
         float sq = d.squashT < 0.34 ? (float) (0.4 * Math.exp(-d.squashT * 8) * Math.cos(d.squashT * 34)) : 0;
         float turned = jadeOn && d.state == Hero.NORMAL ? (float) jade.flipK : 0;
         if (turned > 0) { // 乾坤倒悬：整个人倒过来
@@ -1217,7 +1239,7 @@ public final class Scene {
     }
 
     // 分数：直接写进 char 数组并按等宽数字贴图绘制，既零分配又彻底消除位数内宽度抖动引发的生命图标闪烁
-    private final char[] scoreBuf = new char[12];
+    private final char[] scoreBuf = new char[12], glitchBuf = new char[12];
     private int scoreLen = 1, hudScore = -1;
     private int bestShown = -1;
     private String bestS = "";
@@ -1260,7 +1282,23 @@ public final class Scene {
         scoreChars(score);
         float sw = scoreLen * sprites.digitAdv;
         float x = fitRight(padL, sw);
-        if (sprites.digitAdv > 0) sprites.score(c, scoreBuf, scoreLen, x, cy + 1, p);
+        scoreX = x + sw / 2;
+        if (sprites.digitAdv > 0) {
+            if (g.skipAge < 0.7) { // 踩掉故障虫：分数也跟着乱码，从左到右一位位恢复
+                int keep = (int) (Math.max(0, g.skipAge - 0.25) / 0.45 * (scoreLen + 1)), seed = (int) (clock * 24);
+                for (int i = 0; i < scoreLen; i++) glitchBuf[i] = i < keep ? scoreBuf[i] : (char) ('0' + Math.floorMod(seed * 7 + i * 13 + seed * i, 10));
+                sprites.score(c, glitchBuf, scoreLen, x, cy + 1, p);
+            } else {
+                float gain = LocalArt.petalGain(g); // 花瓣落进来：分数轻轻一胀
+                if (gain > 0) {
+                    c.save();
+                    c.scale(1 + 0.14f * gain, 1 + 0.14f * gain, scoreX, cy);
+                    p.glowOval(scoreX, cy, sw * 0.5f + 16, 15, Grad.glow(0xff8ab8), 0.7f * gain);
+                    sprites.score(c, scoreBuf, scoreLen, x, cy + 1, p);
+                    c.restore();
+                } else sprites.score(c, scoreBuf, scoreLen, x, cy + 1, p);
+            }
+        }
         x += sw + 12;
 
         // 生命、幸运果实：顶栏放不下就放到第二行
@@ -1596,6 +1634,7 @@ public final class Scene {
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
         themes.jade.state = g.jade;
+        themes.vista.set(g, clock, v.s);
 
         boolean lavaEnterFocus = g.theme == C.TH_LAVA && g.lavaEnterT < C.LAVA_PEEK_T;
         Boss boss = g.boss;
@@ -1730,7 +1769,7 @@ public final class Scene {
             enterLogical(bc);
             meteorSky(bc, g, cam);
             float vk = VioletArt.veil(g); // 紫影三折：天色一沉，刀光才亮得起来
-            if (vk > 0) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(VioletArt.VEIL, 0.66f * vk));
+            if (vk > 0) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashUlt ? 0x150720 : VioletArt.VEIL, (g.flashUlt ? 0.78f : 0.66f) * vk));
             if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
                     (float) g.gazeFearT, g.gazeFearBlood, g.gazeSeed);
             bc.save();
@@ -1815,13 +1854,18 @@ public final class Scene {
                 Monster m = g.monsters.get(i);
                 if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
                     float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
-                    if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
-                    int form = Hero.formFor(g.theme);
+                    int form = Hero.formFor(g.theme), local = Entities.local(g.theme);
                     if (sweeping && !burning) { // 换场光波还没扫到的地方，仍是原来的样子
                         float ex = mx - (float) g.themeX, ey = (float) (my - cam - g.themeY);
-                        if (ex * ex + ey * ey > waveR * waveR) form = Hero.formFor(g.themeFrom);
+                        if (ex * ex + ey * ey > waveR * waveR) {
+                            form = Hero.formFor(g.themeFrom);
+                            local = Entities.local(g.themeFrom);
+                        }
                     }
-                    Art.monster(p, m, mx, my, heroLookX, heroLookY, form);
+                    // 深色场景里垫一团柔光；灯笼鱼要藏在暗处，不垫
+                    if (!m.dead && ThemeArt.dark(g.theme) && !(m.kind == Entities.M_BLOB && local == Entities.L_ANGLER))
+                        p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
+                    Art.monster(p, m, mx, my, heroLookX, heroLookY, form, local);
                 }
             }
             for (int i = 0, n = g.debris.size(); i < n; i++) {
@@ -1916,7 +1960,9 @@ public final class Scene {
             slimeSplash.updateAndDraw(p, d, ix(d.px, d.x, a), ix(d.py, d.y, a), hero.skin == HeroArt.SKIN_SLIME && hero.use3d, frozen);
         }
         float mx = ix(d.px, d.x, a), my = ix(d.py, d.y, a) - (float) C.CENTER - (d.dino && d.state == Hero.NORMAL ? saddle(d) : 0);
-        boolean marked = g.perfectN > 0 && d.state != Hero.DRAGON && d.state != Hero.BLOOD && d.state != Hero.CLOAK && d.state != Hero.GONE && d.state != Hero.FELL;
+        int marks = g.marks();
+        boolean gold = g.marksGold();
+        boolean marked = marks > 0 && d.state != Hero.DRAGON && d.state != Hero.BLOOD && d.state != Hero.CLOAK && d.state != Hero.GONE && d.state != Hero.FELL;
         // 史莱姆的心情：背景里有大家伙盯着时瞪圆眼、打哆嗦、往那边瞟；踩中正中心时乐一下
         hero.scare = hero.scareX = hero.scareY = 0;
         if (g.gazeT >= 0 && !sweeping && d.state == Hero.NORMAL && d.shield <= 0) {
@@ -1931,10 +1977,14 @@ public final class Scene {
             }
         }
         hero.joy = g.perfectT < 0.55 ? clamp((0.55f - (float) g.perfectT) / 0.15f, 0, 1) : 0;
-        violet.slashes(p, g, mx, my, (float) clock);
-        if (marked) violet.marks(p, g.perfectN, (float) g.perfectT, mx, my, (float) clock, true);
+        LocalArt.iceTrack(p, g, (float) clock);
+        LocalArt.skipTrail(p, g, hero, d, (float) clock);
+        violet.slashes(p, g, mx, my, cam, v.H, (float) clock);
+        if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, true);
         doodler(d, a, g.theme == C.TH_LAVA);
-        if (marked) violet.marks(p, g.perfectN, (float) g.perfectT, mx, my, (float) clock, false);
+        if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, false);
+        violet.goldLost(p, g.goldLost, (float) g.goldLostT, mx, my);
+        if (g.grazeT < 0.42) violet.graze(p, (float) g.grazeX, (float) g.grazeY, (float) g.grazeA, (float) g.grazeT, g.streak != 1);
         perfectMark(g);
         if (eyes && CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, true);
         effects(c, g.fx, true, top, bot);
@@ -1963,6 +2013,7 @@ public final class Scene {
         if (waves.needRings(c, g)) waves.rings(p, g);
         letterbox(c);
         hud(c, shownScore, g);
+        LocalArt.petals(p, g, scoreX, BAR_H / 2 + 2);
         bossArt.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         themes.jade.hud(g, v.H, BAR_H + (hudRow2 ? 28 : 3), (float) clock);
         if (!frozen && perfText != null) perf(c, perfText);

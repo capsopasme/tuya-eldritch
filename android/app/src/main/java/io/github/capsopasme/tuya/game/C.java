@@ -107,6 +107,38 @@ public final class C {
     public static final double FLASH_MIN = 300, FLASH_MAX = 420;
     /** 落定后的无敌护盾；Boss 图里短一些，不然踩得准就能站着打完 */
     public static final double FLASH_SHIELD_T = 3.0, FLASH_SHIELD_BOSS_T = 1.3;
+    // 极之身法：连续 PERFECT_NEED 次都是完美身法（中间一次没踩偏，擦弹也算），紫影三折换成紫金的【极之身法】：
+    // 镜头跟着往上飞，五段折线在屏幕上一笔画完一颗五角星，人站回星心，静一拍，星痕才裂开、金缮合上
+    public static final int ULT_LEGS = 5;
+    public static final double ULT_CHARGE = 0.26, ULT_LEG = 0.085, ULT_HOLD = 0.05;
+    public static final double ULT_T = ULT_CHARGE + ULT_LEGS * ULT_LEG + (ULT_LEGS - 1) * ULT_HOLD;
+    /** 画完星到裂开之间的静一拍（这一拍里时间放慢，真实约 0.26 秒） */
+    public static final double ULT_CRACK = ULT_T + 0.11, ULT_LIFE = ULT_CRACK + 1.7;
+    /** 一共升高多少分（紫影三折的两倍半左右） */
+    public static final double ULT_MIN = 820, ULT_MAX = 1080;
+    public static final double ULT_SHIELD_T = 4.5, ULT_SHIELD_BOSS_T = 2.0;
+    /** 星的外接圆半径（原地版小一圈） */
+    public static final double ULT_R = 122, ULT_R_STILL = 88;
+
+    // 擦弹：身体贴着怪物 / 黑洞 / Boss 弹幕的边缘掠过去，最近时离得不到 GRAZE_R 就算一次完美身法；
+    // 只蹭进去 GRAZE_IN 以内不算撞上（踩头不受影响）。两次之间至少隔 GRAZE_CD 秒，同一只只算一次
+    public static final double GRAZE_R = 10, GRAZE_IN = 4, GRAZE_CD = 0.7;
+    /** 擦过那一下的子弹时间（真实秒）和最慢的倍速 */
+    public static final double GRAZE_SLOW_T = 0.30, GRAZE_SLOW = 0.32;
+
+    // 各主题自己的小怪（顶掉紫团子，碰撞不变），踩掉以后各有一个小机制
+    /** 雪原·冰晶雪怪：踩碎后贴着一道冰坡滑出去这么多秒，途中无敌 */
+    public static final double ICE_T = 0.85;
+    /** 霓虹·像素故障虫：踩掉后画面“掉帧”，人一格一格往上跳：几格、每格多高、隔多久 */
+    public static final int SKIP_N = 4;
+    public static final double SKIP_DY = 76, SKIP_DT = 0.085;
+    /** 故障虫隔这么久瞬移一次，最远偏开这么多 */
+    public static final double GLITCH_PERIOD = 1.9, GLITCH_SPAN = 44;
+    /** 樱花·灯笼妖：打碎后撒一圈花瓣，加这么多分 */
+    public static final int LANTERN_PTS = 50;
+    /** 深海·灯笼鱼：主角离它这么近时开始现形 / 完全现形 */
+    public static final double ANGLER_FAR = 150, ANGLER_NEAR = 82;
+
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /**
      * 骑恐龙时主角被颠离鞍子的弧线：顶点约 22（接近半个身子的高度，离鞍子明显但不会飘到恐龙头上去），

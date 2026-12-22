@@ -787,7 +787,7 @@ final class Art {
     private static LinearGradient ufoBeam, ufoBody;
 
     /** form = 章鱼怪此刻长什么样（Hero.FORM_*）：雨天是鲇鱼怪、大漠是飞鼠，逻辑完全一样 */
-    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY, int form) {
+    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY, int form, int local) {
         staticPaths();
         Canvas c = p.c;
         c.save();
@@ -800,7 +800,9 @@ final class Art {
         boolean flash = m.flash > 0;
         float mt = (float) m.t;
 
-        if (m.kind == Entities.M_BLOB) {
+        if (m.kind == Entities.M_BLOB && local != Entities.L_NONE && LocalArt.ready(local)) {
+            LocalArt.draw(p, m, local, mt, flash, lx, ly);
+        } else if (m.kind == Entities.M_BLOB) {
             float sq = 1 + 0.07f * (float) Math.sin(mt * 5);
             c.scale(sq, 1 / sq);
             p.stroke(blobAnt, INK, 2.2f);

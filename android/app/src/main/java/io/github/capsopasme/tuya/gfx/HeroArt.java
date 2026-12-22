@@ -687,6 +687,15 @@ public final class HeroArt {
             violet.shield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 43 : 38, (float) d.t, (float) d.shield);
             return;
         }
+        if (d.shieldKind == Hero.SHIELD_ROYAL) {
+            violet.royal.shield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 45 : 40, (float) d.t, (float) d.shield, (float) io.github.capsopasme.tuya.game.C.ULT_SHIELD_T);
+            return;
+        }
+        if (d.shieldKind == Hero.SHIELD_ICE) {
+            LocalArt.iceShield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 43 : 37, (float) d.t, (float) d.shield, d.iceDir);
+            return;
+        }
+        if (d.shieldKind == Hero.SHIELD_GLITCH) return; // 掉帧时整个人都在花屏，不再套罩子
         initStaticPaths();
         Canvas c = p.c;
         float t = (float) d.t;

@@ -54,6 +54,7 @@ public final class Deer {
         public boolean on, dark;
         public double x, y, vx, vy, t, life;
         double sx, sy, w1, w2, p1, p2;
+        double near = Entities.FAR;
     }
 
     // ---------- 月下流花 ----------
@@ -381,6 +382,7 @@ public final class Deer {
                     Fly f = fly();
                     if (f == null) break;
                     f.on = true;
+                    f.near = Entities.FAR;
                     f.dark = false;
                     f.t = -i * 0.22;
                     f.life = 5.6;
@@ -580,7 +582,12 @@ public final class Deer {
                 f.on = false;
                 continue;
             }
-            if (f.t < 0.5 || d.state != Hero.NORMAL || C.hyp(f.x - hx, f.y - hy) >= FLY_R + C.HALF_W * 0.6) continue;
+            if (f.t < 0.5 || d.state != Hero.NORMAL) continue;
+            double gap = C.hyp(f.x - hx, f.y - hy) - (FLY_R + C.HALF_W * 0.6);
+            if (gap >= 0) { // 贴着蝴蝶掠过去也算擦弹
+                f.near = g.graze(f.near, gap, f.x, f.y + g.camY);
+                continue;
+            }
             if (f.dark) {
                 if (d.inv <= 0 && d.shield <= 0) {
                     f.on = false;

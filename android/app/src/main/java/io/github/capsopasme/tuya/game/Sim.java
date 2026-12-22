@@ -26,7 +26,8 @@ public final class Sim {
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
             "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear",
             "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer", "boss_rewind", "boss_laugh2",
-            "rain", "sandwind", "abyss", "abyss_surge", "abyss_beat", "abyss_jolt", "abyss_pull", "perfect", "perfect2", "vflash", "vflash_end"};
+            "rain", "sandwind", "abyss", "abyss_surge", "abyss_beat", "abyss_jolt", "abyss_pull", "perfect", "perfect2", "vflash", "vflash_end",
+            "graze", "ult", "ult_end", "ice", "skip", "glitch", "petal", "lamp", "v_thunder", "v_nod", "v_mirage", "v_parade", "v_whale", "v_count", "v_reboot"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -420,7 +421,11 @@ public final class Sim {
 
         newItems(fails, dark);
 
-        Run a = run(5, true, false, 60), a2 = run(5, true, false, 60);
+        // 换到哪张图是用特效随机数洗的，而有几张图有自己的小怪：两遍要一起定住
+        Rng.seedFx(77);
+        Run a = run(5, true, false, 60);
+        Rng.seedFx(77);
+        Run a2 = run(5, true, false, 60);
         if (a.score != a2.score) fails.add("同一种子两次结果不同");
     }
 
@@ -582,6 +587,10 @@ public final class Sim {
         octopusTests(fails);
         blinkTests(fails);
         perfectTests(fails);
+        ultTests(fails);
+        grazeTests(fails);
+        localTests(fails);
+        vistaTests(fails);
         vineDewTests(fails);
         meteorTests(fails);
         meteorChainTests(fails);
@@ -2725,6 +2734,385 @@ public final class Sim {
         Bot.aimOff = 0;
     }
 
+    /** 把主角摆到 (x, 砖面上方) 往下落一步，踩在 p 上；别的砖先收掉 */
+    private static void stepOn(Game g, Platform p, double off) {
+        stepOn(g, p, off, 3);
+    }
+
+    private static void stepOn(Game g, Platform p, double off, double above) {
+        for (int i = g.platforms.size() - 1; i >= 0; i--) if (g.platforms.get(i) != p) g.platforms.get(i).dead = true;
+        p.dead = false;
+        g.dd.state = Hero.NORMAL;
+        g.dd.x = p.x + off;
+        g.dd.vx = 0;
+        g.dd.shield = 0;
+        g.dd.y = g.dd.prevY = p.y - above;
+        g.dd.vy = 500;
+        for (int i = 0; i < 40 && g.dd.vy > 0; i++) g.update(DT, 0);
+        g.nEvents = 0;
+    }
+
+    /** 极之身法：连着三次才算；断过就还是紫影三折；飞得更高、护盾更久；Boss 图里原地放 */
+    static void ultTests(List<String> fails) {
+        // 连续三次
+        Game g = bare(231);
+        g.reset();
+        g.platforms.clear();
+        g.monsters.clear();
+        for (int k = 0; k < 3; k++) stepOn(g, g.addPlatform(P_NORMAL, 160, 400 - k), k);
+        if (!(g.dd.state == Hero.BLINK && g.flashUlt)) {
+            fails.add("连续三次完美身法应触发极之身法");
+            return;
+        }
+        Monster m = g.makeMonster(M_FLYER, 60, g.camY - 500);
+        g.monsters.add(m);
+        double from = g.dd.y, minX = 1e9, maxX = -1e9, real = 0, camJump = 0, lo = 1e9, hi = -1e9;
+        while (g.dd.state == Hero.BLINK && real < 5) {
+            double cam = g.camY;
+            g.update(DT, 0);
+            g.nEvents = 0;
+            real += DT;
+            camJump = Math.max(camJump, cam - g.camY);
+            if (g.dd.state != Hero.BLINK) break;
+            minX = Math.min(minX, g.dd.x);
+            maxX = Math.max(maxX, g.dd.x);
+            lo = Math.min(lo, g.dd.y - C.CENTER - g.camY);
+            hi = Math.max(hi, g.dd.y - C.CENTER - g.camY);
+        }
+        double pts = (from - g.dd.y) / 2;
+        System.out.printf(Locale.ROOT, "极之身法：升高 %.0f 分，屏幕上画星 %.0f x %.0f px，全程 %.2f 真实秒，护盾 %.1f 秒，镜头每步最多 %.0f px%n",
+                pts, maxX - minX, hi - lo, real, g.dd.shield, camJump);
+        if (pts < C.FLASH_MAX * 1.6) fails.add("极之身法应比紫影三折飞得远得多：" + pts);
+        if (minX < 20 || maxX > C.W - 20 || maxX - minX < 200) fails.add("极之身法的星应铺满屏幕又不出屏：" + minX + "~" + maxX);
+        if (lo < 40 || hi > g.H - 40) fails.add("极之身法的星上下出屏：" + lo + "~" + hi);
+        if (!m.dead) fails.add("极之身法路上的怪物应被斩碎");
+        if (!(g.dd.shield > 4.4 && g.dd.shieldKind == Hero.SHIELD_ROYAL && g.dd.vy < 0)) fails.add("极之身法落定应有紫金护盾 + 高跳");
+        if (camJump > 95) fails.add("极之身法镜头一步跳太多，插值会断：" + camJump);
+        boolean end = false;
+        for (int i = 0; i < 400; i++) {
+            g.update(DT, 0);
+            for (int k = 0; k < g.nEvents; k++) end |= g.events[k] == Snd.ULT_END;
+            g.nEvents = 0;
+        }
+        if (g.flashAge < g.flashLife()) fails.add("极之身法的画面收不住");
+        // 中间踩偏一次：正 偏 正 正 = 紫影三折；接着再正一次（连着的第三次）= 极之身法
+        g = bare(232);
+        g.reset();
+        g.platforms.clear();
+        double[] off = {0, 20, 0, 0};
+        for (int k = 0; k < 4; k++) {
+            stepOn(g, g.addPlatform(P_NORMAL, 160, 400 - k), off[k]);
+            if (k == 1 && (g.streak != 0 || g.perfectN != 1 || g.marksGold())) fails.add("踩偏应断掉连续、保留累计次数");
+        }
+        if (g.dd.state != Hero.BLINK || g.flashUlt) fails.add("断过的三次应当还是紫影三折");
+        for (int i = 0; i < 600 && g.dd.state == Hero.BLINK; i++) step(g, 0);
+        if (g.marks() != 2 || !g.marksGold()) fails.add("紫影三折之后，连着的那两次应该还记着：" + g.marks());
+        stepOn(g, g.addPlatform(P_NORMAL, 160, g.camY + 400), 0);
+        if (!(g.dd.state == Hero.BLINK && g.flashUlt)) fails.add("紫影三折前后连着的第三次应触发极之身法");
+        // 同一块砖上原地蹦、弹簧都不断
+        g = bare(233);
+        g.reset();
+        g.platforms.clear();
+        Platform p = g.addPlatform(P_NORMAL, 160, 400);
+        stepOn(g, p, 0);
+        stepOn(g, p, 20);
+        if (g.streak != 1) fails.add("在同一块砖上原地蹦不该断掉连续：" + g.streak);
+        Platform sp = g.addPlatform(P_NORMAL, 160, 380);
+        sp.item = g.newItem(I_SPRING, 0);
+        stepOn(g, sp, 14, 20);
+        if (g.streak != 1) fails.add("踩弹簧不该断掉连续：" + g.streak);
+        // Boss 图：原地、不位移、护盾 2 秒，身边的追踪球一起斩掉
+        g = bare(234);
+        g.debugLava();
+        g.themeT = 99;
+        g.dd.shield = 0;
+        double y0 = g.dd.y, c0 = g.camY;
+        g.startFlash(true);
+        if (g.dd.state != Hero.NORMAL || !g.flashStill || g.dd.shield < 1.9 || g.dd.y != y0 || g.camY != c0) fails.add("Boss 图里的极之身法应当原地放");
+        // 手稳不稳：多久来一次
+        for (int hand = 0; hand < 2; hand++) {
+            int ult = 0, fl = 0;
+            double sec = 0;
+            java.util.Random r = new java.util.Random(12);
+            for (int seed = 1; seed <= 12; seed++) {
+                Game q = new Game(new Rng(seed * 91));
+                q.H = 560;
+                q.chill = true;
+                q.reset();
+                for (int i = 0; i < 120 * 60 && q.phase == Game.PLAY && !q.jade.on && q.theme != C.TH_LAVA; i++) {
+                    double was = q.flashAge;
+                    if (hand == 0) human(q, r);
+                    q.update(DT, Bot.axis(q));
+                    q.nEvents = 0;
+                    if (q.flashAge < was) {
+                        if (q.flashUlt) ult++;
+                        else fl++;
+                    }
+                    sec += DT;
+                }
+            }
+            Bot.aimOff = 0;
+            System.out.printf(Locale.ROOT, "%s：%.0f 秒里极之身法 %d 次，紫影三折 %d 次%n", hand == 0 ? "有手抖的机器人" : "每脚都踩正中的机器人", sec, ult, fl);
+        }
+    }
+
+    /** 从 (x, y) 以 (vx, vy) 掠过去，直到走远；返回主角还活着没有。台阶全收掉 */
+    private static boolean pass(Game g, double x, double y, double vx, double vy, double sec) {
+        g.platforms.clear();
+        Hero d = g.dd;
+        d.state = Hero.NORMAL;
+        d.shield = d.inv = 0;
+        d.x = d.px = x;
+        d.y = d.prevY = d.py = y;
+        d.vx = vx;
+        for (int i = 0; i < sec * 120; i++) {
+            d.vy = vy;
+            d.vx = vx;
+            step(g, 0);
+            g.platforms.clear();
+            if (d.state != Hero.NORMAL) return d.state == Hero.BLINK;
+        }
+        return true;
+    }
+
+    /** 擦弹：贴着怪物 / 黑洞 / Boss 弹幕的边掠过去算一次；远了不算、撞上照死、同一只只算一次、和踩砖合着数 */
+    static void grazeTests(List<String> fails) {
+        double edge = 26 + C.HALF_W - 4; // 紫团子的横向碰撞距离
+        double[] gap = {6, 9.5, 14, -2.5, -9};
+        boolean[] ok = {true, true, false, true, false}, live = {true, true, true, true, false};
+        for (int k = 0; k < gap.length; k++) {
+            Game g = bare(240 + k);
+            g.reset();
+            g.monsters.clear();
+            Monster m = g.makeMonster(M_BLOB, 160, 200);
+            m.amp = 0;
+            g.monsters.add(m);
+            boolean alive = pass(g, 160 + edge + gap[k], 300, 0, -600, 0.4);
+            if (alive != live[k] || g.grazes != (ok[k] ? 1 : 0))
+                fails.add("擦怪物，离边 " + gap[k] + "：活着 " + alive + "，擦弹 " + g.grazes);
+            if (ok[k] && (g.streak != 1 || g.perfectN != 1)) fails.add("擦弹应算一次完美身法");
+            if (ok[k]) {
+                pass(g, 160 + edge + gap[k], 300, 0, -600, 0.4);
+                if (g.grazes != 1) fails.add("同一只怪物只该算一次擦弹：" + g.grazes);
+            }
+        }
+        double rr = 28 * 0.85 + 12 * C.HS;
+        double[] hg = {5, -2, 16, -8};
+        for (int k = 0; k < hg.length; k++) {
+            Game g = bare(250 + k);
+            g.reset();
+            g.monsters.clear();
+            g.holes.clear();
+            g.holes.add(g.newHole(160, 200, 28));
+            boolean alive = pass(g, 160 + rr + hg[k], 300, 0, -600, 0.4);
+            if (alive != (k != 3) || g.grazes != (k < 2 ? 1 : 0)) fails.add("擦黑洞，离边 " + hg[k] + "：活着 " + alive + "，擦弹 " + g.grazes);
+        }
+        // 从上面落下来照样是踩头
+        Game g = bare(260);
+        g.reset();
+        g.monsters.clear();
+        g.platforms.clear();
+        Monster m = g.makeMonster(M_BLOB, 160, 300);
+        m.amp = 0;
+        g.monsters.add(m);
+        g.dd.x = 160 + edge - 2;
+        g.dd.y = g.dd.prevY = 262;
+        g.dd.vy = 400;
+        for (int i = 0; i < 12 && !m.dead; i++) step(g, 0);
+        if (!m.dead || g.grazes != 0) fails.add("踩头不该被擦弹顶掉：" + m.dead + " " + g.grazes);
+        // 三只连着擦过去 = 极之身法
+        g = bare(261);
+        g.reset();
+        g.monsters.clear();
+        for (int k = 0; k < 3; k++) {
+            g.monsters.clear();
+            m = g.makeMonster(M_BLOB, 160, 200);
+            m.amp = 0;
+            g.monsters.add(m);
+            for (int i = 0; i < 100; i++) step(g, 0); // 等冷却
+            g.dd.shield = 0;
+            pass(g, 160 + edge + 5, 300, 0, -600, 0.4);
+        }
+        if (!g.flashUlt) fails.add("连着擦过三只应触发极之身法：擦弹 " + g.grazes);
+        // Boss 的追踪球 / 陨石
+        g = bare(262);
+        g.debugLava();
+        for (int i = 0; i < 120 * 14 && g.boss.phase != Boss.FIGHT; i++) {
+            keep(g);
+            step(g, 0);
+        }
+        for (Boss.Atk a : g.boss.atks) a.on = false;
+        g.boss.atkCd = 99;
+        g.dd.shield = g.dd.inv = 0;
+        int before = g.grazes, hearts = g.boss.hearts;
+        Boss.Atk a = g.boss.atks[0];
+        a.on = true;
+        a.type = Boss.A_METEOR;
+        a.near = Entities.FAR;
+        a.t = 1;
+        a.warn = 0.5;
+        a.vy = 420;
+        a.x = 160;
+        a.y = g.H * 0.6 - 160;
+        for (int i = 0; i < 70; i++) {
+            stand(g, 160 + Boss.METEOR_R + 10 + 5);
+            step(g, 0);
+        }
+        if (g.grazes != before + 1 || g.boss.hearts != hearts) fails.add("擦过 Boss 的陨石应算一次、不掉心：" + (g.grazes - before));
+    }
+
+    /** 四种当地小怪：换图就换身份；踩掉以后的小机制；故障虫躲第一发子弹 */
+    static void localTests(List<String> fails) {
+        int[] th = {C.TH_SNOW, C.TH_NEON, C.TH_SAKURA, C.TH_SEA, C.TH_NIGHT};
+        for (int t : th) {
+            Game g = bare(270 + t);
+            g.reset();
+            g.theme = g.themeFrom = t;
+            g.monsters.clear();
+            g.platforms.clear();
+            Monster m = g.makeMonster(M_BLOB, 160, 300);
+            m.amp = 0;
+            if (t == C.TH_NEON) m.t = 0.3;
+            g.monsters.add(m);
+            step(g, 0);
+            g.platforms.clear();
+            g.dd.x = m.x + 6;
+            g.dd.y = g.dd.prevY = m.y - m.h / 2 - 3;
+            g.dd.vx = 60;
+            g.dd.vy = 420;
+            int bonus = g.bonus;
+            for (int i = 0; i < 10 && !m.dead; i++) step(g, 0);
+            if (!m.dead) {
+                fails.add("踩不死当地小怪，主题 " + t);
+                continue;
+            }
+            double y0 = g.dd.y, x0 = g.dd.x, far = 0;
+            if (t == C.TH_SNOW) {
+                if (g.dd.iceT <= 0) fails.add("踩碎冰晶雪怪应开始冰封滑行");
+                Monster n = g.makeMonster(M_BLOB, 230, g.dd.y - 40); // 滑行路上的怪物会被冰壳撞碎
+                n.amp = 0;
+                g.monsters.add(n);
+                double real = 0;
+                while (g.dd.iceT > 0 && real < 3) {
+                    step(g, 0);
+                    real += DT;
+                    far += Math.abs(g.dd.vx) * DT;
+                }
+                System.out.printf(Locale.ROOT, "冰封滑行：%.2f 秒，横滑 %.0f px，升高 %.0f 分，冰轨 %d 点%n", real, far, (y0 - g.dd.y) / 2, g.iceN);
+                if (far < 150 || y0 - g.dd.y < 180 || real > 1.2 || g.dd.vy >= 0) fails.add("冰封滑行走得不对：" + far + " " + (y0 - g.dd.y));
+                if (g.iceN < 20) fails.add("冰轨点太少：" + g.iceN);
+                for (int i = 0; i < 60; i++) step(g, 0);
+                if (g.dd.state != Hero.NORMAL) fails.add("冰封滑行之后人不对劲：" + g.dd.state);
+            } else if (t == C.TH_NEON) {
+                double real = 0;
+                while (g.skipDone < C.SKIP_N && real < 2) {
+                    step(g, 1);
+                    real += DT;
+                }
+                System.out.printf(Locale.ROOT, "掉帧跳：%.2f 秒，升高 %.0f 分，横移 %.0f px%n", real, (y0 - g.dd.y) / 2, Math.abs(C.wrapDx(g.dd.x, x0)));
+                if (y0 - g.dd.y < C.SKIP_N * C.SKIP_DY - 12 || real > 0.8 || g.dd.vy >= 0) fails.add("掉帧跳走得不对：" + (y0 - g.dd.y));
+            } else if (t == C.TH_SAKURA) {
+                if (g.bonus - bonus != C.LANTERN_PTS || g.petalT[0] > 1) fails.add("打碎灯笼妖应撒花瓣、加分：" + (g.bonus - bonus));
+            } else if (g.dd.vy >= 0 || g.dd.iceT > 0 || g.bonus != bonus) fails.add("主题 " + t + " 的紫团子应当只是普通踩怪");
+        }
+        // 故障虫躲第一发、挨第二发
+        Game g = bare(280);
+        g.reset();
+        g.theme = g.themeFrom = C.TH_NEON;
+        g.monsters.clear();
+        Monster m = g.makeMonster(M_BLOB, 160, g.camY + 160);
+        m.t = 0.2;
+        g.monsters.add(m);
+        int shots = 0;
+        for (int i = 0; i < 360 && !m.dead; i++) {
+            park(g);
+            g.dd.x = 160;
+            if (i % 60 == 5) {
+                g.shootUp();
+                shots++;
+            }
+            step(g, 0);
+            if (shots == 1 && m.dead) fails.add("故障虫应当躲过第一发子弹");
+        }
+        if (!m.dodged || !m.dead) fails.add("故障虫该先闪一次、再被打死：" + m.dodged + " " + m.dead);
+        // 自然刷出多少
+        for (int c = 0; c < 2; c++) {
+            int[] n = new int[4];
+            for (int seed = 1; seed <= 20; seed++)
+                for (int k = 0; k < 4; k++) {
+                    Game q = new Game(new Rng(seed * 31));
+                    q.H = 560;
+                    q.chill = c == 1;
+                    q.reset();
+                    q.theme = q.themeFrom = th[k];
+                    q.topY = q.startY - 2 * 5000;
+                    q.lastHazardY = q.topY + 2000;
+                    int m0 = q.monsters.size();
+                    while (q.scoreAtY(q.topY) < 6500) q.genRow(); // 正好是在一张图里待的那段路程
+                    for (int i = m0; i < q.monsters.size(); i++) if (q.monsters.get(i).kind == M_BLOB) n[k]++;
+                }
+            System.out.printf(Locale.ROOT, "%s：每 1500 分平均遇到 雪怪 %.1f 故障虫 %.1f 灯笼妖 %.1f 灯笼鱼 %.1f 只%n", c == 1 ? "畅快" : "普通", n[0] / 20.0, n[1] / 20.0, n[2] / 20.0, n[3] / 20.0);
+            for (int k = 0; k < 4; k++) if (n[k] < 12) fails.add("当地小怪刷得太少：" + k + " " + n[k]);
+        }
+    }
+
+    /** 远景彩蛋：五张图都会演、演得完、有水晶球时不演；飞龙 / 血铠经过雨天时墨蛟一定颔首 */
+    static void vistaTests(List<String> fails) {
+        int[] th = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON};
+        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "霓虹倒计时"};
+        for (int k = 0; k < th.length; k++) {
+            Game g = bare(290 + k);
+            g.reset();
+            g.changeTheme(160, 300, th[k]);
+            int shows = 0, early = 0;
+            double was = -1, longest = 0, clock = 0;
+            int[] cue = new int[Snd.COUNT];
+            for (int i = 0; i < 120 * 600; i++) {
+                keep(g);
+                g.test = Game.TEST_LOCAL; // 借它不刷水晶球；下面自己把怪物清掉
+                clock += DT;
+                double u = (clock % 8) - 5;
+                g.gust = u <= 0 ? 0 : Math.sin(u / 3 * Math.PI);
+                g.testStepOff = true;
+                g.update(DT, 0);
+                for (int e = 0; e < g.nEvents; e++) cue[g.events[e]]++;
+                g.nEvents = 0;
+                g.monsters.clear();
+                g.holes.clear();
+                if (g.vistaT >= 0 && was < 0) shows++;
+                longest = Math.max(longest, g.vistaT);
+                was = g.vistaT;
+            }
+            System.out.printf(Locale.ROOT, "%s：10 分钟演了 %d 次%n", nm[k], shows);
+            if (shows < 8 || shows > 30) fails.add(nm[k] + " 次数不对：" + shows);
+            if (longest < Vista.length(th[k]) - 0.1) fails.add(nm[k] + " 没演完：" + longest);
+            int must = k == 0 ? Snd.V_THUNDER : k == 1 ? Snd.V_MIRAGE : k == 2 ? Snd.V_PARADE : k == 3 ? Snd.V_WHALE : Snd.V_REBOOT;
+            if (cue[must] < shows - 1) fails.add(nm[k] + " 的声音没跟上：" + cue[must]);
+        }
+        for (int kind : new int[]{I_DRAGON, I_BLOOD}) {
+            Game g = bare(300);
+            g.reset();
+            g.changeTheme(160, 300, C.TH_RAIN);
+            for (int i = 0; i < 120 * 3; i++) {
+                keep(g);
+                step(g, 0);
+            }
+            g.vistaT = -1;
+            g.debugGive(kind);
+            double nod = 0;
+            int nods = 0;
+            for (int i = 0; i < 120 * 14; i++) {
+                boolean on = g.vistaNod >= 0;
+                g.update(DT, 0);
+                for (int e = 0; e < g.nEvents; e++) if (g.events[e] == Snd.V_NOD) nods++;
+                g.nEvents = 0;
+                if (g.vistaNod >= 0) nod += DT;
+                if (g.dd.state == Hero.NORMAL && !on && nod > 0) break;
+            }
+            if (nods != 1 || nod < 2) fails.add("飞龙 / 血铠经过雨天，墨蛟应颔首一次：" + nods + " 次，" + nod + " 秒");
+        }
+    }
+
     /** 神木：藤有长有短；整条金边抛上天的途中灵露一路凝出来 */
     static void vineDewTests(List<String> fails) {
         double lo = 1e9, hi = 0, last = 0;
@@ -3259,9 +3647,10 @@ public final class Sim {
             }
             if (gr.dd.state != Hero.NORMAL) continue;
             gr.debugGive(I_BLOOD);
-            int endScore = -1;
+            int endScore = -1, endAt = 0;
             boolean alive = true;
-            for (int i = 0; i < 120 * 20; i++) {
+            // 路上可能又接到一件血铠 / 飞龙，飞多久不一定：从落回普通状态起再看 10 秒
+            for (int i = 0; i < 120 * 60 && (endScore < 0 || i < endAt + 120 * 10); i++) {
                 gr.monsters.clear();
                 gr.holes.clear();
                 // 只测“路有没有被劈光”：宝箱（0 条命赌命会死）和倒霉蘑菇拿掉
@@ -3269,7 +3658,10 @@ public final class Sim {
                 noJade(gr);
                 gr.update(DT, Bot.axis(gr));
                 gr.nEvents = 0;
-                if (endScore < 0 && gr.dd.state == Hero.NORMAL) endScore = gr.score;
+                if (endScore < 0 && gr.dd.state == Hero.NORMAL) {
+                    endScore = gr.score;
+                    endAt = i;
+                }
                 if (gr.phase != Game.PLAY) {
                     alive = false;
                     break;

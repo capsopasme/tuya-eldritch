@@ -48,8 +48,9 @@ final class VioletArt {
 
     // ---------- 绕身的紫晶 ----------
     /** (x, y) 是身体中心；behind = 画绕到身后的那几枚 */
-    void marks(Pen p, int n, float since, float x, float y, float clock, boolean behind) {
+    void marks(Pen p, int n, boolean gold, float since, float x, float y, float clock, boolean behind) {
         if (n <= 0) return;
+        int trail = gold ? RoyalArt.GOLD : MAIN;
         for (int i = 0; i < n; i++) {
             float an = clock * 2.7f + i * TAU / n;
             float dz = sin(an);
@@ -61,11 +62,47 @@ final class VioletArt {
             for (int j = 1; j <= 5; j++) {
                 float a0 = an - 0.13f * j, a1 = a0 + 0.14f;
                 p.line(x + cos(a0) * 29, y + sin(a0) * 8 - cos(a0) * 4 + rise, x + cos(a1) * 29, y + sin(a1) * 8 - cos(a1) * 4 + rise,
-                        Pen.rgba(MAIN, 0.55f * (1 - j / 6f) * k), 2.6f * (1 - j / 7f));
+                        Pen.rgba(trail, 0.55f * (1 - j / 6f) * k), 2.6f * (1 - j / 7f));
             }
-            p.glowCircle(px, py, 13 * k, Grad.glow(MAIN), 0.75f);
-            crystal(p, px, py, 8.6f * k * (0.86f + 0.14f * dz), cos(an) * 24, 1);
+            p.glowCircle(px, py, 13 * k, Grad.glow(trail), 0.75f);
+            if (gold) royal.crystal(p, px, py, 9.4f * k * (0.86f + 0.14f * dz), cos(an) * 24, 1);
+            else crystal(p, px, py, 8.6f * k * (0.86f + 0.14f * dz), cos(an) * 24, 1);
         }
+    }
+
+    /** 连续断了：金边从紫晶上崩下来，几粒金屑往下掉 */
+    void goldLost(Pen p, int n, float since, float x, float y) {
+        if (n <= 0 || since > 0.6f) return;
+        float k = 1 - since / 0.6f;
+        for (int i = 0; i < 5 * n; i++) {
+            float an = i * 2.4f, r = 27 + 16 * since;
+            float px = x + cos(an) * r, py = y + sin(an) * 8 + (i % 3) * 3 + 190 * since * since - 26 * since;
+            p.circle(px, py, 1.7f * k + 0.4f, Pen.rgba((i & 1) == 0 ? RoyalArt.GOLD : 0xc8842a, k));
+        }
+    }
+
+    /**
+     * 擦弹：身体贴着危险那一侧亮起一弯月牙，切线方向拉出一道极细的刀光，留在擦过的地方。t = 擦过以后的真实秒数，an = 危险在哪边。
+     */
+    void graze(Pen p, float x, float y, float an, float t, boolean gold) {
+        if (t > 0.42f) return;
+        float u = t / 0.42f, k = 1 - u, e = 1 - k * k * k;
+        int main = gold ? RoyalArt.GOLD : MAIN, soft = gold ? RoyalArt.PALE : SOFT;
+        float r = 21 + 9 * e;
+        path.rewind();
+        for (int s = 0; s < 2; s++)
+            for (int j = 0; j <= 12; j++) {
+                float q = (s == 0 ? j : 12 - j) / 12f, a = an + (q - 0.5f) * 2.3f, rr = r + (s == 0 ? 7.5f * k * sin(Math.PI * q) : 0);
+                if (s == 0 && j == 0) path.moveTo(x + cos(a) * rr, y + sin(a) * rr);
+                else path.lineTo(x + cos(a) * rr, y + sin(a) * rr);
+            }
+        path.close();
+        p.glowCircle(x + cos(an) * r, y + sin(an) * r, 34, Grad.glow(main), 0.7f * k);
+        p.fill(path, Pen.rgba(soft, k));
+        p.stroke(path, Pen.rgba(main, 0.9f * k), 1.6f);
+        float tx = -sin(an), ty = cos(an), cx = x + cos(an) * (r + 3), cy = y + sin(an) * (r + 3), len = 30 + 92 * e;
+        blade(p, cx - tx * len, cy - ty * len, cx + tx * len, cy + ty * len, 1, 7 * k, 0, 0, Pen.rgba(main, 0.7f * k));
+        blade(p, cx - tx * len, cy - ty * len, cx + tx * len, cy + ty * len, 1, 2.8f * k, 0, 0, Pen.rgba(0xffffff, k));
     }
 
     /** 一枚薄刃：上下长、中间窄的四棱晶，左明右暗两个面 */
@@ -98,22 +135,28 @@ final class VioletArt {
     /** 天色压暗的程度 0..1 */
     static float veil(Game g) {
         float t = (float) g.flashAge;
-        if (t >= C.FLASH_LIFE) return 0;
-        float k = ease(t / 0.1f) * (1 - ease((t - (float) C.FLASH_CRACK) / 0.4f));
+        if (t >= g.flashLife()) return 0;
+        float k = ease(t / 0.1f) * (1 - ease((t - (float) g.flashCrackAt() - (g.flashUlt ? 0.38f : 0)) / (g.flashUlt ? 0.6f : 0.4f)));
         return g.flashStill ? 0.55f * k : k;
     }
 
     /** 本体此刻正化作刀光（看不见人） */
     static boolean dashing(Game g) {
-        double t = g.dd.stateT - C.FLASH_CHARGE;
+        double t = g.dd.stateT - g.flashCharge();
         if (t < 0) return false;
-        double span = C.FLASH_LEG + C.FLASH_HOLD;
-        int i = Math.min(2, (int) (t / span));
-        return t - i * span < C.FLASH_LEG;
+        double span = g.flashLeg() + g.flashHold();
+        int i = Math.min(g.flashLegs() - 1, (int) (t / span));
+        return t - i * span < g.flashLeg();
     }
 
+    final RoyalArt royal = new RoyalArt(this);
+
     /** 世界坐标。(hx, hy) 是主角身体中心（原地版绕着他画） */
-    void slashes(Pen p, Game g, float hx, float hy, float clock) {
+    void slashes(Pen p, Game g, float hx, float hy, float cam, float H, float clock) {
+        if (g.flashUlt) {
+            royal.draw(p, g, hx, hy, cam, H, clock);
+            return;
+        }
         float t = (float) g.flashAge;
         if (t >= C.FLASH_LIFE) return;
         boolean still = g.flashStill;
@@ -167,7 +210,7 @@ final class VioletArt {
     }
 
     /** 刀尖那一点：顺着去势拉长的菱形星芒 */
-    private void tip(Pen p, float x, float y, float an, float r) {
+    void tip(Pen p, float x, float y, float an, float r) {
         if (r < 1) return;
         if (head == null) head = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xd0e0c8ff, 0x60a060ff, 0x007030ff}, new float[]{0, 0.2f, 0.5f, 1});
         p.glowCircle(x, y, r * 1.5f, head, 1);
@@ -191,7 +234,7 @@ final class VioletArt {
     }
 
     /** 一道刀光：从 A 走到 A→B 的 e 处，微微带弧；中段偏头处最宽、两端收尖；off = 整体往侧面挪多少 */
-    private void blade(Pen p, float x0, float y0, float x1, float y1, float e, float w, float bow, float off, int argb) {
+    void blade(Pen p, float x0, float y0, float x1, float y1, float e, float w, float bow, float off, int argb) {
         if (w < 0.2f || (argb >>> 24) == 0) return;
         float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
         if (len < 1) return;

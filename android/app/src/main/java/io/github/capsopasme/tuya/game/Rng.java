@@ -29,6 +29,11 @@ public final class Rng {
     // ---- 特效用的快速随机数（xorshift，不影响关卡） ----
     private static long fxState = 0x9E3779B97F4A7C15L ^ System.nanoTime();
 
+    /** 测试用：把特效随机数也定住（换哪张图、彩蛋演不演都走它） */
+    static void seedFx(long s) {
+        fxState = s | 1;
+    }
+
     public static double fx() {
         long x = fxState;
         x ^= x << 13;

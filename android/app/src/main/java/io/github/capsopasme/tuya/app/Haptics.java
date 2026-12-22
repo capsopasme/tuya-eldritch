@@ -174,6 +174,22 @@ final class Haptics {
         return l;
     }
 
+    private static Cue ultCue() {
+        Pat p = new Pat();
+        double t0 = (C.ULT_CHARGE / 0.42 + 0.08) * 1000;
+        for (int i = 0; i < 3; i++) p.pauseUntil(50 + i * 170).add(14, 110 + 40 * i);
+        p.pauseUntil(440).add(80, 50).add(80, 95).add((int) (t0 - 610), 150);
+        for (int i = 0; i < C.ULT_LEGS; i++) p.pauseUntil(Math.round(t0 + i * (C.ULT_LEG + C.ULT_HOLD) * 1000)).add(20 + 3 * i, 195 + 15 * i);
+        return new Cue(4, 0, NONE, p.build());
+    }
+
+    private static Cue iceCue() {
+        Pat p = new Pat();
+        p.add(14, 255).add(24, 0).add(12, 170).add(20, 0);
+        for (int i = 0; i < 14; i++) p.add(12, 45 + 7 * i).add(42, 0);
+        return new Cue(3, 0, NONE, p.pauseUntil(950).add(22, 230).add(26, 0).add(14, 130).add(30, 0).add(10, 80).build());
+    }
+
     /** 笑声的每一声震一下，最后一声拖长 */
     private static Cue laughCue() {
         double[] at = C.LAUGH_BEATS;
@@ -291,6 +307,23 @@ final class Haptics {
         cues[Snd.PERFECT2] = new Cue(2, 0, NONE, 12, 215, 36, 0, 12, 235);
         cues[Snd.VFLASH] = new Cue(4, 0, NONE, 130, 45, 130, 95, 80, 150, 20, 255, 125, 0, 22, 255, 123, 0, 26, 255);
         cues[Snd.VFLASH_END] = new Cue(4, 0, NONE, 12, 120, 148, 0, 48, 255, 28, 0, 24, 150, 30, 0, 16, 90);
+        // 擦弹：指尖一麻，紧跟着一下心跳
+        cues[Snd.GRAZE] = new Cue(3, 0, NONE, 8, 230, 22, 0, 26, 90, 90, 0, 22, 60);
+        // 极之身法：三枚紫晶一下一下归位、蓄势渐强，五刀越来越重；收刀先静一拍，裂开的重锤接一串金箔似的细震
+        cues[Snd.ULT] = ultCue();
+        cues[Snd.ULT_END] = new Cue(4, 0, NONE, 10, 110, 250, 0, 60, 255, 30, 0, 36, 190, 40, 0, 24, 130, 60, 0, 12, 90, 70, 0, 10, 70, 80, 0, 10, 55, 95, 0, 8, 40);
+        // 冰封滑行：冰裂一记脆的，一路细密的冰刃抖动，最后冰壳碎开
+        cues[Snd.ICE] = iceCue();
+        // 掉帧：四下一样重、一样短的“咔”
+        cues[Snd.SKIP] = new Cue(3, 0, NONE, 50, 0, 12, 220, 73, 0, 12, 220, 73, 0, 12, 220, 73, 0, 14, 255);
+        cues[Snd.GLITCH] = new Cue(1, 200, TICK, 8, 80);
+        cues[Snd.PETAL] = new Cue(2, 0, NONE, 14, 130, 40, 0, 10, 80, 40, 0, 8, 50);
+        cues[Snd.LAMP] = new Cue(2, 0, NONE, 16, 110, 50, 0, 14, 60);
+        // 远景彩蛋都很轻：闷雷一阵、颔首像一口沉沉的气、倒计时一下一点
+        cues[Snd.V_THUNDER] = new Cue(1, 0, NONE, 110, 0, 50, 70, 40, 0, 70, 50, 60, 0, 90, 32);
+        cues[Snd.V_NOD] = new Cue(2, 0, NONE, 300, 0, 160, 35, 160, 55, 200, 40, 160, 0, 220, 28);
+        cues[Snd.V_COUNT] = new Cue(1, 0, TICK, 10, 90);
+        cues[Snd.V_REBOOT] = new Cue(2, 0, NONE, 60, 150, 60, 90, 60, 40, 460, 0, 30, 70, 30, 120, 40, 190);
         cues[Snd.CHEST] = new Cue(4, 0, NONE, 16, 200, 60, 0, 12, 120, 40, 0, 12, 140, 40, 0, 12, 160, 40, 0, 16, 190);
         cues[Snd.CHEST_PLAIN] = new Cue(2, 0, NONE, 16, 170, 70, 0, 14, 120);
         cues[Snd.CURSE] = new Cue(4, 0, HEAVY, 70, 255, 50, 0, 60, 200, 70, 0, 60, 140, 80, 0, 50, 90);

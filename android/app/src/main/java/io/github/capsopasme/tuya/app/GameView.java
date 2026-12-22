@@ -291,6 +291,15 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case Ui.B_ABYSS:
                 game.debugAbyss();
                 break;
+            case Ui.B_ULT:
+                game.startTest(Game.TEST_ULT);
+                break;
+            case Ui.B_LOCAL:
+                game.startTest(Game.TEST_LOCAL);
+                break;
+            case Ui.B_VISTA:
+                game.startTest(Game.TEST_VISTA);
+                break;
             default:
                 game.debugGive(Entities.I_BLOOD);
                 break;
@@ -342,6 +351,9 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case Ui.B_DRAGON:
             case Ui.B_BLOOD:
             case Ui.B_ABYSS:
+            case Ui.B_ULT:
+            case Ui.B_LOCAL:
+            case Ui.B_VISTA:
                 startTest(id);
                 break;
             case Ui.B_SCORES:
@@ -462,6 +474,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         host.pollTilt(tilt);
         if (ui.screen == Ui.PLAY && !ciFrozen) {
             double axis = tilt.axis(dt);
+            game.gust = Scene.desertGust(scene.clock); // 大漠的蜃楼跟着画面里那阵大风起
             acc += dt;
             int n = 0;
             while (acc >= STEP && n < 20) {
@@ -961,6 +974,38 @@ final class GameView extends View implements Choreographer.FrameCallback {
                         : s.equals("sea") ? C.TH_SEA : s.equals("sakura") ? C.TH_SAKURA
                         : s.equals("rain") ? C.TH_RAIN : s.equals("desert") ? C.TH_DESERT : C.TH_NEON;
                 break;
+            case "ult":
+            case "ult2":
+            case "ult3":
+                // 极之身法：ult = 画到第三笔，ult2 = 星刚画完，ult3 = 金缮
+                fastForward(6);
+                game.dd.shield = 0;
+                game.startUlt();
+                for (int i = 0; i < 900 && game.flashAge < (s.equals("ult") ? 0.62 : s.equals("ult2") ? C.ULT_T + 0.05 : C.ULT_CRACK + 0.3); i++) game.update(STEP, 0, false);
+                break;
+            case "vista-rain":
+            case "vista-nod":
+            case "vista-desert":
+            case "vista-sakura":
+            case "vista-snow":
+            case "vista-neon":
+                fastForward(6);
+                game.theme = game.themeFrom = s.endsWith("desert") ? C.TH_DESERT : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : C.TH_RAIN;
+                game.vistaT = s.endsWith("nod") ? 2.6 : s.endsWith("neon") ? 3.4 : 4.7;
+                game.vistaNod = s.endsWith("nod") ? 2.4 : -1;
+                break;
+            case "local-snow":
+            case "local-neon":
+            case "local-sakura":
+            case "local-sea": {
+                fastForward(6);
+                game.theme = game.themeFrom = s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : s.endsWith("sakura") ? C.TH_SAKURA : C.TH_SEA;
+                double cy = game.camY;
+                game.monsters.add(game.makeMonster(Entities.M_BLOB, 70, cy + 180));
+                game.monsters.add(game.makeMonster(Entities.M_BLOB, 240, cy + 300));
+                steps(0.05);
+                break;
+            }
             case "lava":
                 // 岩浆末世刚进关：恐龙蛋在眼前，Boss 还没来
                 fastForward(6);

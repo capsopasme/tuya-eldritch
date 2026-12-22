@@ -27,6 +27,17 @@ public final class Entities {
     // 怪物
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
+    // 紫团子（M_BLOB）在几个主题里换成当地的小怪：碰撞盒不变，样子、动作和踩掉以后的小机制不同
+    public static final int L_NONE = 0, L_SNOW = 1, L_GLITCH = 2, L_LANTERN = 3, L_ANGLER = 4;
+
+    /** 这个场景里的紫团子其实是谁 */
+    public static int local(int theme) {
+        return theme == C.TH_SNOW ? L_SNOW : theme == C.TH_NEON ? L_GLITCH : theme == C.TH_SAKURA ? L_LANTERN : theme == C.TH_SEA ? L_ANGLER : L_NONE;
+    }
+
+    /** 擦弹的记号：FAR = 还没靠近过，GRAZED = 这一个已经算过了；其余 = 到目前为止贴得最近的距离 */
+    public static final double FAR = 99, GRAZED = -99;
+
     static final double[][] ITEM_SIZE = {
             {18, 14}, // spring
             {42, 10}, // tramp
@@ -127,6 +138,11 @@ public final class Entities {
         public int hp;
         /** 章鱼怪的档位（颜色）：0 青绿 / 1 紫 / 2 珊瑚红，其它怪物为 0 */
         public int tier;
+        /** 擦弹：贴得最近的距离 */
+        public double near = FAR;
+        /** 故障虫：躲过第一发子弹没有、上一次闪开过了多久、从哪儿闪开的 */
+        public boolean dodged;
+        public double dodgeT = 99, dodgeX;
         public boolean dead;
         public boolean gone; // 已化作墨粉：不再绘制，下一步就回收
         /** 血遁化灰冲击波还有多少秒到这里（< 0 = 没被波及）；zap = 到点先被一道雷劈中 */
@@ -136,6 +152,7 @@ public final class Entities {
 
     public static final class Hole {
         public double x, y, r, t;
+        public double near = FAR;
         /** 血遁化灰冲击波还有多少秒到这里（< 0 = 没被波及）；zap = 到点先被一道雷劈中 */
         public double melt = -1;
         public boolean zap;
@@ -151,6 +168,7 @@ public final class Entities {
             this.y = y;
             this.r = r;
             this.t = 0;
+            this.near = FAR;
             this.melt = -1;
             this.zap = false;
         }

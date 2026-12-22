@@ -290,6 +290,40 @@ final class Synth {
         }
     }
 
+    /** 笛子：正弦带一点二次谐波和气声，起音一滑、尾巴上慢慢抖起来 */
+    private void flute(double f, double dur, double vol, double delay) {
+        double end = delay + dur + 0.12;
+        ensure(end);
+        int i0 = (int) Math.round(delay * SR), i1 = (int) Math.ceil(end * SR);
+        double ph = 0, lp = 0;
+        for (int i = i0; i < i1; i++) {
+            double t = (double) (i - i0) / SR;
+            double slide = 1 - 0.035 * Math.exp(-t * 28), vib = 1 + 0.007 * Math.min(1, Math.max(0, t - 0.15) * 4) * Math.sin(2 * Math.PI * 5.6 * t);
+            double g = Math.min(1, t / 0.04) * (t > dur ? Math.max(0, 1 - (t - dur) / 0.12) : 1) * (0.86 + 0.14 * Math.sin(2 * Math.PI * 5.6 * t));
+            lp += (noise[(i - i0) % noise.length] - lp) * 0.30;
+            buf[i] += (float) ((Math.sin(ph) + 0.24 * Math.sin(2 * ph) + 0.07 * Math.sin(3 * ph) + 0.10 * lp) * vol * g);
+            ph += 2 * Math.PI * f * slide * vib / SR;
+        }
+    }
+
+    /** 鲸歌：音高沿着几个点平滑滑过去（f = 频率，at = 到那个频率的秒数），带一点胸腔的泛音 */
+    private void sing(double[] f, double[] at, double vol, double delay) {
+        double dur = at[at.length - 1], end = delay + dur + 0.1;
+        ensure(end);
+        int i0 = (int) Math.round(delay * SR), i1 = (int) Math.ceil(end * SR), k = 0;
+        double ph = 0;
+        for (int i = i0; i < i1; i++) {
+            double t = Math.min(dur, (double) (i - i0) / SR);
+            while (k < at.length - 2 && t > at[k + 1]) k++;
+            double u = (t - at[k]) / (at[k + 1] - at[k]);
+            u = u * u * (3 - 2 * u);
+            double fr = f[k] * Math.pow(f[k + 1] / f[k], u) * (1 + 0.006 * Math.sin(2 * Math.PI * 4.3 * t));
+            double g = Math.min(1, t / 0.22) * Math.min(1, Math.max(0, dur - t) / 0.5);
+            buf[i] += (float) ((Math.sin(ph) + 0.34 * Math.sin(2 * ph + 0.4) + 0.16 * Math.sin(3 * ph + 1.1) + 0.06 * Math.sin(5 * ph)) * vol * g * g);
+            ph += 2 * Math.PI * fr / SR;
+        }
+    }
+
     /** 混响（施罗德：四条梳状滤波 + 两条全通），mix = 湿声比例，rt60 = 衰减到 -60dB 的秒数；尾巴会把缓冲区延长 */
     private void reverb(double mix, double rt60) {
         int len = bufLen;
@@ -1071,6 +1105,230 @@ final class Synth {
                 edges(0.002, 0.1);
                 break;
             }
+            case Snd.GRAZE:
+                // 擦弹：刃口划过丝绸的一声“嘶——”，心口跟着一紧
+                noise(0.02, 0.20, 9500, 0);
+                swell(0.24, 0.34, 6200, 1500, 0, 0.18, 2.4);
+                bell(BELL_GLOCK, 3322.44, 0.35, 0.05, 0.01);
+                tone(SINE, 96, 46, 0.16, 0.34, 0.03);
+                tone(SINE, 84, 42, 0.16, 0.22, 0.17);
+                reverb(0.18, 0.6);
+                edges(0.001, 0.05);
+                break;
+            case Snd.ULT: {
+                // 极之身法（真实时间：约 0.7 秒蓄势 + 五折）：三枚紫晶一枚枚归位 -> 拔刀的长鸣越拉越高 -> 五记破空沿着音阶一路升上去
+                double t0 = C.ULT_CHARGE / 0.42 + 0.08, step = C.ULT_LEG + C.ULT_HOLD;
+                double[] gem = {880, 1108.73, 1318.51};
+                for (int i = 0; i < 3; i++) {
+                    bell(BELL_CELESTA, gem[i], 0.9, 0.13, 0.05 + i * 0.17);
+                    bell(BELL_GLOCK, gem[i] * 2, 0.5, 0.05, 0.05 + i * 0.17);
+                }
+                swell(t0, 0.20, 500, 7600, 0, 0.94, 2.8);
+                tone(SINE, 740, 2960, t0 - 0.04, 0.05, 0);
+                tone(SAW, 55, 165, t0, 0.10, 0);
+                pad(146.83, t0 + 0.7, 0.08, 0, 0.5);
+                pad(220, t0 + 0.7, 0.06, 0.1, 0.5);
+                double[] up = {587.33, 739.99, 880, 1108.73, 1479.98};
+                for (int i = 0; i < 5; i++) {
+                    double at = t0 + i * step;
+                    swell(0.16, 0.36 + 0.05 * i, 2400 + 1200 * i, 620 + 260 * i, at, 0.14, 1.3);
+                    noise(0.028, 0.34, 9200, at);
+                    tone(TRIANGLE, 460 + 120 * i, 96, 0.11, 0.20, at);
+                    bell(BELL_GLOCK, up[i] * 2, 0.7, 0.09, at + 0.015);
+                    brass(up[i] * 0.5, 0.10, 0.045, at);
+                }
+                tone(SINE, 82, 34, 0.4, 0.4, t0 + 4 * step);
+                reverb(0.26, 1.3);
+                edges(0.002, 0.1);
+                break;
+            }
+            case Snd.ULT_END: {
+                // 收刀：约 0.26 秒的静 -> 像薄胎瓷器一样整片裂开 -> 金漆淌过去，暖和弦和竖琴一起亮起来 -> 金箔叮叮当当落下来
+                double at = 0.26;
+                bell(BELL_GLOCK, 2959.96, 0.3, 0.05, 0);
+                noise(0.05, 0.42, 9800, at);
+                noise(0.34, 0.20, 6200, at + 0.02);
+                for (int i = 0; i < 16; i++) tone(SINE, 2700 + (i * 977 % 3300), 2200 + (i * 613 % 2400), 0.045, 0.04, at + 0.01 + i * 0.019 + (i * 7 % 4) * 0.004);
+                tone(SINE, 150, 31, 0.6, 0.55, at);
+                tone(TRIANGLE, 220, 52, 0.22, 0.22, at);
+                bell(BELL_DARK, 146.83, 2.2, 0.20, at);
+                double[] chord = {293.66, 440, 554.37, 739.99};
+                for (double f : chord) pad(f, 1.5, 0.075, at + 0.06, 0.18);
+                double[] harp = {587.33, 739.99, 880, 1108.73, 1318.51, 1479.98, 1760, 2217.46};
+                for (int i = 0; i < harp.length; i++) pluck(harp[i], 1.1, 0.12, at + 0.09 + i * 0.038, 0.8);
+                double[] leaf = {2959.96, 3520, 2637.02, 3951.07, 3322.44, 2959.96, 4434.92, 3520, 2637.02};
+                for (int i = 0; i < leaf.length; i++) bell(BELL_CELESTA, leaf[i], 0.45, 0.045 - 0.003 * i, at + 0.5 + i * 0.105 + (i * 5 % 3) * 0.02);
+                reverb(0.34, 1.9);
+                edges(0.002, 0.2);
+                break;
+            }
+            case Snd.ICE: {
+                // 踩碎冰晶雪怪：冰裂 -> 冰刃一路滑上去（约 0.85 秒，越翘越高）-> 身上的冰壳碎开
+                noise(0.05, 0.42, 9000, 0);
+                noise(0.16, 0.20, 5200, 0.01);
+                tone(SINE, 190, 70, 0.14, 0.30, 0);
+                for (int i = 0; i < 6; i++) bell(BELL_GLOCK, 2100 + (i * 811 % 2300), 0.22, 0.06, 0.005 + i * 0.016);
+                swell(0.92, 0.26, 1900, 6800, 0.05, 0.75, 3.2);
+                swell(0.90, 0.13, 700, 2300, 0.05, 0.6, 5.0);
+                tone(SINE, 620, 1860, 0.86, 0.035, 0.06);
+                double at = 0.95;
+                noise(0.12, 0.30, 8600, at);
+                for (int i = 0; i < 9; i++) bell(BELL_GLOCK, 2400 + (i * 947 % 2900), 0.35, 0.06, at + i * 0.021);
+                reverb(0.26, 1.1);
+                edges(0.001, 0.1);
+                break;
+            }
+            case Snd.SKIP: {
+                // 踩掉故障虫：先是一小截花屏的噪声，再跟着四格掉帧跳出一串 8 位机琶音
+                double[] up = {523.25, 659.25, 783.99, 1046.5};
+                for (int i = 0; i < 5; i++) tone(SQUARE, 140 + (i * 397 % 1500), 140 + (i * 397 % 1500), 0.010, 0.10, i * 0.010);
+                for (int i = 0; i < 4; i++) {
+                    double at = 0.05 + i * C.SKIP_DT;
+                    tone(SQUARE, up[i], up[i], 0.060, 0.12, at);
+                    tone(SQUARE, up[i] * 2, up[i] * 2, 0.030, 0.05, at + 0.03);
+                    noise(0.012, 0.16, 7000, at);
+                }
+                tone(SQUARE, 1318.51, 1318.51, 0.05, 0.10, 0.05 + 4 * C.SKIP_DT);
+                tone(SQUARE, 1567.98, 1567.98, 0.16, 0.10, 0.10 + 4 * C.SKIP_DT);
+                edges(0.001, 0.03);
+                break;
+            }
+            case Snd.GLITCH:
+                // 故障虫瞬移：一小撮乱跳的方波
+                for (int i = 0; i < 8; i++) tone(SQUARE, 180 + (i * 733 % 2100), 180 + (i * 733 % 2100), 0.009, 0.10, i * 0.010);
+                noise(0.05, 0.10, 5200, 0.02);
+                edges(0.001, 0.02);
+                break;
+            case Snd.PETAL: {
+                // 灯笼妖碎开：铜铃一晃、纸灯“噗”地灭了，花瓣扑簌簌散开，最后一片片落进分数里
+                tone(SINE, 260, 90, 0.12, 0.26, 0);
+                noise(0.09, 0.20, 1500, 0);
+                double[] suzu = {2637.02, 3135.96, 3520, 2793.83, 3322.44};
+                for (int i = 0; i < suzu.length; i++) bell(BELL_GLOCK, suzu[i], 0.55, 0.07, 0.01 + i * 0.036);
+                swell(0.75, 0.12, 2600, 5200, 0.06, 0.4, 1.4);
+                double[] in = {1174.66, 1244.51, 1567.98, 1760, 1864.66, 2349.32}; // 都节音阶
+                for (int i = 0; i < in.length; i++) bell(BELL_CELESTA, in[i], 0.35, 0.07, 1.0 + i * 0.07);
+                reverb(0.28, 1.1);
+                edges(0.001, 0.08);
+                break;
+            }
+            case Snd.LAMP:
+                // 灯笼鱼灭灯：一个圆滚滚的泡，和两声耷拉下来的木琴
+                tone(SINE, 300, 1250, 0.07, 0.34, 0);
+                tone(SINE, 520, 1600, 0.05, 0.14, 0.10);
+                bell(BELL_MARIMBA, 440, 0.35, 0.16, 0.06);
+                bell(BELL_MARIMBA, 349.23, 0.45, 0.16, 0.20);
+                for (int i = 0; i < 5; i++) tone(SINE, 700 + i * 130, 1300 + i * 150, 0.035, 0.05, 0.30 + i * 0.07);
+                reverb(0.25, 0.8);
+                edges(0.001, 0.05);
+                break;
+            case Snd.V_THUNDER:
+                // 远山后面的闷雷：隔着雨听见的，先一声钝响，再一路滚远
+                noise(0.35, 0.34, 520, 0.12);
+                tone(SINE, 74, 30, 0.8, 0.34, 0.12);
+                noise(1.0, 0.5, 210, 0.16);
+                noise(1.0, 0.36, 150, 0.75);
+                noise(0.9, 0.22, 120, 1.4);
+                swell(1.6, 0.30, 620, 260, 0.14, 0.12, 1.3); // 手机喇叭放不出百赫兹以下：中频里再滚一层
+                swell(1.1, 0.16, 380, 240, 1.0, 0.3, 1.2);
+                bell(BELL_CELESTA, 3135.96, 0.8, 0.012, 0.30); // 鳞光滚过去的一点细响
+                bell(BELL_CELESTA, 3729.31, 0.8, 0.010, 0.46);
+                bell(BELL_CELESTA, 4186, 0.8, 0.008, 0.60);
+                reverb(0.42, 2.2);
+                edges(0.01, 0.3);
+                break;
+            case Snd.V_NOD:
+                // 墨蛟颔首：很低很柔的一声长吟，像在胸腔里应了一声；末了一记远远的磬
+                growl(98, 131, 1.1, 0.16, 0.2, 5.0, 1.3);
+                growl(131, 87, 2.0, 0.18, 1.1, 4.2, 1.2);
+                growl(196, 262, 1.1, 0.13, 0.2, 5.0, 0.9);
+                growl(262, 175, 2.0, 0.14, 1.1, 4.2, 0.9);
+                pad(87.31, 3.2, 0.10, 0.3, 1.0);
+                pad(130.81, 3.0, 0.07, 0.5, 1.0);
+                pad(174.61, 2.8, 0.05, 0.8, 1.0);
+                swell(2.4, 0.05, 300, 900, 0.3, 0.5, 2.0);
+                bell(BELL_DARK, 261.63, 2.4, 0.10, 2.35);
+                reverb(0.5, 2.2);
+                edges(0.02, 0.4);
+                break;
+            case Snd.V_MIRAGE: {
+                // 风里浮出来的古城：一层暖烘烘的泛音慢慢亮起来，远处驼铃一步一响，塔角的铃和一声晚钟
+                for (double f : new double[]{146.83, 220, 293.66, 440}) pad(f, 6.2, 0.065, 0.3, 2.2);
+                pad(554.37, 4.6, 0.028, 1.4, 2.0);
+                swell(3.2, 0.07, 420, 1500, 0, 0.5, 2.2);
+                swell(3.0, 0.05, 1200, 500, 3.4, 0.5, 2.2);
+                for (int i = 0; i < 9; i++) bell(BELL_MARIMBA, (i & 1) == 0 ? 659.25 : 587.33, 0.35, 0.05, 1.1 + i * 0.58);
+                for (int i = 0; i < 9; i++) bell(BELL_GLOCK, (i & 1) == 0 ? 1318.51 : 1174.66, 0.5, 0.030, 1.1 + i * 0.58);
+                double[] tw = {2349.32, 2637.02, 2959.96, 2637.02, 3520};
+                for (int i = 0; i < tw.length; i++) bell(BELL_CELESTA, tw[i], 1.2, 0.030, 2.0 + i * 0.83);
+                bell(BELL_DARK, 146.83, 3.0, 0.16, 2.5);
+                bell(BELL_DARK, 146.83, 3.0, 0.11, 5.0);
+                reverb(0.5, 2.2);
+                edges(0.05, 0.6);
+                break;
+            }
+            case Snd.V_PARADE: {
+                // 百鬼夜行：远处的太鼓“咚——咚——咚哒咚”，一路晃着的铃，笛子吹都节音阶，忽远忽近
+                double beat = 0.46;
+                for (int bar = 0; bar < 5; bar++) {
+                    double b = 0.35 + bar * beat * 4;
+                    for (double k : new double[]{0, 1, 2, 2.5, 3}) {
+                        boolean big = k == 0 || k == 2;
+                        tone(SINE, big ? 118 : 150, big ? 48 : 78, big ? 0.34 : 0.18, big ? 0.40 : 0.24, b + k * beat);
+                        noise(big ? 0.09 : 0.05, big ? 0.20 : 0.13, big ? 480 : 900, b + k * beat);
+                    }
+                    for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) bell(BELL_GLOCK, 2489 + j * 523, 0.22, 0.018, b + (i + 0.5) * beat + j * 0.018);
+                }
+                // {音, 起点（拍）, 时值（拍）}：D 降E G A 降B
+                double[][] mel = {{880, 4, 1.8}, {932.33, 5.8, 0.4}, {880, 6.2, 0.6}, {783.99, 6.9, 1.0}, {587.33, 8, 1.8}, {622.25, 9.8, 0.5}, {783.99, 10.3, 0.7}, {880, 11, 1.0},
+                        {1174.66, 12, 1.4}, {932.33, 13.4, 0.5}, {880, 13.9, 1.0}, {783.99, 15, 0.8}, {622.25, 16, 0.8}, {587.33, 16.9, 2.4}};
+                for (double[] m : mel) flute(m[0], m[2] * beat, 0.11, 0.35 + m[1] * beat);
+                pad(146.83, 8.6, 0.045, 0.2, 1.5);
+                pad(155.56, 8.2, 0.022, 0.5, 1.8);
+                reverb(0.46, 2.0);
+                edges(0.03, 0.8);
+                break;
+            }
+            case Snd.V_WHALE: {
+                // 光鲸的歌：长长地往上滑，拐个弯再落下来；小鲸在后面学一句，高一截、短一截
+                sing(new double[]{185, 262, 311, 294, 208}, new double[]{0, 0.6, 1.1, 1.7, 2.6}, 0.22, 0.05);
+                sing(new double[]{440, 587, 523, 415}, new double[]{0, 0.35, 0.7, 1.25}, 0.10, 2.55);
+                pad(98, 4.0, 0.07, 0, 1.4);
+                pad(146.83, 3.8, 0.05, 0.3, 1.5);
+                pad(246.94, 3.4, 0.03, 0.8, 1.5);
+                double[] tw = {1975.53, 2349.32, 2959.96, 3520};
+                for (int i = 0; i < tw.length; i++) bell(BELL_CELESTA, tw[i], 1.5, 0.022, 0.9 + i * 0.62);
+                reverb(0.55, 2.2);
+                edges(0.03, 0.6);
+                break;
+            }
+            case Snd.V_COUNT:
+                // 片头倒计时的那一声“嘟”，底下垫一记咔嗒
+                tone(SINE, 1000, 1000, 0.085, 0.24, 0);
+                tone(SQUARE, 500, 500, 0.03, 0.05, 0);
+                noise(0.02, 0.22, 3200, 0);
+                tone(SINE, 90, 50, 0.12, 0.22, 0);
+                edges(0.001, 0.03);
+                break;
+            case Snd.V_REBOOT: {
+                // 归零：显像管断电，画面缩成一个点 -> 黑一拍，磁头乱读 -> 开机，合成器一串音跳上去
+                tone(SAW, 1400, 38, 0.30, 0.16, 0);
+                tone(SINE, 6200, 300, 0.26, 0.06, 0);
+                tone(SINE, 110, 34, 0.32, 0.36, 0.02);
+                for (int i = 0; i < 12; i++) tone(SQUARE, 210 + (i * 541 % 1700), 210 + (i * 541 % 1700), 0.014, 0.045, 0.34 + i * 0.022);
+                noise(0.24, 0.07, 4800, 0.34);
+                double[] up = {220, 329.63, 440, 554.37, 659.25, 880, 1108.73};
+                for (int i = 0; i < up.length; i++) {
+                    tone(SQUARE, up[i], up[i], 0.09, 0.06, 0.64 + i * 0.062);
+                    tone(SAW, up[i], up[i], 0.12, 0.05, 0.64 + i * 0.062);
+                }
+                for (double f : new double[]{220, 329.63, 554.37, 880}) pad(f, 1.2, 0.07, 1.0, 0.12);
+                tone(SINE, 110, 55, 0.4, 0.34, 1.06);
+                bell(BELL_GLOCK, 2217.46, 0.9, 0.06, 1.08);
+                reverb(0.3, 1.4);
+                edges(0.001, 0.2);
+                break;
+            }
             case Snd.DEW:
                 // 接到一滴灵露：清脆的水滴上扬
                 tone(SINE, 900, 1900, 0.07, 0.13, 0);
@@ -1619,7 +1877,16 @@ final class Synth {
             case Snd.BLINK:
             case Snd.BLINK_LAND:
             case Snd.VFLASH:
-            case Snd.VFLASH_END: return 9000;
+            case Snd.VFLASH_END:
+            case Snd.ULT:
+            case Snd.ULT_END:
+            case Snd.ICE: return 9000;
+            case Snd.V_NOD: return 3600;
+            case Snd.V_MIRAGE:
+            case Snd.V_PARADE:
+            case Snd.V_WHALE: return 5200;
+            case Snd.V_REBOOT:
+            case Snd.PETAL: return 7000;
             case Snd.GAZE: return 5000;
             case Snd.ABYSS: return 4200;
             case Snd.ABYSS_SURGE:
@@ -1668,6 +1935,21 @@ final class Synth {
             case Snd.PERFECT2: return 0.46;
             case Snd.VFLASH: return 0.66;
             case Snd.VFLASH_END: return 0.66;
+            case Snd.GRAZE: return 0.42;
+            case Snd.ULT: return 0.74;
+            case Snd.ULT_END: return 0.78;
+            case Snd.ICE: return 0.52;
+            case Snd.SKIP: return 0.34;
+            case Snd.GLITCH: return 0.20;
+            case Snd.PETAL: return 0.42;
+            case Snd.LAMP: return 0.40;
+            case Snd.V_THUNDER: return 0.50;
+            case Snd.V_NOD: return 0.50;
+            case Snd.V_MIRAGE: return 0.34;
+            case Snd.V_PARADE: return 0.40;
+            case Snd.V_WHALE: return 0.40;
+            case Snd.V_COUNT: return 0.26;
+            case Snd.V_REBOOT: return 0.46;
             case Snd.WINGS:
             case Snd.CLOAK:
             case Snd.REVIVE: return 0.62;

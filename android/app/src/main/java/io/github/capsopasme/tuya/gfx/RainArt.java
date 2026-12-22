@@ -9,6 +9,8 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Path;
 
+import io.github.capsopasme.tuya.game.C;
+
 /**
  * 雨天：江南烟雨。远处两层水墨青山浮着雾带，石拱桥上有人撑一把红油纸伞慢慢走过，
  * 桥下是一池荷叶、荷花和一只鼓着腮的小青蛙，雨点在水面一圈圈漾开；两角垂着柳条。
@@ -26,7 +28,10 @@ final class RainArt {
     private static Path farHill, nearHill, bridge, railing, leaf, veins, petal, umbrella, robe;
     private LinearGradient water;
 
-    RainArt(Pen pen, float[] rnd) {
+    private final VistaArt vista;
+
+    RainArt(Pen pen, float[] rnd, VistaArt vista) {
+        this.vista = vista;
         p = pen;
         r = rnd;
     }
@@ -150,6 +155,7 @@ final class RainArt {
         c.translate(0, H + 2);
         p.fill(farHill, 0x70486a7e);
         c.restore();
+        if (vista.on(C.TH_RAIN)) vista.rain(H, x0, y0, x1, y1); // 墨蛟在两层山之间
         mist(H - 168, 0.34f, 1);
         c.save();
         c.translate(0, H + 2);

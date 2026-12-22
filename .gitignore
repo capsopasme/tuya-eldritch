@@ -10,3 +10,4 @@ android/local.properties
 *.apk
 *.aab
 tools/jade_art/src/
+__pycache__/

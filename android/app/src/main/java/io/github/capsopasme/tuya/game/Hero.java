@@ -10,7 +10,9 @@ public final class Hero {
     // 慢落的颜色
     public static final int GL_GOLD = 0, GL_DARK = 1, GL_SKY = 2, GL_FIRE = 3, GL_LIFE = 4, GL_MOON = 5, GL_OCTO = 6, GL_BLOOD = 7, GL_METEOR = 8;
     // 护盾的颜色
-    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7, SHIELD_METEOR = 8, SHIELD_VIOLET = 9;
+    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7, SHIELD_METEOR = 8, SHIELD_VIOLET = 9,
+            SHIELD_ROYAL = 10, // 极之身法：紫金
+            SHIELD_ICE = 11, SHIELD_GLITCH = 12; // 冰封滑行 / 掉帧时的短护盾
     // 体操动作的种类（落在弹簧 / 蹦床上起跳后）
     public static final int TRICK_NONE = 0, TRICK_SPRING = 1, TRICK_TRAMP = 2;
 
@@ -87,6 +89,9 @@ public final class Hero {
     public double showT = 99;
     /** Boss 战掉心后哭了多久（>= C.CRY_T = 没在哭） */
     public double cryT = 99;
+    /** 踩碎冰晶雪怪：冰封滑行还剩几秒 / 往哪边滑；踩掉故障虫：上一次“掉帧”过了多久（画面撕裂用） */
+    public double iceT, skipT = 99;
+    public int iceDir = 1;
     /** 神木：被甩飞后还能撞边反弹多久 / 眼冒金星还要晕多久 / 上一次撞边过了多久、撞的是不是左右墙（画 Q 弹的挤压） */
     public double ricoT, dizzyT, squashT = 9;
     public boolean squashWall;
@@ -121,6 +126,8 @@ public final class Hero {
         showT = 99;
         cryT = 99;
         ricoT = dizzyT = 0;
+        iceT = 0;
+        skipT = 99;
         squashT = 9;
         squashWall = false;
         dinoT = dinoSq = dinoSqV = dinoBelly = dinoBellyV = dinoBelly2 = dinoBelly2V = dinoPh = hop = hopV = rideY = rideYV = inv = 0;
@@ -140,6 +147,7 @@ public final class Hero {
         dinoBelly2 = o.dinoBelly2; dinoBelly2V = o.dinoBelly2V; dinoPh = o.dinoPh; hop = o.hop; hopV = o.hopV; rideY = o.rideY; rideYV = o.rideYV; inv = o.inv;
         showT = o.showT;
         cryT = o.cryT;
+        iceT = o.iceT; iceDir = o.iceDir; skipT = o.skipT;
         ricoT = o.ricoT; dizzyT = o.dizzyT; squashT = o.squashT; squashWall = o.squashWall;
     }
 
@@ -175,6 +183,8 @@ public final class Hero {
         coolT = 99;
         cryT = 99;
         ricoT = dizzyT = 0;
+        iceT = 0;
+        skipT = 99;
         squashT = 9;
     }
 }

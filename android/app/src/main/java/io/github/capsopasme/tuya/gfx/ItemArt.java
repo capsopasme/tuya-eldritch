@@ -30,6 +30,8 @@ final class ItemArt {
     /** 雨天鲇鱼怪三档整图；大漠飞鼠三档 × {身体, 左耳, 右耳, 尾巴, 主角戴的左耳, 右耳} 和对应的毛色（眨眼用） */
     static volatile Bitmap[] catfish;
     static volatile Bitmap[][] jerboa;
+    /** 当地小怪：冰晶雪怪、灯笼妖、灯笼鱼（不带灯球）和灯球 */
+    static volatile Bitmap yeti, lantern, angler, anglerLamp;
     static final int[] jerboaFur = {0xfffad4b0, 0xffd7c5f0, 0xffe98a73};
 
     private static boolean loading;
@@ -85,6 +87,10 @@ final class ItemArt {
                 }
                 catfish = cf;
                 jerboa = jb;
+                yeti = BitmapFactory.decodeResource(res, R.drawable.yeti, o);
+                lantern = BitmapFactory.decodeResource(res, R.drawable.lantern, o);
+                anglerLamp = BitmapFactory.decodeResource(res, R.drawable.angler_lamp, o);
+                angler = BitmapFactory.decodeResource(res, R.drawable.angler, o);
             } catch (Throwable e) {
                 Log.w(TAG, "鲇鱼 / 飞鼠贴图解码失败", e);
             }

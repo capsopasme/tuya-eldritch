@@ -25,6 +25,7 @@ public final class Spirit {
         /** 这一帧的位置；out = 已经出手（看得见、打得着人） */
         public double x, y;
         public boolean out;
+        double near = Entities.FAR;
     }
 
     public final Petal[] petals = new Petal[30];
@@ -128,6 +129,7 @@ public final class Spirit {
             for (int i = 0; i < per && k < petals.length; i++, k++) {
                 Petal p = petals[k];
                 p.on = true;
+                p.near = Entities.FAR;
                 p.out = false;
                 p.born = b * 0.3;
                 // 一、三波里有一片正好旋到你现在站的地方，第二波错半格补缝
@@ -222,10 +224,10 @@ public final class Spirit {
             double r = PETAL_R0 + p.v * tau, th = p.th + p.om * tau;
             p.x = petalOx + Math.cos(th) * r;
             p.y = petalOy + Math.sin(th) * r;
-            if (tau > 0.25 && C.hyp(wrapDx(p.x, hx), p.y - hy) < PETAL_R + C.HALF_W * 0.55
-                    && g.dd.inv <= 0 && g.dd.shield <= 0) {
-                g.deerHit(wrapDx(hx, p.x) >= 0 ? 1 : -1);
-            }
+            if (tau <= 0.25) continue;
+            double gap = C.hyp(wrapDx(p.x, hx), p.y - hy) - (PETAL_R + C.HALF_W * 0.55);
+            if (gap >= 0) p.near = g.graze(p.near, gap, p.x, p.y + g.camY); // 花刃贴身掠过
+            else if (g.dd.inv <= 0 && g.dd.shield <= 0) g.deerHit(wrapDx(hx, p.x) >= 0 ? 1 : -1);
         }
         if (tm <= 0 && petalU > PETAL_OUT) {
             petalU = -1;
