@@ -9,7 +9,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RuntimeShader;
-import android.graphics.Typeface;
 import android.os.Build;
 
 import io.github.capsopasme.tuya.game.C;
@@ -23,17 +22,14 @@ import io.github.capsopasme.tuya.game.Warp;
  * 洞口里望得见那边的世界 → 一笔留缺口的浓墨禅圆当门框 → 被吸进去的墨点 → 正中心一枚小小的金圈（穿过这里就进门）→ 朱印。
  * 出现时一滴墨落下来洇开；合上时淡掉缩没；把人吸进去时越卷越快。
  *
- * 入场（{@link #transition}）：人被吸进去的最后一段，墨从洞口漫开铺满屏幕；题字亮一下；墨再从中心化开露出新地图。
+ * 入场（{@link #transition}）：人被吸进去的最后一段，墨从洞口漫开铺满屏幕；一笔圆相亮一下；墨再从中心化开露出新地图。
  * API 33+ 用 AGSL 画洇开的边，低版本退回多边形墨团。
  */
 final class InkGateArt {
     private static final int INK = 0x141117, PAPER = 0xf6efdc;
-    private static final String TITLE_JADE_A = "神", TITLE_JADE_B = "木", TITLE_LAVA_A = "末", TITLE_LAVA_B = "世";
-    private static final String SEAL_JADE = "灵", SEAL_LAVA = "劫";
-    private static final Typeface SERIF = Typeface.create(Typeface.SERIF, Typeface.BOLD);
     private static final int BLOT_N = 56;
 
-    private final Path drop = new Path(), tails = new Path(), blot = new Path();
+    private final Path drop = new Path(), tails = new Path(), blot = new Path(), stroke = new Path();
     private final Paint shaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private RadialGradient paper, lip;
     private Object shader;
@@ -156,9 +152,7 @@ final class InkGateArt {
         c.save();
         c.translate(R * 1.62f, R * 1.42f);
         c.rotate(-6);
-        p.rr(-8, -8, 16, 16, 2.5f, 0xffbe3020);
-        p.rrStroke(-6.4f, -6.4f, 12.8f, 12.8f, 1.5f, 0xb0f6efdc, 0.8f);
-        p.text(jade ? SEAL_JADE : SEAL_LAVA, 0, 0, 10.5f, 0xfff6efdc, Paint.Align.CENTER, SERIF);
+        seal(p, 16, 1);
         c.restore();
         c.restore();
 
@@ -177,7 +171,7 @@ final class InkGateArt {
         p.ga = ga0;
     }
 
-    /** 铺在整个画面上（HUD 之下）：吸入的尾声墨漫开，进门后题字、墨化开 */
+    /** 铺在整个画面上（HUD 之下）：吸入的尾声墨漫开，进门后画一笔圆相、墨化开 */
     void transition(Pen p, Game g, View2 v, float clock) {
         Warp w = g.warp;
         float cx, cy, cover, hole = 0, fade = 1;
@@ -221,32 +215,67 @@ final class InkGateArt {
                 p.circle(cx + (float) Math.cos(a) * dist, cy + (float) Math.sin(a) * dist, (2 + 7.5f * frac(i * 0.618f)) * k, Pen.rgba(INK, 0.93f));
             }
         } else {
-            title(p, v, t, jade);
+            mark(p, v, t, jade);
         }
         p.ga = ga0;
     }
 
-    /** 竖排题字 + 朱印：满屏是墨时亮出来，墨化开时淡掉 */
-    private void title(Pen p, View2 v, float t, boolean jade) {
+    /** 满屏是墨时的一笔圆相（颜料色）+ 无字朱印，墨化开时淡掉 */
+    private void mark(Pen p, View2 v, float t, boolean jade) {
         float hold = (float) C.INK_HOLD;
         float a = clamp(t / 0.1f, 0, 1) * (1 - clamp((t - hold - 0.14f) / 0.3f, 0, 1));
         if (a <= 0.01f) return;
         Canvas c = p.c;
-        float cx = v.W * 0.5f, cy = v.H * 0.38f;
         c.save();
-        c.translate(cx, cy);
+        c.translate(v.W * 0.5f, v.H * 0.4f);
         float s = lerp(1.14f, 1, easeOut(t / 0.3f));
         c.scale(s, s);
-        p.text(jade ? TITLE_JADE_A : TITLE_LAVA_A, 0, -34, 60, Pen.rgba(0xf3ead3, a), Paint.Align.CENTER, SERIF);
-        p.text(jade ? TITLE_JADE_B : TITLE_LAVA_B, 0, 34, 60, Pen.rgba(0xf3ead3, a), Paint.Align.CENTER, SERIF);
-        // 题字两侧各一笔颜料
         float grow = easeOut(t / 0.34f);
         int pig = jade ? 0x3fae86 : 0xd9391f;
-        p.line(-46, -62, -46, -62 + 124 * grow, Pen.rgba(pig, 0.9f * a), 2.6f);
-        p.line(46, 62, 46, 62 - 124 * grow, Pen.rgba(pig, 0.9f * a), 2.6f);
-        p.rr(34, 72, 20, 20, 3, Pen.rgba(0xbe3020, a));
-        p.text(jade ? SEAL_JADE : SEAL_LAVA, 44, 82, 13, Pen.rgba(0xf6efdc, a), Paint.Align.CENTER, SERIF);
+        // 主笔：起笔重、收笔细的一圈，边缘略毛
+        brush(p, 56, 13, -2.3f, 5.6f * grow, Pen.rgba(pig, 0.92f * a));
+        // 飞白：外侧两道细丝，慢半拍
+        brush(p, 66, 2.2f, -1.7f, 3.4f * grow * grow, Pen.rgba(0xf3ead3, 0.55f * a));
+        brush(p, 47, 1.6f, -0.6f, 2.6f * grow * grow, Pen.rgba(0xf3ead3, 0.4f * a));
+        c.translate(46, 52);
+        c.rotate(-6);
+        seal(p, 20, a);
         c.restore();
+    }
+
+    /** 一笔弧线：半径 r，起笔宽 w，从角度 from 扫过 sweep 弧度 */
+    private void brush(Pen p, float r, float w, float from, float sweep, int color) {
+        if (sweep < 0.05f) return;
+        int n = 44;
+        stroke.rewind();
+        for (int side = 0; side < 2; side++)
+            for (int k = 0; k <= n; k++) {
+                int i = side == 0 ? k : n - k;
+                float u = i / (float) n;
+                float ang = from + sweep * u;
+                float half = 0.5f * w * Math.min(1, 0.45f + u * 7) * (1 - 0.85f * u * u);
+                float rr = r + (side == 0 ? half : -half) // 毛边按角度取，笔划生长时纹路不跟着挤
+                        + w * (0.06f * (float) Math.sin(ang * 4.3f + side * 2.1f) + 0.03f * (float) Math.sin(ang * 10.7f + side));
+                float x = (float) Math.cos(ang) * rr, y = (float) Math.sin(ang) * rr;
+                if (side == 0 && k == 0) stroke.moveTo(x, y);
+                else stroke.lineTo(x, y);
+            }
+        stroke.close();
+        p.fill(stroke, color);
+    }
+
+    /** 无字朱印：红底上几道刻痕 */
+    private void seal(Pen p, float d, float a) {
+        float h = d * 0.5f, k = d / 16f;
+        p.rr(-h, -h, d, d, 2.5f * k, Pen.rgba(0xbe3020, a));
+        p.rrStroke(-6.4f * k, -6.4f * k, 12.8f * k, 12.8f * k, 1.5f * k, Pen.rgba(0xf6efdc, 0.7f * a), 0.8f * k);
+        int cut = Pen.rgba(0xf6efdc, 0.95f * a);
+        float lw = 1.3f * k;
+        p.line(-3.8f * k, -3.6f * k, 3.8f * k, -3.6f * k, cut, lw);
+        p.line(-3.8f * k, 0, -0.8f * k, 0, cut, lw);
+        p.line(1.6f * k, -1.2f * k, 1.6f * k, 3.8f * k, cut, lw);
+        p.line(-3.8f * k, 3.6f * k, -0.8f * k, 3.6f * k, cut, lw);
+        p.line(-2.3f * k, 0, -2.3f * k, 3.6f * k, cut, lw);
     }
 
     private void ink(Pen p, View2 v, float cx, float cy, float cover, float hole, float fade, boolean jade, float clock) {
