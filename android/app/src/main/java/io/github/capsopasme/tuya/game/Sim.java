@@ -26,7 +26,7 @@ public final class Sim {
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
             "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear",
             "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer", "boss_rewind", "boss_laugh2",
-            "rain", "sandwind", "abyss", "abyss_surge", "abyss_beat", "abyss_jolt", "abyss_pull"};
+            "rain", "sandwind", "abyss", "abyss_surge", "abyss_beat", "abyss_jolt", "abyss_pull", "perfect", "perfect2", "vflash", "vflash_end"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -581,6 +581,8 @@ public final class Sim {
         // 章鱼怪：防御力比 UFO 弱（HP=2 < 3）；射死不触发飞行；侧面撞会死；踩头顶则继承章鱼之力，飞行约 2500 分
         octopusTests(fails);
         blinkTests(fails);
+        perfectTests(fails);
+        vineDewTests(fails);
         meteorTests(fails);
         meteorChainTests(fails);
         themeTests(fails);
@@ -1944,7 +1946,7 @@ public final class Sim {
         g = jadeGame(8, false);
         g.platforms.clear();
         Jade.Vine iv = g.jade.spawnVine(g, g.camY + g.H * 0.5);
-        double reachX = iv.side < 0 ? 165 : C.W - 165, restFar = 0, waited = 0;
+        double reachX = iv.side < 0 ? iv.len * 0.72 : C.W - iv.len * 0.72, restFar = 0, waited = 0;
         boolean tensed = false;
         while (g.jade.grip == null && waited < 12) {
             g.dd.x = reachX;
@@ -1957,7 +1959,7 @@ public final class Sim {
             tensed |= iv.mode == Jade.V_TENSE;
             if (g.jade.grip == null && iv.mode == Jade.V_REST) restFar = Math.max(restFar, Math.hypot(iv.tx - iv.rx, iv.ty - iv.ry));
         }
-        if (restFar > 110) fails.add("灵藤蜷着的时候不应该伸得那么远：" + Math.round(restFar));
+        if (restFar > iv.len * 0.5) fails.add("灵藤蜷着的时候不应该伸得那么远：" + Math.round(restFar));
         if (!tensed || g.jade.grip != iv) fails.add("灵藤应当先收紧再探出来抓人：" + waited);
 
         // 强风带：窄窄一条竖着吹；撞进去猛弹一大跳，多数朝上、少数朝下
@@ -2471,7 +2473,13 @@ public final class Sim {
         }
     }
 
+    /** 像人一样踩不准：每跳一次换一个落点偏差 */
+    private static void human(Game g, java.util.Random r) {
+        if (g.dd.bounceT < DT * 1.5) Bot.aimOff = (r.nextDouble() + r.nextDouble() - 1) * 26;
+    }
+
     static void bossBalance(List<String> fails) {
+        java.util.Random hand = new java.util.Random(7);
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
             int win = 0, die = 0, fall = 0, n = 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
@@ -2493,6 +2501,7 @@ public final class Sim {
                 boolean counted = false, counted2 = false;
                 int shot = 0, lastHearts = -1;
                 for (int i = 0; i < 240 * 120; i++) {
+                    human(g, hand);
                     double ax = Bot.axis(g);
                     if (dodge) ax = Bot.dodge(g, ax);
                     if (g.boss.phase == Boss.FIGHT) {
@@ -2537,6 +2546,7 @@ public final class Sim {
             // 会躲招的机器人（摔下去是它爬台阶的毛病，战斗拖得越久越容易发生）不该被 Boss 打倒，也得能赢下一大半
             if (dodge && (win < n * 0.4 || die > n * 0.25)) fails.add("会躲招的机器人也打不过 Boss：胜 " + win + "/" + n + "，被打倒 " + die);
             if (!dodge && !chill && win > n * 0.9) fails.add("站着挨打都能赢，Boss 太弱：" + win + "/" + n);
+            Bot.aimOff = 0;
         }
     }
 
@@ -2638,6 +2648,129 @@ public final class Sim {
         if (g.meteorNext || g.meteorChain != 0) fails.add("踩 UFO 的闪现不参与连闪");
     }
 
+    /** 完美身法：踩中正中心才算、同一块砖不重复算；攒满三次紫影三折 + 护盾；骑恐龙 / Boss 图里原地放 */
+    static void perfectTests(List<String> fails) {
+        Game g = bare(131);
+        g.reset();
+        g.platforms.clear();
+        g.monsters.clear();
+        // 出生的那块砖上原地蹦：一次都不算
+        Platform base = g.addPlatform(P_NORMAL, 160, 400);
+        double[] off = {0, 0, 14, 4, 0};
+        int[] want = {1, 1, 1, 2, 0};
+        Platform[] ps = {base, base, null, null, null};
+        for (int k = 0; k < off.length; k++) {
+            Platform p = ps[k] != null ? ps[k] : g.addPlatform(P_NORMAL, 160, 400 - k);
+            for (int i = g.platforms.size() - 1; i >= 0; i--) if (g.platforms.get(i) != p) g.platforms.get(i).dead = true;
+            p.dead = false;
+            g.dd.state = Hero.NORMAL;
+            g.dd.x = 160 + off[k];
+            g.dd.vx = 0;
+            g.dd.y = g.dd.prevY = p.y - 3;
+            g.dd.vy = 500;
+            for (int i = 0; i < 4 && g.dd.vy > 0; i++) g.update(DT, 0);
+            if (g.perfectN != want[k]) fails.add("完美身法第 " + k + " 步计数应为 " + want[k] + "，实际 " + g.perfectN);
+        }
+        if (g.dd.state != Hero.BLINK || !g.dd.blinkViolet) {
+            fails.add("攒满三次完美身法应触发紫影三折");
+            return;
+        }
+        Monster m = g.makeMonster(M_BLOB, g.flashX[1], g.flashY[1]);
+        m.amp = 0;
+        g.monsters.add(m);
+        double from = g.dd.y, minX = 1e9, maxX = -1e9, real = 0;
+        boolean cut = false;
+        while (g.dd.state == Hero.BLINK && real < 4) {
+            g.update(DT, 0);
+            g.nEvents = 0;
+            real += DT;
+            cut |= m.dead;
+            minX = Math.min(minX, g.dd.x);
+            maxX = Math.max(maxX, g.dd.x);
+        }
+        double pts = (from - g.dd.y) / 2;
+        System.out.printf(Locale.ROOT, "紫影三折：升高 %.0f 分，横掠 %.0f px，全程 %.2f 真实秒，护盾 %.1f 秒%n", pts, maxX - minX, real, g.dd.shield);
+        if (pts < C.FLASH_MIN - 8 || pts > C.FLASH_MAX + 8) fails.add("紫影三折的高度不对：" + pts);
+        if (maxX - minX < 90 || minX < 0 || maxX > C.W) fails.add("紫影三折应左右折返且不出屏：" + minX + "~" + maxX);
+        if (!cut) fails.add("紫影三折路上的怪物应被斩碎");
+        if (!(g.dd.shield > 2.9 && g.dd.shieldKind == Hero.SHIELD_VIOLET && g.dd.vy < 0)) fails.add("紫影三折落定应有护盾 + 高跳");
+        if (g.dd.blinkViolet || real > 1.3) fails.add("紫影三折收不住：" + real);
+        // Boss 图里：不位移，只给护盾
+        g = bare(132);
+        g.debugLava();
+        g.themeT = 99;
+        g.dd.shield = 0;
+        double y0 = g.dd.y;
+        g.startFlash();
+        if (g.dd.state != Hero.NORMAL || !g.flashStill || g.dd.shield < 1 || g.dd.y != y0) fails.add("Boss 图里的紫影三折应当原地放");
+        // 机器人自然游玩：多久来一次
+        int flashes = 0;
+        double sec = 0;
+        java.util.Random hand = new java.util.Random(11);
+        for (int seed = 1; seed <= 12; seed++) {
+            Game q = new Game(new Rng(seed * 97));
+            q.H = 560;
+            q.chill = true;
+            q.reset();
+            for (int i = 0; i < 120 * 60 && q.phase == Game.PLAY && !q.jade.on && q.theme != C.TH_LAVA; i++) {
+                double was = q.flashAge;
+                human(q, hand);
+                q.update(DT, Bot.axis(q));
+                q.nEvents = 0;
+                if (q.flashAge < was) flashes++;
+                sec += DT;
+            }
+        }
+        System.out.printf(Locale.ROOT, "紫影三折：落点有手抖的机器人平均每 %.0f 秒触发一次（%d 次）%n", sec / Math.max(1, flashes), flashes);
+        Bot.aimOff = 0;
+    }
+
+    /** 神木：藤有长有短；整条金边抛上天的途中灵露一路凝出来 */
+    static void vineDewTests(List<String> fails) {
+        double lo = 1e9, hi = 0, last = 0;
+        int same = 0;
+        Game g = jadeGame(5, false);
+        for (int i = 0; i < 60; i++) {
+            for (Jade.Vine k : g.jade.vines) k.on = false;
+            Jade.Vine v = g.jade.spawnVine(g, g.camY + 200);
+            lo = Math.min(lo, v.len);
+            hi = Math.max(hi, v.len);
+            if (Math.abs(v.len - last) < 25) same++;
+            last = v.len;
+            v.ext = 1;
+            double span = C.hyp(v.pts[Jade.VINE_PTS * 2 - 2] - v.pts[0], v.pts[Jade.VINE_PTS * 2 - 1] - v.pts[1]);
+            if (span > v.len + 1) fails.add("藤伸得比自己还长：" + span + " > " + v.len);
+        }
+        int sum = 0, min = 99, n = 24;
+        for (int seed = 1; seed <= n; seed++) {
+            g = jadeGame(seed * 31, false);
+            g.jade.dew = 0;
+            Jade.Vine v = g.jade.spawnVine(g, g.camY + g.H * 0.3);
+            g.jade.grab(g, v);
+            boolean sent = false;
+            for (int i = 0; i < 120 * 8 && g.dd.state == Hero.VINE; i++) {
+                if (v.gold && !sent) {
+                    g.shootAt(100, 100);
+                    sent = true;
+                }
+                step(g, 0);
+            }
+            int had = g.jade.dew;
+            for (int i = 0; i < 120 * 2.2 && g.phase == Game.PLAY; i++) {
+                // 有人在玩：朝最近的下一颗靠
+                Jade.SkyDew best = null;
+                for (Jade.SkyDew s : g.jade.sky) if (s.on && s.y < g.dd.y - 40 && (best == null || s.y > best.y)) best = s;
+                step(g, best == null ? 0 : C.clamp(C.wrapDx(best.x, g.dd.x) / 30, -1, 1));
+            }
+            int got = g.jade.dew - had;
+            sum += got;
+            min = Math.min(min, got);
+        }
+        System.out.printf(Locale.ROOT, "神木藤长 %.0f ~ %.0f px；金边抛射一次途中平均收 %.1f 滴灵露（最少 %d）%n", lo, hi, sum / (double) n, min);
+        if (lo > 170 || hi < 290 || same > 6) fails.add("灵藤应当长短不一：" + lo + "~" + hi + "，相邻雷同 " + same);
+        if (sum / (double) n < 5) fails.add("金边抛射途中收到的灵露太少：" + sum / (double) n);
+    }
+
     /** 陨石碎片：踩上去捡到就和踩 UFO 一样闪现，只是白光、白护盾 */
     static void meteorTests(List<String> fails) {
         Game g = bare(91);
@@ -2706,23 +2839,28 @@ public final class Sim {
         if (!(r0 < 60 && g.themeRadius() > Math.hypot(C.W, g.H))) fails.add("光波应从一点扩到全屏");
         if (!(slowest < 0.6 && g.timeScale > 0.99)) fails.add("换场应短暂慢动作后恢复：" + slowest + " -> " + g.timeScale);
 
-        // 连开两轮：每一轮八个别的场景都见得到，且从不“换成自己”
+        // 连开很多轮：每张图都见得到、从不“换成自己”，比例照 C.THEME_SHARE（雨天 = 大漠 > 深海 = 深空 > 其余）
         g = bare(93);
         boolean[] seen = new boolean[C.THEMES];
-        int last = g.theme;
-        for (int i = 0; i < 40; i++) {
+        int[] times = new int[C.THEMES];
+        int last = g.theme, rounds = 200, share = 0;
+        for (int s : C.THEME_SHARE) share += s;
+        for (int i = 0; i < rounds * share; i++) {
             g.themeT = 99; // 跳过“上一次还没演完”的间隔
             g.debugGive(I_ORB);
             g.nEvents = 0;
             if (g.theme == last) fails.add("水晶球换成了当前场景");
             last = g.theme;
             seen[last] = true;
-            if (i == 7) {
-                int n = 0;
-                for (boolean b : seen) if (b) n++;
-                if (n != 8) fails.add("前 8 次应该正好把 8 个新场景都看一遍，实际 " + n);
-            }
+            times[last]++;
         }
+        StringBuilder rate = new StringBuilder();
+        String[] names = {"纸页", "星夜", "雪原", "深空", "深海", "樱花", "霓虹", "", "", "雨天", "大漠"};
+        for (int t = 0; t < C.THEMES; t++) {
+            if (C.THEME_SHARE[t] > 0) rate.append(String.format(Locale.ROOT, " %s %.1f%%", names[t], 100.0 * times[t] / (rounds * share)));
+            if (Math.abs(times[t] - rounds * C.THEME_SHARE[t]) > 6) fails.add("场景出现比例不对：" + t + " 出现 " + times[t] + " 次，应为 " + rounds * C.THEME_SHARE[t]);
+        }
+        System.out.println("换图比例（" + rounds * share + " 次）：" + rate);
         for (int t = 0; t < C.THEMES; t++) if (t != C.TH_LAVA && t != C.TH_JADE && !seen[t]) fails.add("有场景换不出来：" + t);
         if (seen[C.TH_LAVA]) fails.add("岩浆末世不应该被随机抽到（它按固定节奏出现）");
         g.themeT = 99;
@@ -2748,7 +2886,7 @@ public final class Sim {
         System.out.println("幻境水晶球：20 局（0~15000 分）（含 Boss 虫洞门）每局 " + mn + "~" + mx + " 个");
         if (mn < 6 || mx > 15) fails.add("水晶球出现频率不对：" + mn + "~" + mx);
 
-        // 刚开局第 C.LAVA_FIRST 个球才出末世；经历一次末世并回到非纸页场景后，每隔 C.PAPER_EVERY 个非末世球穿插返回方格纸的球，第 C.LAVA_EVERY 个球再出末世
+        // 刚开局第 C.LAVA_FIRST 个球才出末世；经历一次末世并回来后，第 C.LAVA_EVERY 个球再出末世
         Game gf = new Game(new Rng(94));
         gf.H = 560;
         gf.reset();
@@ -2799,14 +2937,6 @@ public final class Sim {
                 }
             }
         }
-        boolean hasPaperWithinCadence = false;
-        for (int i = 0, k = 0; i < nonPaperArgs.size() && k < C.PAPER_EVERY; i++) {
-            if (Game.bossMap(nonPaperArgs.get(i))) continue; // 虫洞门不算普通球
-            k++;
-            if (nonPaperArgs.get(i) == C.TH_PAPER) hasPaperWithinCadence = true;
-        }
-        if (!hasPaperWithinCadence)
-            fails.add("离开纸页后应在前 " + C.PAPER_EVERY + " 个普通球内穿插返回网格图的球：" + nonPaperArgs);
         if (nonPaperArgs.size() < C.LAVA_EVERY || nonPaperArgs.get(C.LAVA_EVERY - 1) != C.TH_LAVA)
             fails.add("末世之后应隔 " + C.LAVA_EVERY + " 个球再刷末世：" + nonPaperArgs);
     }

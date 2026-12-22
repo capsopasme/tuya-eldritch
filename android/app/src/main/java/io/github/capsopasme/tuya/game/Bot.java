@@ -10,6 +10,9 @@ import io.github.capsopasme.tuya.game.Entities.Platform;
 public final class Bot {
     private Bot() {}
 
+    /** 瞄准时故意偏开多少：机器人每一脚都踩正中，人不会这么准（测平衡时由 {@link Sim} 每跳重新摇一次） */
+    static double aimOff;
+
     public static double axis(Game g) {
         Hero d = g.dd;
         if (g.jade.on && g.jade.drives()) return driven(g);
@@ -38,7 +41,7 @@ public final class Bot {
         if (best == null) return 0;
         double px = best.x + best.vx * bestT;
         if (g.jade.on) px -= g.jade.wind * Math.min(bestT, 0.5); // 神木有风：往上风口多靠一点
-        double dx = C.wrapDx(px, d.x);
+        double dx = C.wrapDx(px + aimOff, d.x);
         return C.clamp(dx / 18, -1, 1);
     }
 

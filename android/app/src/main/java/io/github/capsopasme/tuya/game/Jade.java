@@ -34,8 +34,10 @@ public final class Jade {
 
     // ---------- 灵藤 ----------
     public static final int VINES = 3, VINE_PTS = 28;
-    /** 整条藤舒展开有多长、伸出来时能抓住人的半径、蜷起来时卷得多紧 */
+    /** 整条藤舒展开的标准长度（每根实际多长见 {@link Vine#len}）、伸出来时能抓住人的半径、蜷起来时卷得多紧 */
     public static final double VINE_LEN = 228, VINE_GRAB = 21, COIL_K = 4.4;
+    /** 三档长短：短藤 / 中藤 / 长藤各自的长度范围。相邻两根不会落在同一档，一眼就看得出参差 */
+    static final double[] VINE_BANDS = {128, 172, 206, 252, 286, 334};
     /** 待机时的动作：蜷着 / 收紧蓄力（预兆）/ 探出 / 伸直停住 / 缩回 */
     public static final int V_REST = 0, V_TENSE = 1, V_REACH = 2, V_HOLD = 3, V_RECOIL = 4;
     public static final double TENSE_T = 0.5, REACH_T = 0.42, RECOIL_T = 0.75;
@@ -57,6 +59,8 @@ public final class Jade {
         /** 根、梢（世界坐标）、梢点速度 */
         public double rx, ry, tx, ty, vx, vy;
         public double age, phase, away;
+        /** 这一根舒展开有多长、动作的快慢（长藤沉一些、短藤利索一些） */
+        public double len = VINE_LEN, pace = 1;
         /** 根部朝向（弧度）、从根起伸直的比例（1 = 整条绷直）、梢上卷着的弯度、往哪边卷 */
         public double th, ext, roll, curl;
         /** 金边从根铺到了哪里（0..1） */
@@ -140,6 +144,22 @@ public final class Jade {
     /** 进图之前的场景，开完花回去 */
     int back;
     private double nextVineY, nextWeedY, nextThornY, nextDinoY;
+    private int vineBand;
+
+    // ---------- 凌空灵露：被整条金边抛上天以后，沿着飞行的路线一颗颗凝出来 ----------
+    public static final int SKY_DEWS = 14;
+    /** 一次金边抛射凝几颗、每隔多高一颗、离它多近就会被吸过来 */
+    static final int SKY_N = 11;
+    static final double SKY_GAP = 82, SKY_REACH = 50;
+
+    public static final class SkyDew {
+        public boolean on;
+        public double x, y, t;
+    }
+
+    public final SkyDew[] sky = new SkyDew[SKY_DEWS];
+    private int skyLeft;
+    private double skyY, skyPh, skyX;
 
     private static final int[] DEW_COLS = {0xffffff, 0xc8ffe6, 0x5dffb0, 0x2fe0c8};
     private static final int[] LEAF_COLS = {0x7dffa8, 0x3fd880, 0xd8ffb0, 0x2fb89a};
@@ -148,6 +168,7 @@ public final class Jade {
     Jade() {
         for (int i = 0; i < VINES; i++) vines[i] = new Vine();
         for (int i = 0; i < THORNS; i++) thorns[i] = new Thorn();
+        for (int i = 0; i < SKY_DEWS; i++) sky[i] = new SkyDew();
     }
 
     void reset() {
@@ -169,6 +190,7 @@ public final class Jade {
     private void clearToys() {
         for (Vine v : vines) v.on = v.held = false;
         for (Thorn t : thorns) t.on = false;
+        clearSky();
         grip = null;
         weedOn = false;
         rideT = soarT = 0;
@@ -231,7 +253,7 @@ public final class Jade {
         if (p.item != null) return;
         boolean lucky = g.luck, fight = deer.active();
         double r = g.rand(0, 1);
-        double dewP = fight ? 0 : lucky ? 0.62 : 0.46, gear = fight ? 0 : lucky ? 2.5 : 1;
+        double dewP = fight ? 0 : lucky ? 0.62 : soarT > 0 ? 0.72 : 0.46, gear = fight ? 0 : lucky ? 2.5 : 1;
         double a = dewP;
         int it = -1;
         if (r < a) it = I_DEW;
@@ -274,6 +296,9 @@ public final class Jade {
         v.on = true;
         v.held = v.gone = v.gold = v.red = v.kick = false;
         v.side = g.rand(0, 1) < 0.5 ? -1 : 1;
+        vineBand = (vineBand + (g.rand(0, 1) < 0.5 ? 1 : 2)) % 3;
+        v.len = g.rand(VINE_BANDS[vineBand * 2], VINE_BANDS[vineBand * 2 + 1]);
+        v.pace = Math.sqrt(v.len / VINE_LEN);
         v.rx = v.side < 0 ? -8 : W + 8;
         v.ry = y - 30;
         v.th = angle(v, g.rand(-0.45, 0.45));
@@ -345,6 +370,7 @@ public final class Jade {
         if (d.state == Hero.VINE) release(g, 0, -900);
         for (Vine v : vines) if (v.on) v.gone = true;
         for (Thorn t : thorns) t.on = false;
+        clearSky();
         weedOn = false;
         jetOn = false;
         nextJetT = 4;
@@ -421,6 +447,12 @@ public final class Jade {
                     g.drop(p);
                 }
             }
+            for (SkyDew s : sky) {
+                if (!s.on || s.t < 0 || !onScreen(g, s.y)) continue;
+                s.on = false;
+                got++;
+                g.dewFly(s.x, s.y);
+            }
             if (got > 0) gather(g, got, d.x, d.y - C.CENTER);
         }
     }
@@ -468,6 +500,7 @@ public final class Jade {
             soarT -= dt;
             if (g.dd.vy > -250 || g.dd.state != Hero.NORMAL) soarT = 0;
         }
+        stepSky(g, dt);
         stepJet(g, dt);
         stepVines(g, dt);
         stepWeed(g, dt);
@@ -772,11 +805,11 @@ public final class Jade {
                 return;
             }
             case V_TENSE: {
-                double u = smooth(v.mt / TENSE_T);
+                double u = smooth(v.mt / (TENSE_T * v.pace));
                 v.th = lerp(v.th0, v.th1, u);
                 v.ext = lerp(v.ext0, 0.22, u);
                 v.roll = lerp(v.roll0, 6.4, u);
-                if (v.mt >= TENSE_T) {
+                if (v.mt >= TENSE_T * v.pace) {
                     v.mode = V_REACH;
                     v.mt = 0;
                     g.sfx(Snd.WHOOSH);
@@ -784,8 +817,8 @@ public final class Jade {
                 return;
             }
             case V_REACH:
-                v.ext = lerp(0.22, 1, jerk(v.mt / REACH_T));
-                if (v.mt >= REACH_T) {
+                v.ext = lerp(0.22, 1, jerk(v.mt / (REACH_T * v.pace)));
+                if (v.mt >= REACH_T * v.pace) {
                     v.mode = V_HOLD;
                     v.mt = 0;
                 }
@@ -798,9 +831,9 @@ public final class Jade {
                 }
                 return;
             default:
-                v.ext = lerp(1, REST_F, jerk(v.mt / RECOIL_T));
+                v.ext = lerp(1, REST_F, jerk(v.mt / (RECOIL_T * v.pace)));
                 v.roll = REST_ROLL;
-                if (v.mt >= RECOIL_T) {
+                if (v.mt >= RECOIL_T * v.pace) {
                     v.mode = V_REST;
                     v.mt = 0;
                     v.mdur = g.rand(0.7, 1.5);
@@ -813,7 +846,7 @@ public final class Jade {
      * 往后卷成蕨芽一样的卷；ext 往梢上走，卷就顺着藤“滚”出去、越滚越小，最后整条绷直。
      */
     private static void shape(Vine v) {
-        double ds = VINE_LEN / (VINE_PTS - 1), f = clamp(v.ext, 0, 0.999);
+        double ds = v.len / (VINE_PTS - 1), f = clamp(v.ext, 0, 0.999);
         double b = v.roll * Math.sqrt((1 - f) / 0.65), still = 1 - v.goldFill;
         double x = v.rx, y = v.ry;
         for (int i = 0; i < VINE_PTS; i++) {
@@ -867,7 +900,7 @@ public final class Jade {
         boolean low = v.ry > g.camY + g.H * 0.6; // 根太低就不往下抽
         boolean up = low || !last || g.rand(0, 1) < (g.chill ? 0.75 : 0.5);
         double elev = up ? -g.rand(1.0, 1.35) : g.rand(0.45, 0.85);
-        if (!up && !catchable(g, v.ry + VINE_LEN * Math.sin(elev))) {
+        if (!up && !catchable(g, v.ry + v.len * Math.sin(elev))) {
             up = true;
             elev = -g.rand(1.0, 1.35);
         }
@@ -993,7 +1026,7 @@ public final class Jade {
             v.vy = (v.ty - py) / dt;
         }
         // 根长得太靠上时镜头跟着抬一点，让甩直的藤整条都在画面里
-        double want = v.ry - VINE_LEN * 0.97 - 76;
+        double want = v.ry - Math.min(v.len, 256) * 0.97 - 76;
         if (v.upward && want < g.camY) g.camY += (want - g.camY) * Math.min(1, 4 * dt);
         double k = Math.exp(-9 * dt);
         v.gx *= k;
@@ -1024,7 +1057,7 @@ public final class Jade {
             v.mode = H_SNAP;
             v.mt = 0;
             v.gold = false;
-            double low = clamp((g.camY + g.H - 120 - v.ry) / VINE_LEN, -0.3, 0.62);
+            double low = clamp((g.camY + g.H - 120 - v.ry) / v.len, -0.3, 0.62);
             v.thAnti = angle(v, Math.asin(low)); // 拉弓拉到哪
             v.th0 = angle(v, -0.5); // 抽到哪儿松手
             v.curl = Math.sin(v.th1 - v.thAnti) > 0 ? 1 : -1; // 梢头落在后面，像弓背
@@ -1058,6 +1091,12 @@ public final class Jade {
         launchAge = 0;
         launchX = d.x;
         launchY = d.y - C.CENTER;
+        if (!deer.active() && !beaten) {
+            skyLeft = SKY_N;
+            skyY = launchY - 150;
+            skyPh = g.rand(0, C.TAU);
+            skyX = d.x;
+        }
         d.inv = Math.max(d.inv, 1.1);
         d.glide = C.GLIDE_T;
         d.glideCol = Hero.GL_GOLD;
@@ -1095,6 +1134,50 @@ public final class Jade {
         d.ricoT = vy > 0 ? (g.chill ? 0.9 : 0.1) : C.RICO_T;
         d.inv = Math.max(d.inv, 0.35);
         g.sfx(Snd.WHIP);
+    }
+
+    // ---------- 凌空灵露 ----------
+    private void clearSky() {
+        skyLeft = 0;
+        for (SkyDew s : sky) s.on = false;
+    }
+
+    private void stepSky(Game g, double dt) {
+        Hero d = g.dd;
+        double cx = d.x, cy = d.y - C.CENTER;
+        // 只在还往上冲的时候凝：每一颗都凝在前方不远处，路线顺着人此刻的走向轻轻蜿蜒，左右一带就能串成一串
+        if (skyLeft > 0) {
+            if (d.state != Hero.NORMAL || d.vy > -260 || deer.active()) skyLeft = 0;
+            while (skyLeft > 0 && skyY > cy - 330) {
+                double lead = Math.max(0, cy - skyY) / Math.max(300, -d.vy);
+                skyX += clamp(d.x + d.vx * lead * 0.6 - skyX, -46, 46);
+                skyPh += 0.85;
+                for (SkyDew s : sky) {
+                    if (s.on) continue;
+                    s.on = true;
+                    s.x = clamp(skyX + Math.sin(skyPh) * 40, 26, W - 26);
+                    s.y = skyY;
+                    s.t = 0;
+                    break;
+                }
+                skyLeft--;
+                skyY -= SKY_GAP;
+            }
+        }
+        boolean can = d.state == Hero.NORMAL || Hero.flying(d.state) || d.state == Hero.BLINK;
+        for (SkyDew s : sky) {
+            if (!s.on) continue;
+            s.t += dt;
+            double ex = wrapDx(cx, s.x), ey = cy - s.y, r2 = ex * ex + ey * ey;
+            if (can && s.t > 0.05 && r2 < SKY_REACH * SKY_REACH) {
+                s.on = false;
+                g.dewFly(s.x, s.y);
+                gather(g, 1, s.x, s.y);
+                if (deer.active()) return; // 正好攒满：灵鹿来了，剩下的都收掉了
+                continue;
+            }
+            if (s.y - g.camY > g.H + 40 || s.t > 7) s.on = false;
+        }
     }
 
     // ---------- 强风带 ----------

@@ -88,6 +88,10 @@ final class Sfx {
             case Snd.OCTOPUS:
             case Snd.BLINK:
             case Snd.BLINK_LAND:
+            case Snd.PERFECT:
+            case Snd.PERFECT2:
+            case Snd.VFLASH:
+            case Snd.VFLASH_END:
             case Snd.THEME:
             case Snd.BLOOM:
             case Snd.DEER:

@@ -6,17 +6,17 @@ public final class Abyss {
     }
 
     /** 整段时长 */
-    public static final double T = 7.6;
+    public static final double T = 9.3;
     /** 鱼群从躯体那一侧惊散 */
     public static final double FLEE = 0.35;
     /** 暗流猛地涌来：镜头虚焦、切变，触手接着甩进画面 */
     public static final double SURGE = 1.15;
-    /** 第二下惊吓：所有触手同时向中间收紧 */
-    public static final double JOLT = 4.40;
+    /** 第二下惊吓：腕足先往后一收，再一齐扑上来 */
+    public static final double JOLT = 5.30;
     /** 一起抽回深处 */
-    public static final double PULL = 6.15;
-    /** 心跳：躯体的光从根一直传到每根触手的尖 */
-    public static final double[] BEATS = {0.25, 0.80, 2.40, 3.40, 4.40, 5.40};
+    public static final double PULL = 7.40;
+    /** 心跳：躯体的光从根一直传到每条腕足的梢。越靠近扑上来的那一下越急 */
+    public static final double[] BEATS = {0.25, 0.80, 2.40, 3.35, 4.10, 4.65, 5.30, 6.50};
 
     /** 这一次从哪个方向来（弧度，屏幕坐标：0 = 右、π/2 = 下）；避开正上方（那里是分数栏） */
     public static double dir(int seed) {

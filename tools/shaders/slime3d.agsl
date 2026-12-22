@@ -2,9 +2,11 @@
 // 身体 = SDF 光线步进黑色发光果冻（内部星屑微光、双柔光窗高光、细密紫青电纹、底部次表面透光、表面张力涟漪）；
 // 升空时底部解除水平切割，平滑过渡成柔软圆润的果冻下腹与随速度轻曳的小液珠；
 // 落地 / 弹射时在裙边挤出向上翻飞的液体飞溅触须，并与世界空间的抛物线果冻水珠配合；
+// 小跟班 = 尾巴上一颗自己有惯性的液滴（u[52..54]）：起跳时被甩在后头、拉出一根颈子，再弹回身体里；
+// 脸会在身上滑（u[50..51]）：看哪边就滑向哪边，停下时还会晃过头；
 // 脸 = 由 Java 打包前 3 个最高权重的表情格子索引 u[42..44] 与权重 u[45..47]，将原本每像素 14 次分支贴图采样缩减到最多 3 次。
 uniform shader face;
-uniform float u[50];
+uniform float u[56];
 
 float smin(float a, float b, float k) {
     float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
@@ -179,6 +181,17 @@ float map(float3 p) {
         }
     }
 
+    // 小跟班：离身体越远颈子越细，近了就化成身上的一个鼓包
+    if (u[54] > 0.05) {
+        float3 bc = float3(u[52], u[53], -0.06 * W);
+        float3 ba = float3(0.10 * u[52], -0.20 * H, 0.0) - bc;
+        float bh = clamp(dot(p - bc, ba) / max(dot(ba, ba), 0.01), 0.0, 1.0);
+        float bl = length(ba);
+        float neck = clamp(1.0 - bl / 46.0, 0.10, 0.62) * u[54];
+        float bd = min(length(p - bc) - u[54], length(p - bc - ba * bh) - mix(neck, u[54] * 0.9, bh * bh));
+        d = smin(d, bd, 5.0);
+    }
+
     // 果冻内部自下而上的表面张力波纹
     if (u[7] > 0.01) {
         d += u[7] * 0.14 * sin(p.y * 0.24 - t * 16.0) * sin(p.x * 0.18 + t * 9.5);
@@ -344,6 +357,18 @@ half4 main(float2 xy) {
         col += (violet * half(s0 + s2) + half3(0.72, 0.96, 1.0) * half(s1 + s3)) * half((0.40 + 0.60 * low) * u[19] * 0.55);
     }
 
+    // 脸在身上的位置；眼睛那两块把高光压下去，不然瞳孔会被反光洗白、看不出表情
+    float fu = clamp((rq.x * u[48] - u[50]) * 1.0752688 + 0.555, 0.002, 0.998);
+    float fv = clamp(1.0 + q.y * u[49] - u[51], 0.002, 0.998);
+    float2 el = float2(fu - 0.362, fv - 0.365) / float2(0.135, 0.150);
+    float2 er = float2(fu - 0.750, fv - 0.365) / float2(0.120, 0.150);
+    half eyes = half(max(1.0 - smoothstep(0.55, 1.15, length(el)), 1.0 - smoothstep(0.55, 1.15, length(er))));
+    half calm = 1.0 - 0.90 * eyes * smoothstep(half(0.12), half(0.50), half(nm.z));
+    nh64 *= calm;
+    nh16 *= calm;
+    sb1 *= calm;
+    sb2 *= calm;
+
     // 镜面高光与柔光窗
     half upk = smoothstep(half(0.18), half(0.58), yh);
     col += half3(1.0, 0.98, 1.0) * (nh64 * 1.25 + nh16 * 0.12) * (0.28 + 0.72 * upk);
@@ -356,13 +381,11 @@ half4 main(float2 xy) {
     half v1p = v1 * v1; v1p *= v1p; v1p *= v1p; v1p *= v1p; // v1^16
     half v2p = v2 * v2; v2p *= v2p; v2p *= v2p; v2p *= v2p; // v2^16
     half vein = v1p * v1 * v1 + 0.60 * v2p;
-    half vmask = (0.12 + 0.92 * low * low + 0.36 * fres + 0.25 * impactFlash) * half(u[19]);
+    half vmask = calm * (0.12 + 0.92 * low * low + 0.36 * fres + 0.25 * impactFlash) * half(u[19]);
     half3 vCol = mix(violet, cyan, smoothstep(half(-0.45), half(0.78), n.x));
     col += (vCol * vein * 2.15 + half3(0.92, 0.86, 1.0) * (v1p * v1p * 0.85)) * vmask * (0.55 + 0.45 * pulse);
 
     // 脸：只采样最多 3 个最高权重的表情槽（零画质损失，大幅减少贴图采样与分支）
-    float fu = clamp(rq.x * u[48] * 1.0752688 + 0.555, 0.002, 0.998);
-    float fv = clamp(1.0 + q.y * u[49], 0.002, 0.998);
     half4 fa = half4(0.0);
     if (u[45] > 0.003) fa += sampleFaceCell(u[42], fu, fv) * half(u[45]);
     if (u[46] > 0.003) fa += sampleFaceCell(u[43], fu, fv) * half(u[46]);

@@ -52,6 +52,7 @@ public final class Scene {
     private final DinoSprite dinoSprite = new DinoSprite();
     private final Burn burn = new Burn();
     private final SlimeSplash slimeSplash = new SlimeSplash();
+    private final VioletArt violet = new VioletArt();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
     private final AbyssLens lens = new AbyssLens();
@@ -130,7 +131,7 @@ public final class Scene {
         waves.prewarm();
         warpArt.prewarm();
         haze.prewarm();
-        themes.visitor.build(); // 深海彩蛋的几张贴图要画几十毫秒，别等它登场那一帧才画
+        themes.visitor.build();
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -211,6 +212,7 @@ public final class Scene {
         bossArt.warm(t);
         burn.warm(c, x, y);
         hero.dragon.warm(c);
+        themes.visitor.warm(c);
         hero.slime.warm(c);
         hero.warm3(c);
         comet.warm(x, y, t);
@@ -558,6 +560,21 @@ public final class Scene {
         return base + (float) d.hop + clamp((float) (d.rideY + 11 * d.dinoSq), -9f, 9f); // 最后一项：主角相对座位慢半拍的那一小段
     }
 
+    private boolean vDash;
+
+    /** 踩中正中心：砖面正中竖着劈开一线紫光，往两边切开（告诉人“就是这里”） */
+    private void perfectMark(Game g) {
+        float t = (float) g.perfectT;
+        if (t > 0.34f) return;
+        float u = t / 0.34f, k = 1 - u, x = (float) g.perfectX, y = (float) g.perfectY;
+        float e = 1 - k * k * k;
+        pen.glowCircle(x, y, 30 + 16 * e, Grad.glow(VioletArt.MAIN), 0.7f * k);
+        pen.line(x, y + 9 * k, x, y - 14 - 46 * e, Pen.rgba(VioletArt.MAIN, 0.8f * k), 5 * k);
+        pen.line(x, y + 7 * k, x, y - 10 - 38 * e, Pen.rgba(0xffffff, k), 1.9f * k);
+        float hw = 34 * e;
+        pen.line(x - hw, y, x + hw, y, Pen.rgba(VioletArt.SOFT, k), 2.4f * k);
+    }
+
     private float blinkCam;
     private double blinkY0;
     private float blinkCharge;
@@ -582,6 +599,11 @@ public final class Scene {
         boolean gather = d.state == Hero.BLOOD && d.stateT < C.BLOOD_BURST;
         if (d.state == Hero.GONE || (Hero.comet(d.state) && !gather)) return;
         float x = ix(d.px, d.x, a), y = ix(d.py, d.y, a);
+        if (d.state == Hero.BLINK && d.blinkViolet) {
+            // 紫影三折：蓄势和每段之间定住的那一瞬看得见人，突进时只剩刀光
+            if (!vDash) heroAt(d, x, y);
+            return;
+        }
         if (d.state == Hero.BLINK) {
             // 闪现：先是蓄力（小海星还在，光环往身上收）；冲出去之后本体化作一道光，只画光带
             float cam = blinkCam;
@@ -1570,6 +1592,7 @@ public final class Scene {
         blinkY0 = g.blinkY0;
         blinkCharge = (float) g.blinkCharge;
         blinkChain = g.meteorChain;
+        vDash = VioletArt.dashing(g);
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
         themes.jade.state = g.jade;
@@ -1706,6 +1729,8 @@ public final class Scene {
             bc.save();
             enterLogical(bc);
             meteorSky(bc, g, cam);
+            float vk = VioletArt.veil(g); // 紫影三折：天色一沉，刀光才亮得起来
+            if (vk > 0) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(VioletArt.VEIL, 0.66f * vk));
             if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
                     (float) g.gazeFearT, g.gazeFearBlood, g.gazeSeed);
             bc.save();
@@ -1890,7 +1915,27 @@ public final class Scene {
         if (hero.skin == HeroArt.SKIN_SLIME || !frozen) {
             slimeSplash.updateAndDraw(p, d, ix(d.px, d.x, a), ix(d.py, d.y, a), hero.skin == HeroArt.SKIN_SLIME && hero.use3d, frozen);
         }
+        float mx = ix(d.px, d.x, a), my = ix(d.py, d.y, a) - (float) C.CENTER - (d.dino && d.state == Hero.NORMAL ? saddle(d) : 0);
+        boolean marked = g.perfectN > 0 && d.state != Hero.DRAGON && d.state != Hero.BLOOD && d.state != Hero.CLOAK && d.state != Hero.GONE && d.state != Hero.FELL;
+        // 史莱姆的心情：背景里有大家伙盯着时瞪圆眼、打哆嗦、往那边瞟；踩中正中心时乐一下
+        hero.scare = hero.scareX = hero.scareY = 0;
+        if (g.gazeT >= 0 && !sweeping && d.state == Hero.NORMAL && d.shield <= 0) {
+            float gt = (float) g.gazeT;
+            if (g.theme == C.TH_SEA) {
+                hero.scare = AbyssRig.loom(gt, (float) g.gazeFearT);
+                hero.scareX = themes.visitor.dirX();
+                hero.scareY = themes.visitor.dirY();
+            } else {
+                hero.scare = clamp((gt - 1.1f) / 0.5f, 0, 1) * clamp(((float) C.GAZE_T - 0.9f - gt) / 0.6f, 0, 1);
+                hero.scareY = -1;
+            }
+        }
+        hero.joy = g.perfectT < 0.55 ? clamp((0.55f - (float) g.perfectT) / 0.15f, 0, 1) : 0;
+        violet.slashes(p, g, mx, my, (float) clock);
+        if (marked) violet.marks(p, g.perfectN, (float) g.perfectT, mx, my, (float) clock, true);
         doodler(d, a, g.theme == C.TH_LAVA);
+        if (marked) violet.marks(p, g.perfectN, (float) g.perfectT, mx, my, (float) clock, false);
+        perfectMark(g);
         if (eyes && CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, true);
         effects(c, g.fx, true, top, bot);
         c.save();

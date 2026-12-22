@@ -80,7 +80,7 @@ public final class Game {
     public double inkT = 99, inkX, inkY;
     public int inkKind = C.TH_LAVA;
     double nextOrbAt, themeR;
-    private final int[] themeBag = new int[C.THEMES];
+    private final int[] themeBag = new int[48];
     private int themeBagN;
     /** 陨石闪现落地之后的秒数（画面压暗要慢慢退） */
     public double meteorT = 99;
@@ -97,7 +97,7 @@ public final class Game {
     public final Boss boss = new Boss();
     /** 击杀 Boss 等直接加的分（总分 = 爬升高度 / 2 + bonus） */
     public int bonus;
-    private int orbSinceLava, orbSincePaper;
+    private int orbSinceLava;
     /** 本次飞行已经把前方的幻境水晶球清掉了（飞行期间不刷、不触发换场景，落地后再补） */
     private boolean orbPurged;
     private boolean lavaSeen;
@@ -323,7 +323,7 @@ public final class Game {
         camFrac = C.CAM_FRAC;
         boss.reset();
         bonus = 0;
-        orbSinceLava = orbSincePaper = 0;
+        orbSinceLava = 0;
         orbPurged = false;
         lavaSeen = false;
         jade.reset();
@@ -339,6 +339,9 @@ public final class Game {
         gateOpens = gates = 0;
         warps = warpOpens = 0;
         dd.warp = 0;
+        perfectN = 0;
+        perfectT = flashAge = 99;
+        flashStill = false;
         clearLavaSkills();
         nextOrbAt = rand(C.ORB_FIRST_MIN, C.ORB_FIRST_MAX);
         double baseY = H - 56;
@@ -346,7 +349,7 @@ public final class Game {
         topY = baseY;
         lastHazardY = baseY + 700;
         lastX = W / 2;
-        addPlatform(P_NORMAL, W / 2, baseY);
+        perfectOn = addPlatform(P_NORMAL, W / 2, baseY); // 出生就在正中：起始那块不算
         Hero d = dd;
         d.reset();
         d.x = W / 2;
@@ -383,6 +386,7 @@ public final class Game {
     }
 
     private void recyclePlatform(Platform p) {
+        if (p == perfectOn) perfectOn = null; // 回收后就是另一块砖了
         if (p.item != null) {
             itemPool.add(p.item);
             p.item = null;
@@ -578,7 +582,7 @@ public final class Game {
             if (type == P_NORMAL || type == P_MOVING) jade.stock(this, p);
             jade.row(this, y);
         } else if (gazeT < 0 && !flying(dd.state) && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
-            // 幻境水晶球（轮到末世 / 神木时是一扇虫洞门）：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；非网格图时定期穿插返回网格图的球）
+            // 幻境水晶球（轮到末世 / 神木时是一扇虫洞门）：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；各地图的比例见 C.THEME_SHARE）
             nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
             orbSinceLava++;
             orbSinceJade++;
@@ -589,13 +593,7 @@ public final class Game {
             } else if (orbSinceJade >= (jadeSeen ? C.JADE_EVERY : C.JADE_FIRST)) {
                 orbArg = C.TH_JADE;
                 orbSinceJade -= C.GATE_AGAIN; // 同上（进了神木才清零）
-            } else if (theme != C.TH_PAPER && ++orbSincePaper >= C.PAPER_EVERY) {
-                orbArg = C.TH_PAPER;
-                orbSincePaper = 0;
-            } else {
-                orbArg = peekTheme();
-                if (orbArg == C.TH_PAPER) orbSincePaper = 0;
-            }
+            } else orbArg = peekTheme();
             if (bossMap(orbArg)) {
                 // 两张 Boss 图不放水晶球，开一扇虫洞：悬在主路线对侧的半空，想进就自己跳进去，不想进绕开就是
                 warp.gate(this, x < W / 2 ? W - 50 : 50, y - 62, orbArg);
@@ -826,6 +824,12 @@ public final class Game {
         lastDt = dt;
         t += dt;
         if (dinoRunT < 3) dinoRunT += dt;
+        perfectT += dt;
+        if (flashAge < C.FLASH_LIFE) {
+            double before = flashAge;
+            flashAge += dt;
+            if (phase == PLAY && crossed(before, flashAge, C.FLASH_CRACK)) flashCrack();
+        }
         double cam0 = camY;
         if (phase == PLAY) stepPlay(dt, axis);
         else stepFalling(dt);
@@ -908,6 +912,8 @@ public final class Game {
                 s = Math.min(s, k);
             }
             if (theme == C.TH_SEA && gazeT >= 0 && gazeFearT < 0) s = Math.min(s, Abyss.slow(gazeT)); // 暗流涌到的那一下
+            // 紫影三折起手：世界慢下来，等他拔刀
+            if (d.state == BLINK && d.blinkViolet && d.stateT < C.FLASH_CHARGE) s = Math.min(s, 0.5);
             // 墨还没散尽：放慢，别让人在看不清的时候掉下去
             if (inkT < C.INK_T) s = Math.min(s, lerp(0.2, 1, smooth((inkT - C.INK_HOLD) / (C.INK_T - C.INK_HOLD))));
             // 奥义起手刹那慢动作蓄力
@@ -958,6 +964,7 @@ public final class Game {
         d.shootT += dt;
         d.showT += dt;
         d.cryT += dt;
+        d.coolT += dt;
         if (d.ricoT > 0) d.ricoT -= dt;
         if (d.dizzyT > 0) d.dizzyT -= dt;
         d.squashT += dt;
@@ -1871,6 +1878,7 @@ public final class Game {
     private static final int[] LUCK_COLS = {0x6fdc4a, 0xb6f783, 0xffe27a, 0xffffff};
     private static final int[] SH_HEART = {Fx.S_HEART, Fx.S_HEART, Fx.S_STAR};
     static final int[] SH_LEAF = {Fx.S_LEAF};
+    private static final int[] SH_VSHARD = {Fx.S_SHARD};
     private static final int[] INK_COLS = {0x1b1f3a, 0x11142a, 0x2b3266};
     private static final int[] MOON_COLS = {0xffffff, 0xd8ecff, 0x9fc4ff, 0xc9b8ff};
     // 章鱼之力三档的特效配色：0 青绿 / 1 紫 / 2 珊瑚红（原来的海蓝 + 珊瑚红）
@@ -3143,6 +3151,183 @@ public final class Game {
         d.bounceX = d.x;
     }
 
+    // ---------- 完美身法 ----------
+    /** 攒了几次（0..PERFECT_NEED-1，绕身的紫晶数）、上一次踩中过了多久、踩中的位置（世界坐标） */
+    public int perfectN;
+    public double perfectT = 99, perfectX, perfectY;
+    /** 上一次算数的那块砖：在同一块砖上原地蹦不重复算 */
+    private Platform perfectOn;
+    /** 紫影三折走到哪了（从起手算起的秒数，刀痕的画面一直用到 FLASH_LIFE）、三段折线的四个点（世界坐标，身体中心） */
+    public double flashAge = 99;
+    public final double[] flashX = new double[4], flashY = new double[4];
+    /** 原地版（骑恐龙 / Boss 图里）：不位移，三道刀光绕身一斩，护盾照给 */
+    public boolean flashStill;
+    private int flashNode;
+
+    static final int VIOLET = 0xb070ff, VIOLET_SOFT = 0xf0e4ff, VIOLET_DEEP = 0x5a18c8;
+    private static final int[] VIOLET_COLS = {0xb070ff, 0xf0e4ff, 0x8a3cf0, 0xd8a8ff};
+
+    /** 正中靶心：砖面上一线紫光劈开，绕身多一枚紫晶；攒满就出手 */
+    private void perfect(Platform p, double y) {
+        if (perfectOn == p) return;
+        perfectOn = p;
+        perfectN++;
+        perfectT = 0;
+        perfectX = p.x;
+        perfectY = y;
+        shockwave(p.x, y, 300, 3.4, VIOLET, 0.24, 0.34, 0);
+        shockwave(p.x, y, 170, 2, 0xffffff, 0.24, 0.26, 0.03);
+        burst(p.x, y - 2, 8, 0, -PI * 0.86, -PI * 0.14, 90, 260, 420, 1.8, 2.0, 3.6, 0.28, 0.55, 14, SH_SSD, VIOLET_COLS);
+        if (perfectN < C.PERFECT_NEED) {
+            sfx(perfectN == 1 ? Snd.PERFECT : Snd.PERFECT2);
+            return;
+        }
+        perfectN = 0;
+        startFlash();
+    }
+
+    void startFlash() {
+        Hero d = dd;
+        flashAge = 0;
+        flashNode = 0;
+        flashStill = d.dino || bossMap(theme);
+        flash = Math.max(flash, 0.22);
+        flashCol = 0xd8b8ff;
+        hitStop = Math.max(hitStop, 0.05);
+        double cy = d.y - CENTER;
+        if (flashStill) {
+            d.shield = Math.max(d.shield, C.FLASH_SHIELD_BOSS_T);
+            d.shieldKind = SHIELD_VIOLET;
+            d.coolT = 0;
+            flashAge = C.FLASH_CHARGE - 0.32; // 原地版不放慢时间：留出出鞘那一声的工夫，三道刀光正好踩在破空声上
+            shake = Math.max(shake, 6);
+            shockwave(d.x, cy, 520, 5, VIOLET, 1, 0.4, 0);
+            burst(d.x, cy, 14, 0, 0, TAU, 160, 420, 160, 1.8, 2.4, 4.4, 0.4, 0.8, 14, SH_SSD, VIOLET_COLS);
+            sfx(Snd.VFLASH);
+            return;
+        }
+        meteorChain = 0;
+        meteorNext = false;
+        d.blinkWhite = false;
+        d.blinkViolet = true;
+        d.state = BLINK;
+        d.stateT = 0;
+        d.blinkPts = rand(C.FLASH_MIN, C.FLASH_MAX);
+        blinkDist = d.blinkPts * 2;
+        blinkY0 = blinkGhostY = d.y;
+        // 折线：先朝行进方向斜掠，再反手横贯半个屏幕，最后收回来拔地而起
+        double dir = Math.abs(d.vx) > 30 ? Math.signum(d.vx) : d.x < W / 2 ? 1 : -1;
+        if (dir > 0 ? d.x > W - 90 : d.x < 90) dir = -dir;
+        double x1 = clamp(d.x + dir * rand(84, 116), 34, W - 34), x2 = clamp(x1 - dir * rand(168, 214), 34, W - 34);
+        double x3 = clamp(x2 + dir * rand(70, 110), 48, W - 48);
+        flashX[0] = d.x;
+        flashX[1] = x1;
+        flashX[2] = x2;
+        flashX[3] = x3;
+        flashY[0] = cy;
+        flashY[1] = cy - blinkDist * 0.27;
+        flashY[2] = cy - blinkDist * 0.58;
+        flashY[3] = cy - blinkDist;
+        d.vx = d.vy = 0;
+        d.glide = d.glideK = d.fallK = 0;
+        d.shield = 0;
+        d.trick = TRICK_NONE;
+        trailT = 0;
+        shake = Math.max(shake, 4);
+        sfx(Snd.VFLASH);
+    }
+
+    private void flashStep(double dt) {
+        Hero d = dd;
+        double t = d.stateT;
+        if (t < C.FLASH_CHARGE) {
+            double u = t / C.FLASH_CHARGE;
+            d.y = blinkY0 + Math.sin(u * PI * 0.5) * 6;
+            // 紫光从四面收进身体
+            for (int i = 0; i < 2; i++) {
+                double a = rnd() * TAU, R = 60 + rnd() * 54, life = 0.12;
+                part(Fx.S_SHARD, d.x + Math.cos(a) * R, d.y - CENTER + Math.sin(a) * R, -Math.cos(a) * R / life, -Math.sin(a) * R / life, 0, 0,
+                        2 + rnd() * 2, (rnd() - 0.5) * 12, VIOLET_COLS[(int) (rnd() * 4)], life);
+            }
+            return;
+        }
+        t -= C.FLASH_CHARGE;
+        double span = C.FLASH_LEG + C.FLASH_HOLD, prev = d.y;
+        int i = Math.min(2, (int) (t / span));
+        double u = clamp((t - i * span) / C.FLASH_LEG, 0, 1), e = 1 - (1 - u) * (1 - u) * (1 - u);
+        d.x = lerp(flashX[i], flashX[i + 1], e);
+        d.y = lerp(flashY[i], flashY[i + 1], e) + CENTER;
+        d.facing = flashX[i + 1] >= flashX[i] ? 1 : -1;
+        d.look = d.facing;
+        d.vy = 0;
+        blinkSweep(prev, d.y);
+        while (flashNode < (u >= 1 ? i + 1 : i)) flashNodeFx(++flashNode);
+        if (t >= 3 * C.FLASH_LEG + 2 * C.FLASH_HOLD) endFlash();
+    }
+
+    /** 每折一下：原地留一个定住的分身，刀光在转折处迸一下 */
+    private void flashNodeFx(int k) {
+        double x = flashX[k], y = flashY[k];
+        shake = Math.max(shake, 5 + 2 * k);
+        shockwave(x, y, 360 + 120 * k, 4, VIOLET, 1, 0.26, 0);
+        glow(x, y, 54, VIOLET, 0.3, 0);
+        double back = Math.atan2(flashY[k - 1] - y, flashX[k - 1] - x);
+        burst(x, y, 9, 0, back - 0.7, back + 0.7, 160, 460, 200, 2.2, 2, 4, 0.25, 0.5, 14, SH_SSD, VIOLET_COLS);
+        if (k == 3) return;
+        Fx f = newFx(Fx.GHOST);
+        f.ghost().copyFrom(dd);
+        f.d.x = x;
+        f.d.y = y + CENTER;
+        f.x = x;
+        f.y = y + CENTER;
+        f.col = VIOLET;
+        f.r = 1.5;
+        f.life = 0.62;
+        addFx(f);
+    }
+
+    private void endFlash() {
+        Hero d = dd;
+        d.state = NORMAL;
+        d.stateT = 0;
+        d.blinkViolet = false;
+        d.shield = C.FLASH_SHIELD_T;
+        d.shieldKind = SHIELD_VIOLET;
+        d.coolT = 0;
+        d.vy = 0;
+        bounce(C.JUMP_V * 1.12, 1.6);
+        d.glide = C.GLIDE_T * 0.7;
+        d.glideCol = GL_DARK;
+        double cy = d.y - CENTER;
+        shockwave(d.x, cy, 620, 6, VIOLET, 1, 0.42, 0);
+        shockwave(d.x, cy, 380, 3, 0xffffff, 0.5, 0.36, 0.03);
+        glow(d.x, cy, 96, VIOLET, 0.4, 0);
+        shake = Math.max(shake, 9);
+        sfx(Snd.VFLASH_END);
+    }
+
+    /** 收刀那一拍：三道刀痕一齐裂开，沿途崩出紫晶碎片 */
+    private void flashCrack() {
+        shake = Math.max(shake, flashStill ? 6 : 11);
+        flash = Math.max(flash, 0.26);
+        flashCol = 0xe8d4ff;
+        if (flashStill) {
+            sfx(Snd.VFLASH_END);
+            burst(dd.x, dd.y - CENTER, 16, 0, 0, TAU, 160, 460, 300, 1.6, 2.6, 5, 0.45, 0.9, 12, SH_VSHARD, VIOLET_COLS);
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            double nx = flashY[i + 1] - flashY[i], ny = flashX[i] - flashX[i + 1], l = Math.max(1, C.hyp(nx, ny));
+            nx /= l;
+            ny /= l;
+            for (int k = 0; k < 9; k++) {
+                double q = (k + rnd()) / 9, side = (k & 1) == 0 ? 1 : -1, sp = 60 + rnd() * 240;
+                part(Fx.S_SHARD, lerp(flashX[i], flashX[i + 1], q), lerp(flashY[i], flashY[i + 1], q), nx * side * sp, ny * side * sp - 40, 420, 1.2,
+                        3 + rnd() * 4, (rnd() - 0.5) * 16, VIOLET_COLS[(int) (rnd() * 4)], 0.4 + rnd() * 0.45);
+            }
+        }
+    }
+
     private final ArrayList<Platform> brownHits = new ArrayList<>();
 
     void landing() {
@@ -3231,12 +3416,15 @@ public final class Game {
             dinoBounce(d.x, bestY, 1);
             sfx(Snd.DINOJUMP);
         } else sfx(Snd.JUMP);
+        double off = Math.abs(wrapDx(d.x, p.x));
         if (p.type == P_WHITE) {
             p.dead = true;
             p.fade = 0;
         } else if (doom) {
             crumble(p);
         }
+        if (off <= C.PERFECT_R) perfect(p, bestY);
+        else if (perfectOn != p) perfectOn = null; // 去过别的砖了，回头再踩中刚才那块也算
     }
 
     void breakPlatform(Platform p) {
@@ -3553,6 +3741,7 @@ public final class Game {
         meteorNext = false;
         blinkCharge = C.BLINK_CHARGE;
         d.blinkWhite = white;
+        d.blinkViolet = false;
         d.state = BLINK;
         d.stateT = 0;
         d.blinkPts = rand(C.BLINK_MIN, C.BLINK_MAX);
@@ -3602,6 +3791,10 @@ public final class Game {
 
     void blinkStep(double dt) {
         Hero d = dd;
+        if (d.blinkViolet) {
+            flashStep(dt);
+            return;
+        }
         double t = d.stateT;
         d.vx *= dt == STEP ? EXP_12 : Math.exp(-12 * dt);
         d.x += d.vx * dt;
@@ -3674,7 +3867,7 @@ public final class Game {
     private static final int[] METEOR_COLS = {0xffffff, 0xffffff, 0xe4eaff, 0xbcc8ee};
 
     private int blinkMain() {
-        return dd.blinkWhite ? METEOR_MAIN : BLINK_CYAN;
+        return dd.blinkViolet ? VIOLET : dd.blinkWhite ? METEOR_MAIN : BLINK_CYAN;
     }
 
     private int blinkSoft() {
@@ -3869,20 +4062,27 @@ public final class Game {
 
     // ---------- 幻境水晶球：换场景 ----------
     /**
-     * 下一个要换到的场景：洗牌袋，一轮里每个场景出现一次（错过水晶球不消耗），不会连着抽到现在这个。
+     * 下一个要换到的场景：洗牌袋，一轮里每个场景出现 C.THEME_SHARE 份（错过水晶球不消耗），不会连着抽到现在这个。
      */
     int peekTheme() {
-        if (themeBagN > 0 && themeBag[themeBagN - 1] == theme) themeBagN--;
-        if (themeBagN == 0) {
-            for (int i = 0; i < C.THEMES; i++) if (i != theme && i != C.TH_LAVA && i != C.TH_JADE) themeBag[themeBagN++] = i;
-            for (int i = themeBagN - 1; i > 0; i--) {
-                int j = (int) (rnd() * (i + 1));
-                int k = themeBag[i];
-                themeBag[i] = themeBag[j];
-                themeBag[j] = k;
+        for (int round = 0; ; round++) {
+            // 袋口正好是现在这张：换后面一张别的上来，这一份留着以后再出，比例才不会走样
+            for (int i = themeBagN - 1; i >= 0; i--) {
+                if (themeBag[i] == theme) continue;
+                bagSwap(i, themeBagN - 1);
+                return themeBag[themeBagN - 1];
             }
+            for (int th = 0; th < C.THEMES; th++)
+                for (int k = 0; k < C.THEME_SHARE[th] && themeBagN < themeBag.length; k++) themeBag[themeBagN++] = th;
+            for (int i = themeBagN - 1; i > 0; i--) bagSwap(i, (int) (rnd() * (i + 1)));
+            if (round > 2) return theme == C.TH_RAIN ? C.TH_DESERT : C.TH_RAIN; // 走不到这里，防呆
         }
-        return themeBag[themeBagN - 1];
+    }
+
+    private void bagSwap(int i, int j) {
+        int k = themeBag[i];
+        themeBag[i] = themeBag[j];
+        themeBag[j] = k;
     }
 
     static boolean bossMap(int th) {
@@ -3918,7 +4118,6 @@ public final class Game {
         }
         themeFrom = theme;
         theme = next;
-        if (theme == C.TH_PAPER || themeFrom == C.TH_PAPER) orbSincePaper = 0;
         themeT = 0;
         themeR = 0;
         themeX = clamp(x, 0, W);
@@ -4032,14 +4231,15 @@ public final class Game {
         warp.gate(this, dd.x < W / 2 ? W - 60 : 60, camY + H * 0.36, dest);
     }
 
-    /** 虫洞那头的地图：除了末世、神木、此刻的地图和进 Boss 之前的那张，随便一张 */
+    /** 虫洞那头的地图：除了末世、神木、此刻的地图和进 Boss 之前的那张，按和水晶球一样的比例随便一张 */
     private int warpTheme(int avoid) {
         int n = 0;
-        for (int i = 0; i < C.THEMES; i++) if (i != C.TH_LAVA && i != C.TH_JADE && i != avoid && i != theme) n++;
+        for (int i = 0; i < C.THEMES; i++) if (i != avoid && i != theme) n += C.THEME_SHARE[i];
         int k = (int) (rnd() * n);
         for (int i = 0; i < C.THEMES; i++) {
-            if (i == C.TH_LAVA || i == C.TH_JADE || i == avoid || i == theme) continue;
-            if (k-- == 0) return i;
+            if (i == avoid || i == theme) continue;
+            k -= C.THEME_SHARE[i];
+            if (k < 0) return i;
         }
         return C.TH_PAPER;
     }
@@ -4308,7 +4508,6 @@ public final class Game {
         gazeCd = gazeNextCd(true);
         themeFrom = theme;
         theme = to;
-        if (theme == C.TH_PAPER) orbSincePaper = 0;
         themeT = 0;
         themeR = 0;
         themeDur = C.BURN_T;

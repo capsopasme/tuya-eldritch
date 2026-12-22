@@ -286,6 +286,11 @@ final class Haptics {
         // 闪现：起 = 越来越紧的蓄力（渐强）+ 一记最脆的“滋啦”；落 = 一记沉的冲击 + 短短的余震
         cues[Snd.BLINK] = new Cue(4, 0, NONE, 45, 70, 30, 130, 22, 200, 14, 0, 30, 255, 22, 0, 18, 110);
         cues[Snd.BLINK_LAND] = new Cue(4, 0, HEAVY, 45, 255, 30, 0, 22, 150, 30, 0, 16, 90);
+        // 完美身法：踩正中的一记脆响（第二次叠一下）；紫影三折 = 蓄势 + 三刀，收刀时静一拍再炸开
+        cues[Snd.PERFECT] = new Cue(2, 0, NONE, 12, 200);
+        cues[Snd.PERFECT2] = new Cue(2, 0, NONE, 12, 215, 36, 0, 12, 235);
+        cues[Snd.VFLASH] = new Cue(4, 0, NONE, 130, 45, 130, 95, 80, 150, 20, 255, 125, 0, 22, 255, 123, 0, 26, 255);
+        cues[Snd.VFLASH_END] = new Cue(4, 0, NONE, 12, 120, 148, 0, 48, 255, 28, 0, 24, 150, 30, 0, 16, 90);
         cues[Snd.CHEST] = new Cue(4, 0, NONE, 16, 200, 60, 0, 12, 120, 40, 0, 12, 140, 40, 0, 12, 160, 40, 0, 16, 190);
         cues[Snd.CHEST_PLAIN] = new Cue(2, 0, NONE, 16, 170, 70, 0, 14, 120);
         cues[Snd.CURSE] = new Cue(4, 0, HEAVY, 70, 255, 50, 0, 60, 200, 70, 0, 60, 140, 80, 0, 50, 90);

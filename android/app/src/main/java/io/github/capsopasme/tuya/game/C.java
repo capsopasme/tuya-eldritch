@@ -82,7 +82,7 @@ public final class C {
     public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;
 
     // 岩浆末世。不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个水晶球的位置换成通往末世的虫洞门，之后每隔 LAVA_EVERY 个一次
-    //（没进去就隔 GATE_AGAIN 个再开）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
+    //（没进去就隔 GATE_AGAIN 个再开）
     public static final int LAVA_FIRST = 4, LAVA_EVERY = 8;
     // 神木：开局后第 JADE_FIRST 个水晶球的位置换成它的虫洞门，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
     /** 灵藤甩飞以后弹壁的时长、撞晕的时长、弹壁时镜头最快追多快（要慢一点，人才撞得到屏幕顶） */
@@ -90,7 +90,23 @@ public final class C {
     public static final int JADE_FIRST = 3, JADE_EVERY = 7;
     /** Boss 图是悬在半空的虫洞门，绕开了不进去的话，数到第几个再开一扇（太勤会挤掉普通场景的水晶球） */
     public static final int GATE_AGAIN = 5;
-    public static final int PAPER_EVERY = 2;
+    /**
+     * 水晶球换到每张普通地图的份数（下标 = TH_*，两张 Boss 图不走这里）：一轮 15 份，雨天 / 大漠各 3 份、深海 / 深空各 2 份、其余各 1 份，
+     * 也就是 20% / 13.3% / 6.7%。洗牌袋按份数装，所以不是“碰运气”，每 15 次换图正好就是这个比例
+     */
+    public static final int[] THEME_SHARE = {1, 1, 1, 2, 2, 1, 1, 0, 0, 3, 3};
+
+    // 完美身法：踩中砖块正中心（中线两侧各 PERFECT_R 以内）记一次，攒满 PERFECT_NEED 次放一记【紫影三折】+ 无敌护盾
+    public static final double PERFECT_R = 5;
+    public static final int PERFECT_NEED = 3;
+    /** 紫影三折：蓄势 → 三段折线突进，每段之间定住一瞬 → 落定后刀痕才一齐裂开（秒，游戏时间） */
+    public static final double FLASH_CHARGE = 0.15, FLASH_LEG = 0.085, FLASH_HOLD = 0.06;
+    public static final double FLASH_T = FLASH_CHARGE + 3 * FLASH_LEG + 2 * FLASH_HOLD;
+    public static final double FLASH_CRACK = FLASH_T + 0.16, FLASH_LIFE = FLASH_CRACK + 0.55;
+    /** 三段一共升高多少分（1 分 = 2 像素） */
+    public static final double FLASH_MIN = 300, FLASH_MAX = 420;
+    /** 落定后的无敌护盾；Boss 图里短一些，不然踩得准就能站着打完 */
+    public static final double FLASH_SHIELD_T = 3.0, FLASH_SHIELD_BOSS_T = 1.3;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /**
      * 骑恐龙时主角被颠离鞍子的弧线：顶点约 22（接近半个身子的高度，离鞍子明显但不会飘到恐龙头上去），

@@ -10,7 +10,7 @@ public final class Hero {
     // 慢落的颜色
     public static final int GL_GOLD = 0, GL_DARK = 1, GL_SKY = 2, GL_FIRE = 3, GL_LIFE = 4, GL_MOON = 5, GL_OCTO = 6, GL_BLOOD = 7, GL_METEOR = 8;
     // 护盾的颜色
-    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7, SHIELD_METEOR = 8;
+    public static final int SHIELD_GOLD = 0, SHIELD_DARK = 1, SHIELD_LIFE = 2, SHIELD_FIRE = 3, SHIELD_MOON = 4, SHIELD_OCTO = 5, SHIELD_BLOOD = 6, SHIELD_BLINK = 7, SHIELD_METEOR = 8, SHIELD_VIOLET = 9;
     // 体操动作的种类（落在弹簧 / 蹦床上起跳后）
     public static final int TRICK_NONE = 0, TRICK_SPRING = 1, TRICK_TRAMP = 2;
 
@@ -69,6 +69,10 @@ public final class Hero {
     public double blinkPts;
     /** 这次闪现是陨石碎片触发的（白光） */
     public boolean blinkWhite;
+    /** 这次闪现是完美身法攒出来的【紫影三折】 */
+    public boolean blinkViolet;
+    /** 刚收完刀：得意一会儿（只影响表情） */
+    public double coolT = 99;
     // 骑小恐龙（岩浆末世）。放在主角身上，残影拷贝时恐龙的姿势会一起带上
     public boolean dino;
     /** 骑上后的秒数 / 落地压扁（弹簧，正 = 扁）/ 大肚子晃动（duangduang，两层弹簧：本体 + 慢半拍的余波）/ 腿的相位 / 被颠离鞍子的高度 */
@@ -110,7 +114,8 @@ public final class Hero {
         sx = sy = tx = ty = t = 0;
         trick = TRICK_NONE;
         trickT = tuck = flare = blinkPts = 0;
-        blinkWhite = false;
+        blinkWhite = blinkViolet = false;
+        coolT = 99;
         swim = swimPh = 0;
         dino = dinoHappy = false;
         showT = 99;
@@ -129,7 +134,7 @@ public final class Hero {
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;
         roll = o.roll; rollV = o.rollV; spinDir = o.spinDir; axis = o.axis; glide = o.glide;
         glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; octoForm = o.octoForm; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;
-        trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite;
+        trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite; blinkViolet = o.blinkViolet; coolT = o.coolT;
         swim = o.swim; swimPh = o.swimPh;
         dino = o.dino; dinoHappy = o.dinoHappy; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoBelly = o.dinoBelly; dinoBellyV = o.dinoBellyV;
         dinoBelly2 = o.dinoBelly2; dinoBelly2V = o.dinoBelly2V; dinoPh = o.dinoPh; hop = o.hop; hopV = o.hopV; rideY = o.rideY; rideYV = o.rideYV; inv = o.inv;
@@ -167,6 +172,7 @@ public final class Hero {
         dino = false;
         inv = 0;
         showT = 99;
+        coolT = 99;
         cryT = 99;
         ricoT = dizzyT = 0;
         squashT = 9;

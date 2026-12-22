@@ -1203,7 +1203,7 @@ final class ThemeArt {
         if (th == C.TH_SEA) { // 深海是另一出戏：深渊来客
             begin(v, 0, clock);
             visitor.layout(seed, H);
-            visitor.back(p, t, fear, hx, hy, (float) (clock % 1000), x0, y0, x1, y1);
+            visitor.back(p, t, fear, hx, hy, (float) (clock % 1000), 1f / Math.max(0.25f, v.s), x0, y0, x1, y1);
             return;
         }
         build();
@@ -1301,7 +1301,7 @@ final class ThemeArt {
      */
     void gazeShock(int th, View2 v, float t, float fear, boolean blood) {
         if (th == C.TH_SEA) {
-            if (t >= 0) visitor.front(p.c, t, fear);
+            if (t >= 0) visitor.front(p.c, t, fear, 1f / Math.max(0.25f, v.s));
             return;
         }
         if (th != C.TH_SPACE) return;

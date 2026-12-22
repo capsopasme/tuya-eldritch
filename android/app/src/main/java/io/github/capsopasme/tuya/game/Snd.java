@@ -57,6 +57,10 @@ public final class Snd {
             ABYSS_SURGE = 83, // 暗流猛地涌来 + 触手甩进画面 + 深处的长吟
             ABYSS_BEAT = 84, // 那个躯体的心跳
             ABYSS_JOLT = 85, // 猛地收紧：尖锐的一记
-            ABYSS_PULL = 86; // 一起抽回深处
-    public static final int COUNT = 87;
+            ABYSS_PULL = 86, // 一起抽回深处
+            PERFECT = 87, // 完美身法·一：正中靶心的一声清响
+            PERFECT2 = 88, // 完美身法·二：高一个三度，尾音更长
+            VFLASH = 89, // 紫影三折：拔刀的蓄势 + 三记越来越高的破空
+            VFLASH_END = 90; // 收刀：静一拍，三道刀痕一齐裂开
+    public static final int COUNT = 91;
 }

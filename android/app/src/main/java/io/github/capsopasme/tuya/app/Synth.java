@@ -1027,6 +1027,50 @@ final class Synth {
                 edges(0.002, 0.06);
                 break;
             }
+            case Snd.PERFECT:
+            case Snd.PERFECT2: {
+                // 完美身法：正中靶心——指甲弹在薄刃上的一声，第二次高一个三度、尾音更长；第三次直接接【紫影三折】
+                boolean two = id == Snd.PERFECT2;
+                double f = two ? 1108.73 : 880;
+                noise(0.02, 0.22, 9500, 0);
+                bell(BELL_GLOCK, f, two ? 0.9 : 0.6, 0.20, 0);
+                bell(BELL_CELESTA, f * 2, two ? 0.8 : 0.5, 0.10, 0.03);
+                if (two) bell(BELL_CELESTA, f * 3, 0.7, 0.05, 0.07);
+                tone(SINE, f * 0.25, f * 0.25, 0.12, 0.14, 0);
+                reverb(0.2, two ? 1.0 : 0.7);
+                edges(0.001, 0.06);
+                break;
+            }
+            case Snd.VFLASH: {
+                // 紫影三折（真实约 0.3 秒蓄势 + 三折）：刀出鞘的一声细长金属 -> 三记破空，一记比一记高、一记比一记近
+                swell(0.34, 0.16, 900, 7200, 0, 0.92, 3.0);
+                tone(SINE, 1480, 3520, 0.30, 0.05, 0);
+                tone(SAW, 70, 150, 0.30, 0.08, 0);
+                for (int i = 0; i < 3; i++) {
+                    double at = 0.34 + i * (io.github.capsopasme.tuya.game.C.FLASH_LEG + io.github.capsopasme.tuya.game.C.FLASH_HOLD);
+                    swell(0.17, 0.34 + 0.05 * i, 2600 + 1300 * i, 700 + 300 * i, at, 0.16, 1.3);
+                    noise(0.03, 0.34, 9000, at);
+                    tone(TRIANGLE, 520 + 180 * i, 110, 0.10, 0.18, at);
+                    bell(BELL_GLOCK, 1479.98 * Math.pow(1.189207, i), 0.5, 0.07, at + 0.02);
+                }
+                reverb(0.2, 0.8);
+                edges(0.002, 0.08);
+                break;
+            }
+            case Snd.VFLASH_END: {
+                // 收刀：静一拍，刀痕一齐裂开——玻璃碎的高频 + 沉下去的一记 + 三枚紫晶归位的和弦
+                bell(BELL_GLOCK, 2217.46, 0.35, 0.07, 0);
+                noise(0.10, 0.36, 8200, 0.16);
+                noise(0.30, 0.13, 6000, 0.18);
+                tone(SINE, 165, 38, 0.38, 0.44, 0.16);
+                for (int i = 0; i < 7; i++) tone(SINE, 3100 + (i * 977 % 2600), 2500 + (i * 613 % 1800), 0.05, 0.035, 0.18 + i * 0.028);
+                bell(BELL_CELESTA, 739.99, 1.2, 0.12, 0.17);
+                bell(BELL_CELESTA, 1108.73, 1.1, 0.10, 0.21);
+                bell(BELL_CELESTA, 1661.22, 1.0, 0.08, 0.25);
+                reverb(0.28, 1.2);
+                edges(0.002, 0.1);
+                break;
+            }
             case Snd.DEW:
                 // 接到一滴灵露：清脆的水滴上扬
                 tone(SINE, 900, 1900, 0.07, 0.13, 0);
@@ -1573,7 +1617,9 @@ final class Synth {
             case Snd.BLOOD_END: return 7000;
             case Snd.BLOOD_BOLT: return 8500;
             case Snd.BLINK:
-            case Snd.BLINK_LAND: return 9000;
+            case Snd.BLINK_LAND:
+            case Snd.VFLASH:
+            case Snd.VFLASH_END: return 9000;
             case Snd.GAZE: return 5000;
             case Snd.ABYSS: return 4200;
             case Snd.ABYSS_SURGE:
@@ -1618,6 +1664,10 @@ final class Synth {
             case Snd.BLOOD_BOLT: return 0.7;
             case Snd.BLINK: return 0.6;
             case Snd.BLINK_LAND: return 0.55;
+            case Snd.PERFECT: return 0.40;
+            case Snd.PERFECT2: return 0.46;
+            case Snd.VFLASH: return 0.66;
+            case Snd.VFLASH_END: return 0.66;
             case Snd.WINGS:
             case Snd.CLOAK:
             case Snd.REVIVE: return 0.62;

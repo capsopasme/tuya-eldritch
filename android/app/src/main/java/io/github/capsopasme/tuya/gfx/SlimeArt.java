@@ -22,7 +22,7 @@ final class SlimeArt {
     /** 射击那张图里嘴的位置（立绘像素） */
     static final float MOUTH_X = 222, MOUTH_Y = 135;
     /** 站姿下占的本地尺寸（宽 × 高）；比立绘本身的 1.65 : 1 略高一点，蹦起来才有“一团果冻”的体量 */
-    static final float W = 58, H = 43;
+    static final float W = 68, H = 50.5f;
     /** 站姿下身体中心离脚的高度（小海星用来算腿长的基准） */
     private static final float V_REF = 0.81f * (HeroArt.ARM_LEN - 2);
 
@@ -110,6 +110,12 @@ final class SlimeArt {
         return k;
     }
 
+    /** 收刀以后得意一会儿 */
+    static float coolK(Hero d) {
+        float t = (float) d.coolT;
+        return t > 1.3f ? 0 : HeroArt.ease01(0, 0.05f, t) * (1 - HeroArt.ease01(1.0f, 1.3f, t));
+    }
+
     private static float blinkPulse(float ph, float len) {
         if (ph < 0 || ph > len) return 0;
         float x = ph / len;
@@ -121,7 +127,7 @@ final class SlimeArt {
      * 换算成“每一格各占多少”（总和 1），着色器里直接按比例混，换脸时是淡入淡出而不是重影。
      * hr = 身体高度 / 站姿高度；k[0..3] 返回 蓄力压扁 / 重摔 / 上升拉长 / 下落 的程度（身体形状也用它们）。
      */
-    static void weights(Hero d, HeroArt.Geom g, float hr, float[] w, float[] k) {
+    static void weights(Hero d, HeroArt.Geom g, float hr, float[] w, float[] k, float scare, float joy) {
         float vy = (float) d.vy;
         boolean walk = d.state == Hero.NORMAL;
         float kC = 1 - HeroArt.ease01(0.80f, 0.92f, hr);
@@ -142,7 +148,7 @@ final class SlimeArt {
         float sk = g.shootK;
         float[] a = w; // 先放“这一层自己的不透明度”，再从上往下换算成占比
         a[0] = 1;
-        a[1] = kF;
+        a[1] = Math.max(kF, 0.95f * scare); // 害怕也是瞪圆眼
         a[2] = kR;
         a[3] = kC;
         a[4] = kS;
@@ -152,11 +158,12 @@ final class SlimeArt {
             float bt = (float) d.bounceT;
             a[7] = kN * (d.dino ? 1f : HeroArt.ease01(0, 0.03f, bt) * (1 - HeroArt.ease01(0.10f, 0.14f, bt)));
         }
-        a[8] = blinkK(t) * kN;
+        a[7] = Math.max(a[7], joy);
+        a[8] = blinkK(t) * kN * (1 - scare);
         a[9] = sk > 0.01f ? sk * HeroArt.ease01(0, 0.04f, (float) d.shootT) : 0;
         a[10] = HeroArt.redK(d);
         a[11] = HeroArt.dizzy(d) ? Pen.clamp((float) d.dizzyT / 0.25f, 0, 1) : 0;
-        a[12] = Pen.clamp(HeroArt.smugK(d) * 1.4f, 0, 1);
+        a[12] = Pen.clamp(Math.max(HeroArt.smugK(d) * 1.4f, coolK(d)), 0, 1);
         float rest = 1;
         for (int j = 12; j >= 0; j--) {
             float aj = Pen.clamp(a[j], 0, 1);
@@ -229,7 +236,7 @@ final class SlimeArt {
         }
         blit(f[F_CRY], w, h, false, a * HeroArt.redK(d));
         if (HeroArt.dizzy(d)) blit(f[F_DIZZY], w, h, false, a * Pen.clamp((float) d.dizzyT / 0.25f, 0, 1));
-        blit(f[F_SMUG], w, h, false, a * Pen.clamp(HeroArt.smugK(d) * 1.4f, 0, 1));
+        blit(f[F_SMUG], w, h, false, a * Pen.clamp(Math.max(HeroArt.smugK(d) * 1.4f, coolK(d)), 0, 1));
         c.restore();
     }
 }

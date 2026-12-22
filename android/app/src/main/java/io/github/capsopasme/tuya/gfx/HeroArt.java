@@ -49,6 +49,8 @@ public final class HeroArt {
     private boolean s3Tried;
     /** 起跳拉丝用：离上一次起跳点的高度和那一点的 x 偏移（角色单位），Scene 在画之前按插值后的位置填好 */
     float lift3, anchor3;
+    /** 背景里有大家伙在看着（0..1）和它在哪个方向；刚踩中一次正中心有多得意（0..1）。Scene 每帧填好，史莱姆的表情和哆嗦用 */
+    float scare, scareX, scareY, joy;
 
     private Slime3D slime3d() {
         if (s3 == null && !s3Tried && ItemArt.slimeFace != null) {
@@ -80,6 +82,7 @@ public final class HeroArt {
     }
 
     final DragonArt dragon;
+    private final VioletArt violet = new VioletArt();
 
     HeroArt(Pen p, Sprites sprites) {
         this.p = p;
@@ -680,6 +683,10 @@ public final class HeroArt {
 
     /** 飞翼结束后的护盾：一圈闪烁的光环，快结束时闪得更快 */
     void shield(Hero d, Geom g) {
+        if (d.shieldKind == Hero.SHIELD_VIOLET) {
+            violet.shield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 43 : 38, (float) d.t, (float) d.shield);
+            return;
+        }
         initStaticPaths();
         Canvas c = p.c;
         float t = (float) d.t;
@@ -1427,6 +1434,7 @@ public final class HeroArt {
                 lean.invert(leanInv);
                 c.concat(leanInv);
             }
+            s3d.mood(scare, scareX, scareY, joy);
             s3d.draw(c, d, g, body, 1f / (viewScale * HS * extraScale), p.ga, lift3, anchor3);
             c.restore();
         } else if (sl) {

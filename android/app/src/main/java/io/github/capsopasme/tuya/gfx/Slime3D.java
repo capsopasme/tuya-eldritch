@@ -29,7 +29,7 @@ final class Slime3D {
     private boolean failed;
     private final Matrix inv = new Matrix();
     private final float[] m9 = new float[9], b9 = new float[9];
-    private final float[] uni = new float[50];
+    private final float[] uni = new float[56];
     private final float[] wt = new float[SlimeArt.FACE_N], kk = new float[4];
     private final float[] cor = new float[8];
     private final Path bp = new Path();
@@ -39,6 +39,54 @@ final class Slime3D {
     /** 平滑变形状态：软糯一坨程度、尖尖偏移、空中圆底程度 */
     private float dollop, tipBend, airK;
     private double lastT = -1;
+    // ---- 二次动作：都是带过冲的弹簧，身体停下以后它们还要再晃几下
+    /** 身子往后拖的歪斜、脸在身上滑开的距离（占宽 / 高的比例）、小跟班相对身体的位置（角色单位） */
+    private float sway, swayV, faceX, faceXV, faceY, faceYV, tailX, tailXV, tailY, tailYV, lastVx, lastVy, tailSide = -1;
+    private float scare, scareX, scareY, joy;
+
+    void mood(float scare, float sx, float sy, float joy) {
+        this.scare = scare;
+        scareX = sx;
+        scareY = sy;
+        this.joy = joy;
+    }
+
+    /** 推进二次动作（dt = 这一帧过去的游戏时间） */
+    private void jiggle(Hero d, float dt, float look, float w, float h) {
+        float vx = (float) d.vx, vy = (float) d.vy;
+        float ax = Pen.clamp(vx - lastVx, -500, 500), ay = Pen.clamp(vy - lastVy, -1500, 1500); // 速度突变 = 挨了一下推
+        lastVx = vx;
+        lastVy = vy;
+        if (Math.abs(vx) > 60) tailSide += ((vx > 0 ? -1 : 1) - tailSide) * Math.min(1, dt * 5);
+        // 身体被推走，尾巴上那滴还留在原地
+        tailXV -= ax * 0.20f;
+        tailYV -= ay * 0.21f;
+        int n = Math.max(1, Math.min(8, (int) Math.ceil(dt * 160)));
+        float s = dt / n;
+        float swT = Pen.clamp(-vx / 300f, -1, 1) * 8.5f;
+        float fxT = look * 0.022f + 0.050f * scare * scareX, fyT = Pen.clamp(vy / 620f, -0.8f, 1) * 0.060f + 0.045f * scare * scareY;
+        float hx = tailSide * 0.40f * w, hy = -0.10f * h;
+        for (int i = 0; i < n; i++) {
+            swayV += (210 * (swT - sway) - 7.5f * swayV) * s;
+            sway += swayV * s;
+            faceXV += (300 * (fxT - faceX) - 11 * faceXV) * s;
+            faceX += faceXV * s;
+            faceYV += (300 * (fyT - faceY) - 11 * faceYV) * s;
+            faceY += faceYV * s;
+            tailXV += (190 * (hx - tailX) - 8 * tailXV) * s;
+            tailX += tailXV * s;
+            tailYV += (190 * (hy - tailY) - 8 * tailYV) * s;
+            tailY += tailYV * s;
+        }
+        tailX = Pen.clamp(tailX, -44, 44);
+        tailY = Pen.clamp(tailY, -h - 14, 34);
+    }
+
+    private void still(float w, float h) {
+        sway = swayV = faceX = faceXV = faceY = faceYV = tailXV = tailYV = 0;
+        tailX = tailSide * 0.40f * w;
+        tailY = -0.10f * h;
+    }
 
     private Slime3D(RuntimeShader s) {
         shader = s;
@@ -121,7 +169,7 @@ final class Slime3D {
         float t = (float) d.t;
         float w = SlimeArt.width(g), h = SlimeArt.height(g);
         float hr = h / SlimeArt.H;
-        SlimeArt.weights(d, g, hr, wt, kk);
+        SlimeArt.weights(d, g, hr, wt, kk, dead ? 0 : scare, dead ? 0 : joy);
         float kC = kk[0], kS = kk[1], kR = kk[2], kF = kk[3];
         if (d.state == Hero.NORMAL) {
             float br = (float) Math.sin(t * 3.2f) * 0.014f;
@@ -159,7 +207,11 @@ final class Slime3D {
         double dtT = t - lastT;
         lastT = t;
         float bendT = Pen.clamp(-(float) d.vx / 140f, -1f, 1f) * 3.5f + 4.0f + 1.2f * (float) Math.sin(t * 17f) * dlT;
+        float lookX = dead ? 0 : Pen.clamp(g.look, -1, 1);
         if (dtT < 0 || dtT > 0.25) {
+            still(w, h);
+            lastVx = (float) d.vx;
+            lastVy = vy;
             dollop = dlT;
             tipBend = bendT;
             airK = airT;
@@ -168,20 +220,23 @@ final class Slime3D {
             tipBend += (bendT - tipBend) * (1 - (float) Math.exp(-12f * dtT));
             airK += (airT - airK) * (1 - (float) Math.exp(-(airT > airK ? 19f : 26f) * dtT));
         }
+        if (dtT > 0 && dtT <= 0.25) jiggle(d, (float) dtT, lookX, w, h);
         float dl = dollop;
         float tipLen = 1 + 0.2f * fallK - 0.4f * riseK;
         float bend = Pen.clamp(tipBend, -7.5f, 7.5f) * (w / SlimeArt.W);
         float taper = 0.5f * kR * (1 - 0.85f * dl);
         float wob = 1.65f * (float) Math.exp(-bt * 6.5f);
 
+        // 横着走时身子往后拖，一刹车又往前栽过头；害怕时打哆嗦
+        float lean = dead ? 0 : sway * (1 - 0.35f * dl) + scare * 1.1f * (float) Math.sin(t * 74), comp = 0;
+        wob = Math.max(wob, Math.min(1.5f, Math.abs(swayV) * 0.010f) + 0.5f * scare);
         // 被怪物撞击挤歪
-        float lean = 0, comp = 0;
         float ct = (float) d.cryT;
         if (!dead && ct < 0.7f) {
             if (ct < 0.06f && Math.abs(d.vx) > 20) hitDir = d.vx > 0 ? 1 : -1;
             else if (ct < 0.06f) hitDir = d.facing >= 0 ? 1 : -1;
             float amp = (float) (Math.exp(-6.5 * ct) * Math.cos(17 * ct));
-            lean = -hitDir * 12f * amp;
+            lean += -hitDir * 12f * amp;
             comp = 0.22f * Math.max(amp, 0);
             wob = Math.max(wob, 1.85f * (float) Math.exp(-ct * 5f));
         }
@@ -208,7 +263,7 @@ final class Slime3D {
         float ey = (my + 0.47f * h) / (0.5f * h), ex = mx / (0.415f * w);
         float mz = 0.33f * w * (float) Math.sqrt(Math.max(0.08f, 1 - ey * ey - ex * ex));
 
-        float yaw = dead ? 0 : Pen.clamp(g.look, -1, 1) * 0.2f;
+        float yaw = dead ? 0 : lookX * 0.25f;
         if (HeroArt.showing(d)) yaw = HeroArt.showYaw(d, yaw);
         float cy = (float) Math.cos(yaw), sy = (float) Math.sin(yaw);
         float absSin = Math.abs(sy);
@@ -219,11 +274,17 @@ final class Slime3D {
         float xr = 0.56f * w + 9f + reach + splashPad + Math.abs(lean) * 0.6f + (sThick > 0 ? Math.abs(sDx) : 0) + 14f * absSin + Math.abs(bend) * dl;
         float yt = -(1.12f * h + 12f + reach + 0.12f * h * dl);
         float yb = 14f + 0.18f * h * airK + (sThick > 0 ? sLift + 4f : 0f);
+        // 小跟班伸出去多远，外框就跟到多远
+        float tr = dead || d.state == Hero.VINE ? 0 : 0.084f * w;
+        if (tr > 0) {
+            xr = Math.max(xr, Math.abs(tailX) + tr + 6);
+            yb = Math.max(yb, tailY + tr + 6);
+        }
         float aa = Math.max(4f, px * 1.6f);
         float x0 = -xr - aa, x1 = xr + aa + 6f, y0 = yt - aa, y1 = yb + aa;
         Path b = bp;
         b.rewind();
-        if (E <= 0.01f && dl < 0.1f && Math.abs(lean) < 2f && sThick < 0.02f && splashK < 0.05f) {
+        if (E <= 0.01f && dl < 0.1f && Math.abs(lean) < 9f && sThick < 0.02f && splashK < 0.05f) {
             // 常规圆顶态削掉左上 / 右上空角（~20% 零画质损失片元剔除）
             float chX = 0.24f * (x1 - x0);
             float chY = 0.22f * (y1 - y0);
@@ -314,6 +375,7 @@ final class Slime3D {
                 + (0.58f * h + 10f + 0.16f * h * airK + 0.5f * (sThick > 0 ? sLift : 0) + 14f * E + 0.16f * h * dl)
                         * (0.58f * h + 10f + 0.16f * h * airK + 0.5f * (sThick > 0 ? sLift : 0) + 14f * E + 0.16f * h * dl));
         u[28] = -0.5f * h + 0.08f * h * airK + (sThick > 0 ? 0.5f * sLift : 0);
+        if (tr > 0) rr = Math.max(rr, (float) Math.hypot(Math.abs(tailX) + tr + 3, Math.abs(tailY - u[28]) + tr + 3));
         u[29] = rr;
         u[30] = 0.5f * w + 9f;
         u[31] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;
@@ -335,5 +397,10 @@ final class Slime3D {
         u[47] = w2;
         u[48] = 1f / Math.max(w, 1f);
         u[49] = 1f / Math.max(h, 1f);
+        u[50] = faceX;
+        u[51] = faceY;
+        u[52] = tailX;
+        u[53] = tailY;
+        u[54] = tr;
     }
 }

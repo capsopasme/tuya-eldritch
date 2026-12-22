@@ -458,11 +458,12 @@ final class JadeArt {
     }
 
     private void vine(Jade.Vine v, float t) {
+        float thick = clamp((float) (v.len / Jade.VINE_LEN), 0.78f, 1.3f); // 长藤粗壮，短藤纤细
         for (int i = 0; i <= VSEG; i++) {
             vx[i] = v.pts[i * 2];
             vy[i] = v.pts[i * 2 + 1];
             float s = i / (float) VSEG;
-            vh[i] = 6.4f * (float) Math.pow(1 - s, 0.7) + 1.8f;
+            vh[i] = (6.4f * (float) Math.pow(1 - s, 0.7) + 1.8f) * thick;
         }
         for (int i = 0; i <= VSEG; i++) {
             int i0 = Math.max(0, i - 1), i1 = Math.min(VSEG, i + 1);
@@ -627,6 +628,23 @@ final class JadeArt {
         }
     }
 
+    /** 凌空灵露：抛上天的路上一颗颗凝出来——先是一圈水光往里收，“啵”地凝成一滴，悬在半空轻轻晃 */
+    private void skyDews(Jade j, float t) {
+        for (int i = 0; i < Jade.SKY_DEWS; i++) {
+            Jade.SkyDew s = j.sky[i];
+            if (!s.on || s.y < y0 - 60 || s.y > y1 + 60) continue;
+            float age = (float) s.t, x = (float) s.x, y = (float) s.y + sin(t * 3 + i * 1.7f) * 2.4f;
+            float q = clamp(age / 0.26f, 0, 1), b = q - 1, k = Math.max(0.05f, 1 + 3.2f * b * b * b + 2.2f * b * b);
+            if (q < 1) p.circleStroke(x, y, 34 * (1 - q) + 9, Pen.rgba(0xeafff6, q * 0.9f), 1 + 2 * q);
+            p.glowCircle(x, y, (25 + 3 * sin(t * 6 + i)) * k, Grad.glow(MINT), 0.85f);
+            p.line(x, y + 12, x, y + 34, Pen.rgba(0xc8ffe6, 0.35f * q), 1.6f); // 被风带起的一丝水线
+            float sz = (30 + 1.4f * sin(t * 4 + i)) * k;
+            if (art(DEW) != null) image(art(DEW), x, y, sz, sz, sin(t * 2 + i) * 6, 1, bmp);
+            else p.circle(x, y, 8 * k, 0xffc8fff0);
+            star(x - 6 * k, y - 7 * k, 3.4f * k * (0.6f + 0.4f * sin(t * 9 + i * 2)), 0xffffff, 0.95f);
+        }
+    }
+
     /** 世界层：灵藤、荆棘、风滚草（画在主角后面；调用时画布是世界坐标） */
     void under(Game g, double clock) {
         Jade j = g.jade;
@@ -644,6 +662,7 @@ final class JadeArt {
         }
         weed(j, t);
         launchTrail(g, t);
+        skyDews(j, t);
         ballBack(j, (float) g.dd.x, (float) (g.dd.y - C.CENTER));
     }
 

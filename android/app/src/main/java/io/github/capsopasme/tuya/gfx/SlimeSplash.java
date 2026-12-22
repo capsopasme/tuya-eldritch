@@ -157,7 +157,7 @@ final class SlimeSplash {
             float r = dr[i] * (0.45f + 0.55f * (life / dmax[i]));
             float vx = dvx[i], vy = dvy[i];
             float sp = (float) Math.sqrt(vx * vx + vy * vy);
-            float stretch = 1f + Pen.clamp(sp / 480f, 0f, 1.35f);
+            float stretch = 1f + Pen.clamp(sp / 620f, 0f, 0.85f);
             float ang = (float) Math.toDegrees(Math.atan2(vy, vx));
             int glowCol = dcol[i] == 1 ? 0x38b8ff : 0x8a48ff;
 
@@ -167,13 +167,15 @@ final class SlimeSplash {
             drop.rewind();
             // 顺着飞行方向拉伸的水滴果冻形状
             float rxL = r * stretch, ryL = r / (float) Math.sqrt(stretch);
-            drop.moveTo(-rxL * 1.35f, 0f);
-            drop.quadTo(-rxL * 0.2f, -ryL * 1.1f, rxL * 0.9f, 0f);
-            drop.quadTo(-rxL * 0.2f, ryL * 1.1f, -rxL * 1.35f, 0f);
+            float hx = rxL * 0.95f - ryL; // 圆头在前、细尾巴在后：是一滴黏稠的果冻，不是一片尖刺
+            drop.moveTo(-rxL * 1.3f, 0f);
+            drop.cubicTo(-rxL * 0.45f, -ryL * 0.25f, hx - ryL * 0.55f, -ryL, hx, -ryL);
+            drop.cubicTo(hx + ryL * 1.33f, -ryL, hx + ryL * 1.33f, ryL, hx, ryL);
+            drop.cubicTo(hx - ryL * 0.55f, ryL, -rxL * 0.45f, ryL * 0.25f, -rxL * 1.3f, 0f);
             drop.close();
             p.fill(drop, Pen.rgba(0x160a2e, 0.92f * al));
             p.stroke(drop, Pen.rgba(glowCol, 0.85f * al), 1.15f);
-            p.circle(rxL * 0.22f, -ryL * 0.22f, Math.max(0.65f, r * 0.34f), Pen.rgba(0xf4f8ff, 0.9f * al));
+            p.circle(hx + ryL * 0.1f, -ryL * 0.36f, Math.max(0.6f, r * 0.27f), Pen.rgba(0xf4f8ff, 0.9f * al));
             c.restore();
         }
         p.ga = ga0;
