@@ -97,9 +97,13 @@ final class DesertArt {
         time = clock;
     }
 
-    /** 一阵大风：每 8 秒来一次，持续 3 秒；0 = 平时，1 = 正猛 */
     private float gust() {
-        float u = wrap(time + 3.2, 8.0) - 5f;
+        return gust(time);
+    }
+
+    /** 一阵大风：每 8 秒来一次，持续 3 秒；0 = 平时，1 = 正猛（风声也按这个节奏推，见 GameView） */
+    static float gust(double clock) {
+        float u = wrap(clock + 3.2, 8.0) - 5f;
         return u <= 0 ? 0 : (float) Math.sin(u / 3f * PI);
     }
 

@@ -4,6 +4,7 @@ import static io.github.capsopasme.tuya.gfx.Art.deg;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
+import android.graphics.Path;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrixColorFilter;
@@ -74,8 +75,10 @@ final class DragonArt {
     private float lastT = Float.NaN, lastSt = Float.NaN;
     private double lastVx = Double.NaN;
     private float cBank, cAlpha, cK, cBob, cPh, cPower, cOpen = 1f, cCool, cSpeed;
-    /** 化龙时龙影跟着主角一起拧：幅度、相位、整条身子的横移和偏转 */
-    private float cThrash, cThrashPh, cSwX, cSwR;
+    // 退场时整条身子的动作：甩的力度和相位、整体的横移 / 上下 / 偏转 / 挤压，以及真实时间进度
+    private float cThrash, cThrashPh, gX, gY, gRot, gSx = 1, gSy = 1, cQ;
+    private final Path arcs = new Path();
+    private RadialGradient flashGlow;
     /** 三级跟随：头 → 腰 → 尾，一级比一级慢，转向时整条身子像鞭子一样甩过去 */
     private float q1, q2, q3;
 
@@ -190,58 +193,86 @@ final class DragonArt {
         }
         float burst = (float) C.DRAGON_BURST;
         float alphaK = 1f, k;
-        cThrash = cSwX = cSwR = 0;
-        float seize = (float) C.DRAGON_SEIZE_AT;
         if (st < burst) {
-            float gu = st / burst;
-            if (gu < seize) {
-                float w = gu / seize;
-                cThrash = 0.2f + 0.8f * w;
-                cThrashPh = (float) (DragonWing.swayCycles(gu) % 1.0) * Art.TAU;
-                cSwX = (float) Math.sin(cThrashPh) * 11 * w;
-                cSwR = (float) Math.sin(cThrashPh) * 0.11f * w;
-            } else { // 抽搐：龙影也跟着一下一下地抖
-                float q = (float) Math.floor(d.t * 100);
-                cThrash = 1.15f;
-                cThrashPh = Bolt.hash(q, 7.3f) * Art.TAU;
-                cSwX = (Bolt.hash(q, 1.1f) - 0.5f) * 18;
-                cSwR = (Bolt.hash(q, 3.3f) - 0.5f) * 0.30f;
-            }
             // 聚气：背后一道龙影越来越清晰，双翼从收拢缓缓举起
             float u = st / burst, e = u * u * (3f - 2f * u);
             float q = clamp((u - 0.05f) / 0.95f, 0f, 1f);
-            alphaK = 0.60f * q * (2f - q); // 聚气时只是一道影子，让前面的小海星看得清
-            cOpen = 0.10f + 0.62f * e + 0.08f * cThrash * (float) Math.sin(cThrashPh * 2);
+            alphaK = 0.95f * q * (2f - q);
+            cOpen = 0.10f + 0.62f * e;
             k = lerp(0.42f, 0.94f, e);
         } else {
             float ps = st - burst;
-            // 破身而出后身子还带着刚才的劲甩几下，慢慢稳住
-            cThrash = clamp(1f - ps / 0.42f, 0f, 1f);
-            cThrashPh = ps * 9f * Art.TAU;
             cOpen = lerp(0.72f, 1f, clamp(ps / 0.18f, 0f, 1f));
             k = ps < 0.34f ? Math.max(0.05f, easeOutBack(ps / 0.34f)) : 1f;
         }
+        cPh = (float) (d.wingPh % (Math.PI * 2));
         float ex = clamp(1f - left / (float) C.DRAGON_OUT_T, 0f, 1f);
-        if (ex > 0) {
-            float s2 = clamp((ex - 0.88f) / 0.12f, 0f, 1f);
-            alphaK *= 1f - s2 * s2;
-            k *= 1f - 0.10f * ex * ex;
-            cOpen *= 1f - 0.30f * ex * ex; // 收势：双翼缓缓拢向身体
+        cThrash = cThrashPh = gX = gY = gRot = cQ = 0;
+        gSx = gSy = 1;
+        float cool = 0, roll = 0;
+        if (ex > 0) { // 退场：加速摆动 -> 抽搐 -> 缩成一团光
+            cQ = (float) DragonWing.outProgress(ex);
+            float seize = (float) C.DRAGON_SEIZE_AT, form = (float) C.DRAGON_FORM_AT;
+            cool = 0.10f * clamp(cQ / form, 0f, 1f);
+            if (cQ < seize) {
+                float w = cQ / seize, in = clamp(cQ / 0.07f, 0f, 1f);
+                cThrashPh = (float) (DragonWing.swayCycles(cQ) % 1.0) * Art.TAU;
+                cThrash = in * (0.30f + 0.70f * w);
+                pose(cThrashPh, w, in);
+                roll = (float) Math.sin(cThrashPh - 0.9f) * 0.55f * cThrash;
+                cOpen *= 1f - 0.20f * w * (0.5f + 0.5f * (float) Math.cos(cThrashPh * 2));
+                cPh += (float) (DragonWing.swayCycles(cQ) * 2.2); // 翅膀跟着越扑越急
+            } else if (cQ < form) { // 抽搐：每一两帧换一个姿势，乱跳、拧、挤扁拉长
+                float v = (cQ - seize) / (form - seize), q = (float) Math.floor(d.t * 100);
+                cThrash = 1.15f;
+                cThrashPh = Bolt.hash(q, 7.3f) * Art.TAU;
+                gX = (Bolt.hash(q, 1.1f) - 0.5f) * (30f + 18f * v);
+                gY = (Bolt.hash(q, 2.2f) - 0.5f) * (18f + 10f * v);
+                gRot = (((int) q & 1) == 0 ? 1f : -1f) * (0.08f + 0.20f * Bolt.hash(q, 3.3f));
+                gSx = 1f + (Bolt.hash(q, 4.4f) - 0.5f) * 0.36f;
+                gSy = 1f / gSx;
+                roll = (Bolt.hash(q, 5.5f) - 0.5f) * 1.2f;
+                cOpen *= 0.72f + 0.30f * Bolt.hash(q, 6.6f);
+            } else { // 化形：往心口一收，身子从翼尖往里化掉
+                float z = (cQ - form) / (1 - form), e = z * z, q = (float) Math.floor(d.t * 100);
+                cThrash = 1f - z;
+                cThrashPh = z * 3f * Art.TAU;
+                gX = (Bolt.hash(q, 1.1f) - 0.5f) * 12f * (1 - z);
+                gSx = lerp(1.04f, 0.24f, e);
+                gSy = lerp(1f, 1.22f, e);
+                cool = lerp(0.10f, 1f, clamp(z * 1.15f, 0f, 1f));
+                float s2 = clamp((z - 0.72f) / 0.28f, 0f, 1f);
+                alphaK *= 1f - s2 * s2;
+                k *= 1f - 0.12f * e;
+                cOpen *= lerp(0.85f, 0.45f, e);
+            }
         }
-        cCool = ex;
+        cCool = cool;
         cAlpha = alphaK;
         cK = k;
         if (alphaK <= 0.01f) return;
-        cPh = (float) (d.wingPh % (Math.PI * 2));
         cPower = DragonWing.power(cPh - 0.35f) * (1f - ex);
         cBob = DragonWing.bob(cPh) * cOpen;
+        float keep = cBank;
+        cBank = clamp(cBank + roll, -1f, 1f); // 摆动时整个身子跟着左右侧滚（只影响这一帧的网格）
         solveWings();
         if (cPower > 0.12f) {
             DragonWing.solve(1, cPh - 0.34f, cOpen, cBank, gR, null);
             DragonWing.solve(-1, cPh - 0.34f, cOpen, cBank, gL, null);
         }
         buildSpine(t);
+        cBank = keep;
         placeEyes();
+    }
+
+    /** 摆动阶段的整体姿势（ph = 摆动相位，w = 摆动阶段进度，in = 起手的缓入） */
+    private void pose(float ph, float w, float in) {
+        float sn = (float) Math.sin(ph), co = Math.abs((float) Math.cos(ph));
+        gX = sn * (8f + 30f * w) * in;
+        gY = -Math.abs(sn) * 5f * w * in;
+        gRot = sn * (0.05f + 0.27f * w) * in;
+        gSx = 1f + 0.07f * w * co * in;
+        gSy = 1f - 0.05f * w * co * in;
     }
 
     /** 龙脊网格上贴图像素 (sx, sy) 这一点现在在哪（双线性插值），再套上 draw() 里的那套变换 */
@@ -252,10 +283,13 @@ final class DragonArt {
         int a = (r * (SC + 1) + k) * 2, b = a + 2, c = a + (SC + 1) * 2, e = c + 2;
         float px = lerp(lerp(spine[a], spine[b], u), lerp(spine[c], spine[e], u), v);
         float py = lerp(lerp(spine[a + 1], spine[b + 1], u), lerp(spine[c + 1], spine[e + 1], u), v);
-        float ang = cBank * 0.15f + cSwR, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang), K = cK * DragonWing.BIG;
+        float ang = cBank * 0.15f, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang), K = cK * DragonWing.BIG;
         float rx = px * cs - (py + 8) * sn, ry = px * sn + (py + 8) * cs - 8;
-        out[0] = cSwX + rx * K;
-        out[1] = (ry + 24) * K - 24 + cBob;
+        float ax = rx * K, ay = (ry + 24) * K - 24;
+        // 整体姿势：绕身体中心 (0, -24) 先挤压、再偏转
+        float c2 = (float) Math.cos(gRot), s2 = (float) Math.sin(gRot), qx = ax * gSx, qy = (ay + 24) * gSy;
+        out[0] = gX + qx * c2 - qy * s2;
+        out[1] = gY + qx * s2 + qy * c2 - 24 + cBob;
     }
 
     private void placeEyes() {
@@ -276,7 +310,7 @@ final class DragonArt {
      */
     private float tailAngle(float u, float t, float follow) {
         float a = (float) Math.sin(t * 6.1f - u * 4.6f) * (0.14f + 0.60f * u) + (float) Math.sin(t * 3.3f + 1.7f - u * 2.1f) * 0.17f * u;
-        if (cThrash > 0) a += cThrash * (0.25f + 0.85f * u) * (float) Math.sin(cThrashPh - u * 2.8f);
+        if (cThrash > 0) a += cThrash * (0.30f + 0.90f * u) * (float) Math.sin(cThrashPh - u * 2.8f); // 退场：整条尾巴跟着猛抽
         float beat = t / 2.3f + 0.35f, w = beat - (float) Math.floor(beat);
         if (w < 0.34f) {
             float x = (u - (w / 0.34f * 1.45f - 0.18f)) / 0.18f;
@@ -320,6 +354,8 @@ final class DragonArt {
                 baseY = cy;
             } else if (y0 < neckY) {
                 dx = (neckY - y0) * (cBank * 0.20f + 0.018f * (float) Math.sin(t * 2.6f)); // 颈：往飞的方向探
+                float h = (neckY - y0) / 60f; // 退场时头颈和胯反着甩，整条身子拧成 S 形
+                if (cThrash > 0) dx += cThrash * (10f * h + 9f * h * h) * (float) Math.sin(cThrashPh + 1.5f);
             }
             for (int k = 0; k <= SC; k++) {
                 float x0 = ((float) SP_W * k / SC - axisX[r]) * DragonWing.S * axisCos[r];
@@ -351,9 +387,13 @@ final class DragonArt {
         float a = clamp(ga0 * cAlpha, 0f, 1f);
         p.ga = a;
         c.save();
-        c.translate(x + cSwX, y + cBob);
+        c.translate(x + gX, y + gY + cBob);
+        c.rotate(deg(gRot), 0, -24);
+        c.scale(gSx, gSy, 0, -24);
         c.scale(cK * DragonWing.BIG, cK * DragonWing.BIG, 0, -24);
-        c.rotate(deg(cBank * 0.15f + cSwR), 0, -8);
+        c.rotate(deg(cBank * 0.15f), 0, -8);
+
+        if (cQ > 0 && cQ < C.DRAGON_FORM_AT) ghosts(c, a);
 
         // 1. 投在背景上的龙影：看得出翼形，边缘微微化开；抬翼时远、压翼时贴近，拍一下影子就扑一下
         float h = 1f + 0.34f * DragonWing.flap(cPh), sa = a * 0.56f * clamp(1f - 1.6f * cCool, 0f, 1f);
@@ -381,6 +421,7 @@ final class DragonArt {
 
         // 4. 龙首、躯干、尾（瞳光和尾迹由 CometArt.drawEyes 接着画）
         drawSpine(c, t, a);
+        if (cQ >= C.DRAGON_SEIZE_AT) convulse(d, a, ga0);
 
 
         // 5. 退场：余烬归流，心口那团火越聚越亮，最后一缩——小海星从里面弹出来
@@ -397,6 +438,60 @@ final class DragonArt {
         }
         c.restore();
         p.ga = ga0;
+    }
+
+    /** 摆动和抽搐时拖在身后的残影：同一份网格，按落后几拍的姿势再画几遍淡的 */
+    private void ghosts(Canvas c, float a) {
+        float seize = (float) C.DRAGON_SEIZE_AT;
+        float w = clamp(cQ / seize, 0f, 1f), k = clamp((cQ - 0.08f) / 0.30f, 0f, 1f);
+        if (k <= 0) return;
+        for (int i = 3; i >= 1; i--) {
+            float dx, dr;
+            if (cQ < seize) {
+                float ph = cThrashPh - i * 0.62f;
+                dx = (float) Math.sin(ph) * (8f + 30f * w) - gX;
+                dr = (float) Math.sin(ph) * (0.05f + 0.27f * w) - gRot;
+            } else {
+                float q = (float) Math.floor(lastT * 100) - i * 3;
+                dx = (Bolt.hash(q, 1.1f) - 0.5f) * 44f - gX;
+                dr = (Bolt.hash(q, 3.3f) - 0.5f) * 0.46f - gRot;
+            }
+            float ga = a * k * (0.34f - 0.08f * i);
+            c.save();
+            c.translate(dx / (cK * DragonWing.BIG), 0);
+            c.rotate(deg(dr), 0, -24);
+            wingFx.drawPlain(c, ItemArt.dragonWing, wR, ember, ga);
+            wingFx.drawPlain(c, ItemArt.dragonWing, wL, ember, ga);
+            spineFx.drawPlain(c, ItemArt.dragonSpine, spine, null, ga);
+            c.restore();
+        }
+    }
+
+    /** 抽搐和化形时身上乱窜的金色电弧、一下一下炸亮的心口 */
+    private void convulse(Hero d, float a, float ga0) {
+        float seize = (float) C.DRAGON_SEIZE_AT, form = (float) C.DRAGON_FORM_AT;
+        float v = clamp((cQ - seize) / (form - seize), 0f, 1f), q = (float) Math.floor(d.t * 90);
+        arcs.rewind();
+        int n = 4 + (int) (5 * v);
+        for (int i = 0; i < n; i++) {
+            float ang = Bolt.hash(q + i * 7.1f, 2.7f) * Art.TAU, r0 = 10 + 30 * Bolt.hash(q + i, 6.1f), r1 = r0 + 45 + 70 * Bolt.hash(q + i, 3.9f);
+            float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang) * 0.8f;
+            float x = ca * r0, y = HEART_Y + sa * r0;
+            arcs.moveTo(x, y);
+            for (int j = 1; j <= 6; j++) {
+                float u = j / 6f, off = (Bolt.hash(q + i * 11 + j, 9.7f) - 0.5f) * 20f * (j < 6 ? 1 : 0.3f);
+                arcs.lineTo(ca * lerp(r0, r1, u) - sa * off, HEART_Y + sa * lerp(r0, r1, u) + ca * off);
+            }
+        }
+        p.ga = ga0;
+        if (flashGlow == null)
+            flashGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe8, 0xc0ffd872, 0x50d89a20, 0x00d89a20}, new float[]{0, 0.22f, 0.6f, 1});
+        float beat = Bolt.hash(q, 4.2f);
+        if (cCool < 0.5f) p.glowCircle(0, HEART_Y, 46 + 40 * beat + 30 * v, flashGlow, (0.30f + 0.45f * beat) * a);
+        float fade = 1f - clamp((cCool - 0.4f) / 0.5f, 0f, 1f);
+        p.stroke(arcs, Pen.rgba(0x8a5400, 0.70f * fade * a), 4.2f);
+        p.stroke(arcs, Pen.rgba(0xfff0b0, 0.95f * fade * a), 1.5f);
+        p.ga = a;
     }
 
     /** 转头时眼睛的横移（和 buildSpine 里颈部一致） */
@@ -433,6 +528,12 @@ final class DragonArt {
 
     float cool() {
         return cCool;
+    }
+
+    /** 瞳光尾迹还剩多少：退场一开始摆动就很快收掉（眼缝本身留着） */
+    float trail() {
+        float u = clamp(cQ / 0.30f, 0f, 1f);
+        return 1f - u * u * (3f - 2f * u);
     }
 
     private void uniforms(RuntimeShader s, float t, float a, float sx, float sy, float burn0, float burnK, float mir, float tx, float ty) {

@@ -51,6 +51,12 @@ public final class Snd {
             DEER = 77, // 灵鹿长鸣
             BOSS_REWIND = 78, // 旧日支配者二阶段：烟雾倒流时的悬疑片倒放小提琴（涨上去、在睁眼那一刻咔地切断）
             BOSS_LAUGH2 = 79, // 旧日支配者二阶段正式登场：低沉、从容、神秘的轻笑
-            RAIN = 80; // 雨天场景的雨声：一段首尾相接的循环（只由界面层播放，不走游戏事件）
-    public static final int COUNT = 81;
+            RAIN = 80, // 雨天场景的雨声：一段首尾相接的循环（只由界面层播放，不走游戏事件）
+            SANDWIND = 81, // 大漠场景舒缓的风声：同样是循环，只由界面层播放
+            ABYSS = 82, // 深渊来客·死寂：水忽然静得发闷
+            ABYSS_SURGE = 83, // 暗流猛地涌来 + 触手甩进画面 + 深处的长吟
+            ABYSS_BEAT = 84, // 那个躯体的心跳
+            ABYSS_JOLT = 85, // 猛地收紧：尖锐的一记
+            ABYSS_PULL = 86; // 一起抽回深处
+    public static final int COUNT = 87;
 }

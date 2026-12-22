@@ -25,7 +25,8 @@ public final class Sim {
             "blood", "zap", "thunder", "chest", "curse", "doom", "crumble", "chest_plain", "blood_out", "blood_end", "blood_bolt", "blink", "blink_land", "dragon_charge", "dragon_out", "theme", "meteor",
             "gaze", "dino", "dinojump", "boss_roar", "boss_hit", "boss_warn", "boss_beam", "boss_slam", "boss_die", "hurt",
             "lava_spear", "lava_slash", "lava_volley", "lava_ult", "ult_boom", "ink_cleave", "za_warudo", "burn", "gaze_fear",
-            "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer", "boss_rewind", "boss_laugh2"};
+            "impact", "boss_laugh", "dew", "wind", "sprout", "bloom", "vine", "whip", "boing", "deer", "boss_rewind", "boss_laugh2",
+            "rain", "sandwind", "abyss", "abyss_surge", "abyss_beat", "abyss_jolt", "abyss_pull"};
 
     public static void main(String[] args) {
         if (args.length > 0 && args[0].equals("trace")) {
@@ -1295,11 +1296,35 @@ public final class Sim {
                 hover(g);
                 saw |= g.gazeT >= 0;
                 ended |= was && g.gazeT < 0;
-                for (int k = 0; k < g.nEvents; k++) sound |= g.events[k] == Snd.GAZE;
+                for (int k = 0; k < g.nEvents; k++) sound |= g.events[k] == (th == C.TH_SEA ? Snd.ABYSS : Snd.GAZE);
                 g.nEvents = 0;
             }
             if ((th != C.TH_NIGHT) != saw || saw != sound) fails.add("凝视彩蛋出现得不对：场景 " + th + " " + saw);
             if (saw && !ended) fails.add("凝视应该会结束");
+        }
+        // 深渊来客：按时间表发声（心跳 / 暗流 / 收紧 / 抽回各就各位），演满 Abyss.T 秒；暗流涌到时有一小段慢动作
+        {
+            g = bare(45);
+            g.theme = g.themeFrom = C.TH_SEA;
+            g.gazeT = 0;
+            int beats = 0, surge = 0, jolt = 0, pull = 0;
+            double played = 0, minRate = 1;
+            for (int i = 0; i < 20 * 120 && g.gazeT >= 0; i++) {
+                hover(g);
+                if (g.gazeT >= 0) played = g.gazeT;
+                minRate = Math.min(minRate, g.timeScale);
+                for (int k = 0; k < g.nEvents; k++) {
+                    if (g.events[k] == Snd.ABYSS_BEAT) beats++;
+                    if (g.events[k] == Snd.ABYSS_SURGE) surge++;
+                    if (g.events[k] == Snd.ABYSS_JOLT) jolt++;
+                    if (g.events[k] == Snd.ABYSS_PULL) pull++;
+                }
+                g.nEvents = 0;
+            }
+            if (beats != Abyss.BEATS.length - 1 || surge != 1 || jolt != 1 || pull != 1)
+                fails.add("深渊来客的节拍不对：心跳 " + beats + " 暗流 " + surge + " 收紧 " + jolt + " 抽回 " + pull);
+            if (Math.abs(played - Abyss.T) > 0.1) fails.add("深渊来客应该演满 " + Abyss.T + " 秒：" + played);
+            if (!(minRate < 0.6)) fails.add("暗流涌到时应该有一下慢动作：" + minRate);
         }
         // 凝视彩蛋不限次数、间隔随机：深空里连续玩 10 分钟，演了很多次，每次间隔不一样
         g = bare(443);
@@ -1383,12 +1408,12 @@ public final class Sim {
             while (g.scoreAtY(g.topY) < fs + 3000) g.genRow();
             if (!g.hasItem(I_ORB)) fails.add("飞完以后应该补上水晶球：" + item);
         }
-        // 睁开的眼睛看见飞龙 / 血遁：受惊，然后隐去
-        for (int item : new int[]{I_DRAGON, I_BLOOD}) {
+        // 睁开的眼睛（深海：那个躯体）看见飞龙 / 血遁：受惊，然后隐去
+        for (int item : new int[]{I_DRAGON, I_BLOOD, -I_DRAGON}) {
             g = bare(44);
-            g.theme = g.themeFrom = C.TH_SPACE;
+            g.theme = g.themeFrom = item < 0 ? C.TH_SEA : C.TH_SPACE;
             g.gazeT = 1.5;
-            g.debugGive(item);
+            g.debugGive(Math.abs(item));
             g.hitStop = 0; // 跳过涟漪的冲击定帧
             boolean scared = false, sting = false;
             for (int i = 0; i < 6 * 120; i++) {

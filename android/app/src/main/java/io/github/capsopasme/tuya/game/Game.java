@@ -89,6 +89,8 @@ public final class Game {
     /** 凝视的眼睛看见飞龙 / 血遁后的惊恐秒数（-1 = 还没被吓到），以及吓到它的是不是血遁 */
     public double gazeFearT = -1;
     public boolean gazeFearBlood;
+    /** 这一次凝视的随机种子：深海那出戏靠它定从哪边来、几根触手 */
+    public int gazeSeed;
     private double gazeCd;
 
     // 岩浆末世
@@ -887,7 +889,7 @@ public final class Game {
                 double outT = bl ? C.BLOOD_OUT_T : C.DRAGON_OUT_T, outSlow = bl ? C.BLOOD_OUT_SLOW : C.DRAGON_OUT_SLOW;
                 if (st < burst) s = slow;
                 else if (st < burst + rel) s = lerp(slow, 1, smooth((st - burst) / rel));
-                if (left < outT) s = Math.min(s, lerp(1, outSlow, smooth(1 - left / outT)));
+                if (left < outT) s = Math.min(s, bl ? lerp(1, outSlow, smooth(1 - left / outT)) : DragonWing.outRate(1 - left / outT));
             }
             if (slowAfter > 0) {
                 slowAfter = Math.max(0, slowAfter - realDt);
@@ -905,6 +907,7 @@ public final class Game {
                         : lerp(0.06, 1, smooth((lt - 0.68) / (C.LAVA_ENTER_T - 0.68)));
                 s = Math.min(s, k);
             }
+            if (theme == C.TH_SEA && gazeT >= 0 && gazeFearT < 0) s = Math.min(s, Abyss.slow(gazeT)); // 暗流涌到的那一下
             // 墨还没散尽：放慢，别让人在看不清的时候掉下去
             if (inkT < C.INK_T) s = Math.min(s, lerp(0.2, 1, smooth((inkT - C.INK_HOLD) / (C.INK_T - C.INK_HOLD))));
             // 奥义起手刹那慢动作蓄力
@@ -1131,6 +1134,7 @@ public final class Game {
                     dragonOutFx();
                     sfx(Snd.DRAGON_OUT);
                 }
+                if (dragonOut && left > 0) dragonOutStep(dt, left);
             }
             if (blood) {
                 if (d.stateT >= C.BLOOD_BURST && d.stateT - dt < C.BLOOD_BURST) ripple(d.x, d.y - CENTER - camY, 0xff2a58); // 墨爆
@@ -2243,24 +2247,24 @@ public final class Game {
     }
 
     /**
-     * 化龙·聚气（慢动作约 1.6 真实秒）：药瓶在身上碎开（碎片和药水在慢放里缓缓飞散），四面八方的火焰先后不一地被吸进身体，
-     * 身子左右越摆越快、摆到头一下闪一下，接着抽搐、化成光；背后的龙影由画面那边逐渐显形。到点由 dragonBurstFx 接上“破身而出”。
+     * 化龙·聚气（慢动作约 1 真实秒）：药瓶在身上碎开（碎片和药水在慢放里缓缓飞散），四面八方的火焰先后不一地被吸进身体，
+     * 身子越烧越烫、三记越来越急的心跳光；背后的龙影由画面那边逐渐显形。到点由 dragonBurstFx 接上“破身而出”。
      */
     void dragonChargeFx(double x, double y) {
         double D = C.DRAGON_BURST;
-        burst(x, y, 12, 0, 0, TAU, 320, 620, 300, 1.4, 3, 5, 0.3, 0.45, 8, SH_SHARD, FXC13);
-        burst(x, y, 10, 0, 0, TAU, 260, 480, 240, 1.8, 3, 5, 0.25, 0.4, 8, SH_GOLD, FIRE_COLS);
-        for (int i = 0; i < 20; i++) {
-            double a = ((double) i / 20) * TAU + rnd() * 0.25;
+        burst(x, y, 12, 0, 0, TAU, 90, 260, 300, 1.4, 3, 5, 0.9, 1.3, 8, SH_SHARD, FXC13);
+        burst(x, y, 10, 0, 0, TAU, 70, 190, 240, 1.8, 3, 5, 0.6, 0.9, 8, SH_GOLD, FIRE_COLS);
+        for (int i = 0; i < 30; i++) {
+            double a = ((double) i / 30) * TAU + rnd() * 0.25;
             double r = 90 + rnd() * 90;
             double life = D * (0.4 + 0.5 * rnd());
             Fx f = newFx(Fx.PART);
             f.shape = i % 3 == 0 ? Fx.S_STAR : Fx.S_GOLD;
             f.x = x + Math.cos(a) * r;
             f.y = y + Math.sin(a) * r;
-            f.vx = (-Math.cos(a) * (r - 34)) / life; // 停在身子外缘，别糊在主角身上
-            f.vy = (-Math.sin(a) * (r - 34)) / life;
-            f.r = 2.2 + rnd() * 1.8;
+            f.vx = (-Math.cos(a) * r) / life;
+            f.vy = (-Math.sin(a) * r) / life;
+            f.r = 3 + rnd() * 2.6;
             f.rot = rnd() * TAU;
             f.vr = 8;
             f.col = FIRE_COLS[i % 4];
@@ -2269,25 +2273,26 @@ public final class Game {
             addFx(f);
         }
         glow(x, y, 80, 0xb07814, D + 0.05, 0);
-        // 火焰漩涡只留身后那一层，摆到最急、开始抽搐时正好收拢掉——别把身子的动作盖住
-        Fx v = newFx(Fx.VORT);
-        v.x = x;
-        v.y = y;
-        v.R = 82;
-        v.n = 4;
-        v.flat = 0.94;
-        v.col = 1; // 非 0 = 火焰配色
-        v.a0 = vortexPhase;
-        v.spin = 3.2;
-        v.life = D * C.DRAGON_SEIZE_AT + 0.04;
-        addFx(v);
-        vortexPhase += 1.7;
-        // 每摆到一头火光亮一下，越摆越密、越亮；化形那一下最亮
-        for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
-            double at = DragonWing.swayPeak(k) * C.DRAGON_SLOW;
-            glow(x + ((k & 1) == 0 ? 14 : -14), y, 46 + 6 * k, k > 5 ? 0xffd866 : 0xd69a24, 0.06, at);
+        // 火焰漩涡（和血铠的水墨漩涡同一套前后两层的画法，只是配色换成黑金 -> 古铜 -> 熔金 -> 白热）
+        for (int pass = 0; pass < 2; pass++) {
+            Fx v = newFx(pass == 0 ? Fx.VORT : Fx.VORTF);
+            v.x = x;
+            v.y = y;
+            v.R = 96;
+            v.n = 5;
+            v.flat = 0.94;
+            v.col = 1; // 非 0 = 火焰配色
+            v.a0 = vortexPhase;
+            v.spin = 3.2;
+            v.life = D + 0.04;
+            addFx(v);
         }
-        glow(x, y, 130, 0xffd866, D * (1 - C.DRAGON_FORM_AT) + 0.04, D * C.DRAGON_FORM_AT);
+        vortexPhase += 1.7;
+        // 三记心跳：每一下火光亮一圈，一次比一次亮
+        for (int i = 0; i < 3; i++) {
+            double at = D * (0.12 + 0.32 * i);
+            glow(x, y, 70 + 24 * i, i == 2 ? 0xffd866 : 0xd69a24, 0.2, at);
+        }
         flash = Math.max(flash, 0.12);
         flashCol = 0xd69a24;
     }
@@ -2300,13 +2305,13 @@ public final class Game {
         double u = clamp(d.stateT / C.DRAGON_BURST, 0, 1);
         outT = 0.05;
         double x = d.x, y = d.y - CENTER;
-        int n = 1 + (int) (u * 2);
+        int n = 1 + (int) (u * 3);
         for (int i = 0; i < n; i++) {
-            double a = rnd() * TAU, r = 70 + rnd() * 70, life = 0.1 + rnd() * 0.06;
-            part(rnd() < 0.3 ? Fx.S_STAR : Fx.S_GOLD, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * (r - 34) / life, -Math.sin(a) * (r - 34) / life,
-                    0, 0, 1.6 + rnd() * 1.4, 8, FIRE_COLS[(int) (rnd() * 4)], life);
+            double a = rnd() * TAU, r = 60 + rnd() * 70, life = 0.1 + rnd() * 0.06;
+            part(rnd() < 0.3 ? Fx.S_STAR : Fx.S_GOLD, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * r / life, -Math.sin(a) * r / life,
+                    0, 0, 2.4 + rnd() * 2, 8, FIRE_COLS[(int) (rnd() * 4)], life);
         }
-        shake = Math.max(shake, u < C.DRAGON_SEIZE_AT ? 0.6 + 3 * u * u : 5.5); // 抽搐起来整个画面跟着抖
+        shake = Math.max(shake, 1.5 + 4 * u * u);
     }
 
     /** 化龙·破身而出（聚气结束那一刻）：火环一圈圈炸开、龙吼、屏幕里的怪物全部震碎 */
@@ -2355,6 +2360,38 @@ public final class Game {
         roarBlast(x, y);
     }
 
+    /** 化龙·退场进行中：每摆到一头震一下、甩出几点火星；抽搐时画面跟着抖、火星乱迸；化形时光往心口收 */
+    private void dragonOutStep(double dt, double left) {
+        Hero d = dd;
+        double ex = clamp(1 - left / C.DRAGON_OUT_T, 0, 1), before = clamp(1 - (left + dt) / C.DRAGON_OUT_T, 0, 1);
+        double q = DragonWing.outProgress(ex), q0 = DragonWing.outProgress(before);
+        double x = d.x, y = d.y - CENTER;
+        if (q < C.DRAGON_SEIZE_AT) {
+            double c = DragonWing.swayCycles(q), c0 = DragonWing.swayCycles(q0);
+            if (Math.floor(c * 2 + 0.5) > Math.floor(c0 * 2 + 0.5)) { // 又摆到了一头
+                double w = q / C.DRAGON_SEIZE_AT, side = Math.sin(c * TAU) > 0 ? 1 : -1;
+                shake = Math.max(shake, 2 + 5 * w);
+                burst(x + side * (50 + 60 * w), y, 3 + (int) (4 * w), 0, side > 0 ? -0.9 : Math.PI - 0.9, side > 0 ? 0.9 : Math.PI + 0.9,
+                        90, 260, 200, 1.6, 2, 4, 0.12, 0.24, 8, SH_GOLD, FIRE_COLS);
+            }
+        } else if (q < C.DRAGON_FORM_AT) {
+            shake = Math.max(shake, 6.5);
+            outT -= dt;
+            if (outT <= 0) {
+                outT = 0.022;
+                burst(x, y, 3, 0, 0, TAU, 160, 420, 120, 1.6, 2, 4.5, 0.08, 0.18, 10, rnd() < 0.4 ? SH_SD : SH_GOLD, FIRE_COLS);
+            }
+        } else if (q0 < C.DRAGON_FORM_AT) { // 化形起手：几圈光从外往心口收
+            double life = C.DRAGON_OUT_T * (1 - ex);
+            glow(x, y, 190, 0xd99a22, life + 0.05, 0);
+            for (int i = 0; i < 22; i++) {
+                double a = TAU * i / 22 + rnd() * 0.2, r = 90 + rnd() * 80, lf = life * (0.6 + 0.4 * rnd());
+                part(i % 4 == 0 ? Fx.S_STAR : Fx.S_GOLD, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * r / lf, -Math.sin(a) * r / lf,
+                        0, 0, 2 + rnd() * 2, 8, FIRE_COLS[(int) (rnd() * 4)], lf);
+            }
+        }
+    }
+
     /** 化龙·退场收势开始：几圈暗橙的火环往外慢慢扩开 */
     void dragonOutFx() {
         Hero d = dd;
@@ -2376,7 +2413,7 @@ public final class Game {
         }
         double before = d.wingPh;
         d.wingPh = before + dt * DragonWing.speed(d.stateT, left);
-        if (DragonWing.crossed(before, d.wingPh, DragonWing.PH_TOP + 0.35)) sfx(Snd.DRAGONFLAP);
+        if (DragonWing.crossed(before, d.wingPh, DragonWing.PH_TOP + 0.35) && left > C.DRAGON_OUT_T) sfx(Snd.DRAGONFLAP); // 退场有自己的整段音效
         if (!DragonWing.crossed(before, d.wingPh, DragonWing.PH_POWER) || left < 0.5) return;
         boolean first = d.stateT < C.DRAGON_BURST + 0.7;
         shake = Math.max(shake, first ? 10 : 5);
@@ -4427,13 +4464,15 @@ public final class Game {
             return;
         }
         if (themeT < themeBusyT()) return;
+        boolean sea = theme == C.TH_SEA;
         if (gazeT < 0) {
             gazeFearT = -1;
             gazeCd -= dt;
             // 到点了也要等场上没有水晶球（已经摆在前面的球得先被拿走 / 滑出屏幕），彩蛋期间画面里不能有球
             if (gazeCd <= 0 && !hasItem(I_ORB) && !warp.isGate()) {
                 gazeT = 0;
-                sfx(Snd.GAZE);
+                gazeSeed = (int) (rnd() * 0x7fffffff);
+                sfx(sea ? Snd.ABYSS : Snd.GAZE);
             }
             return;
         }
@@ -4442,13 +4481,15 @@ public final class Game {
             gazeFearT += dt;
             done = gazeFearT >= C.GAZE_FEAR_T;
         } else {
+            double before = gazeT;
             gazeT += dt;
-            done = gazeT >= C.GAZE_T;
+            done = gazeT >= (sea ? Abyss.T : C.GAZE_T);
+            if (sea) abyssCues(before, gazeT);
             // 眼睛睁开以后看见化龙破身 / 血铠墨爆出来的主角：吓得瞳孔一缩，躲回黑暗里
             // 等破身 / 墨爆的强光散开（时间恢复正常）再反应，不然整段演出都糊在光里
             boolean dragon = dd.state == DRAGON && dd.stateT >= C.DRAGON_BURST + C.DRAGON_RELEASE;
             boolean blood = dd.state == BLOOD && dd.stateT >= C.BLOOD_BURST + C.BLOOD_RELEASE;
-            if ((dragon || blood) && gazeT >= C.GAZE_SEE_FROM && gazeT < C.GAZE_T - 1.6) {
+            if ((dragon || blood) && gazeT >= (sea ? Abyss.SURGE + 0.8 : C.GAZE_SEE_FROM) && gazeT < (sea ? Abyss.PULL - 0.3 : C.GAZE_T - 1.6)) {
                 gazeFearT = 0;
                 gazeFearBlood = blood;
                 sfx(Snd.GAZE_FEAR);
@@ -4459,6 +4500,15 @@ public final class Game {
             gazeFearT = -1;
             gazeCd = gazeNextCd(false);
         }
+    }
+
+    /** 深渊来客的声音和震动：按时间表一拍一拍地发（慢动作、暂停时也不会跑调） */
+    private void abyssCues(double before, double now) {
+        for (double at : Abyss.BEATS)
+            if (at != Abyss.JOLT && crossed(before, now, at)) sfx(Snd.ABYSS_BEAT);
+        if (crossed(before, now, Abyss.SURGE)) sfx(Snd.ABYSS_SURGE);
+        if (crossed(before, now, Abyss.JOLT)) sfx(Snd.ABYSS_JOLT);
+        if (crossed(before, now, Abyss.PULL)) sfx(Snd.ABYSS_PULL);
     }
 
     /** 下一次凝视彩蛋的等待秒数：不限次数、每次随机；偏短的间隔更常见，偶尔也会隔很久才来 */

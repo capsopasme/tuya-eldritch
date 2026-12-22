@@ -18,6 +18,7 @@ import java.util.List;
 
 import java.util.Locale;
 
+import io.github.capsopasme.tuya.game.Abyss;
 import io.github.capsopasme.tuya.game.Boss;
 import io.github.capsopasme.tuya.game.Bot;
 import io.github.capsopasme.tuya.game.C;
@@ -179,7 +180,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     private void goScreen(int s, boolean quiet) {
         ui.go(s, quiet);
-        if (s != Ui.PLAY) sfx.stopRain();
+        if (s != Ui.PLAY) sfx.stopAmbient();
         syncSensor();
         poke();
     }
@@ -478,12 +479,16 @@ final class GameView extends View implements Choreographer.FrameCallback {
             alpha = game.phase == Game.OVER ? 1 : (float) (acc / STEP);
             hap.begin();
             for (int i = 0; i < game.nEvents; i++) {
-                sfx.play(game.events[i]);
+                int ev = game.events[i];
+                if (ev == Snd.ABYSS_SURGE || ev == Snd.ABYSS_PULL) sfx.play(ev, (float) Math.cos(Abyss.dir(game.gazeSeed)));
+                else sfx.play(ev);
                 hap.add(game.events[i], game.dd.octoTier);
             }
             hap.end();
             game.nEvents = 0;
-            sfx.rain(game.theme == C.TH_RAIN && game.phase == Game.PLAY, dt);
+            // 环境声：雨天的雨、大漠的风（风声跟着画面里那阵大风起落）
+            int amb = game.phase != Game.PLAY ? -1 : game.theme == C.TH_RAIN ? Snd.RAIN : game.theme == C.TH_DESERT ? Snd.SANDWIND : -1;
+            sfx.ambient(amb, amb == Snd.SANDWIND ? Scene.desertGust(scene.clock) : 0f, dt);
             double d = game.score - shownScore;
             shownScore = Math.abs(d) < 0.5 ? game.score : shownScore + d * (1 - Math.exp(-dt * 16));
             if (game.phase == Game.OVER) {

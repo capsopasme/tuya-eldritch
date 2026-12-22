@@ -36,6 +36,11 @@ import io.github.capsopasme.tuya.game.Jade;
 
 /** 整个游戏场景的绘制。每帧在 UI 线程录制一次显示列表，真正的光栅化在 RenderThread 上由 GPU 完成。 */
 public final class Scene {
+    /** 大漠那阵大风此刻的力度 0..1：界面层用它推风声 */
+    public static float desertGust(double clock) {
+        return DesertArt.gust(clock);
+    }
+
     public final Pen pen = new Pen();
     public final View2 v = new View2();
     final Sprites sprites = new Sprites();
@@ -49,6 +54,7 @@ public final class Scene {
     private final SlimeSplash slimeSplash = new SlimeSplash();
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
+    private final AbyssLens lens = new AbyssLens();
 
     public void initResources(android.content.res.Resources res) {
         eldritch.initResources(res);
@@ -124,6 +130,7 @@ public final class Scene {
         waves.prewarm();
         warpArt.prewarm();
         haze.prewarm();
+        themes.visitor.build(); // 深海彩蛋的几张贴图要画几十毫秒，别等它登场那一帧才画
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -1609,6 +1616,20 @@ public final class Scene {
                 if (killSh > sh) sh = killSh;
             }
         }
+        // 深海彩蛋“深渊来客”：暗流涌到时背景猛地虚焦、切变，主角照旧清晰
+        float aBlur = 0, aShear = 0, aAmp = 0, aRing = -1;
+        if (g.theme == C.TH_SEA && g.gazeT >= 0 && g.themeT >= g.themeDur) {
+            float at = (float) g.gazeT, af = (float) g.gazeFearT;
+            aBlur = AbyssArt.blur(at, af);
+            aShear = AbyssArt.shear(at, af);
+            aRing = AbyssArt.ring(at);
+            aAmp = AbyssArt.ringAmp(at, af);
+            if (!frozen) sh = Math.max(sh, AbyssArt.shake(at, af));
+            if (aBlur > 0.02f && aBlur * 0.7f > focusSpot) {
+                focusSpot = aBlur * 0.7f;
+                focusRimCol = 0xff46ffe0;
+            }
+        }
         float shx = 0, shy = 0;
         if (sh > 0) {
             if (focusBlur > 0.05f) {
@@ -1648,10 +1669,18 @@ public final class Scene {
         } else if (blur31Obj != null && Build.VERSION.SDK_INT >= 31) {
             ((Blur31) blur31Obj).clearEffect();
         }
+        boolean lensBg = false;
+        if (!blurBg && (aBlur > 0.02f || Math.abs(aShear) > 0.002f || aAmp > 0.02f)) {
+            Canvas lc = lens.begin(c);
+            if (lc != null) {
+                bc = lc;
+                lensBg = true;
+            }
+        }
         // 飞龙的双瞳尾迹：高温把背后这一层画面烤得扭起来
         boolean hazeBg = false;
         comet.haze(haze, g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), cam, g.t - (1 - a) * g.lastDt);
-        if (!blurBg) {
+        if (!blurBg && !lensBg) {
             Canvas hc = haze.begin(c);
             if (hc != null) {
                 bc = hc;
@@ -1678,7 +1707,7 @@ public final class Scene {
             enterLogical(bc);
             meteorSky(bc, g, cam);
             if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
-                    (float) g.gazeFearT, g.gazeFearBlood);
+                    (float) g.gazeFearT, g.gazeFearBlood, g.gazeSeed);
             bc.save();
             bc.translate(shx, shy);
             bc.clipRect(0, 0, v.W, v.H);
@@ -1799,6 +1828,12 @@ public final class Scene {
         } finally {
             if (blurBg) {
                 ((Blur31) blur31Obj).endAndDraw(c, blurPx);
+                p.c = c;
+            } else if (lensBg) {
+                // 水纹从躯体那边扩开
+                float cxp = v.ox + themes.visitor.sourceX() * v.s, cyp = v.oy + themes.visitor.sourceY() * v.s;
+                float reach = (float) Math.hypot(themes.visitor.sourceX() - 160, themes.visitor.sourceY() - v.H * 0.46f) * v.s;
+                lens.end(c, aBlur * 4.6f * v.s, aShear, cxp, cyp, reach * (0.35f + 1.5f * Math.max(0, aRing)), aAmp * 11f * v.s, (float) clock);
                 p.c = c;
             } else if (hazeBg) {
                 haze.end(c, v, (float) clock);

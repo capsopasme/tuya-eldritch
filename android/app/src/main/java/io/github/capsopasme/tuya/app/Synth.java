@@ -601,8 +601,73 @@ final class Synth {
         return pcm;
     }
 
+    /** 大漠风声循环的长度（秒）：解码后约 0.86MB，在 SoundPool 单个采样 1MB 的上限之内 */
+    static final int WIND_SEC = 10;
+
+    /**
+     * 舒缓的风声：很低的风底 + 两道缓缓游走的“呼——呜——”（带通噪声，中心频率慢慢起落）+ 一点沙粒掠过的细响。
+     * 所有起伏都按循环长度取整数个周期，多生成的 1 秒尾巴等功率叠回开头，接缝处听不出来。
+     * 每 8 秒一次的大风由播放端跟着画面推音量和音高（见 Sfx.ambient）。
+     */
+    private short[] windLoop() {
+        int n = WIND_SEC * SR, x = SR, m = n + x;
+        // 四层分开生成、各自归一后再按比例混：风底 / 低一道的“呼” / 高一道的“呜” / 沙响
+        float[][] a = new float[4][m];
+        long s = 0x2545F4914F6CDD1DL;
+        double brown = 0, body = 0, floor = 0, low1 = 0, band1 = 0, low2 = 0, band2 = 0, prev = 0, hiss = 0, sand = 0;
+        double kBody = 1 - Math.exp(-2 * Math.PI * 320 / SR), kFloor = 1 - Math.exp(-2 * Math.PI * 130 / SR);
+        for (int i = 0; i < m; i++) {
+            s ^= s << 13;
+            s ^= s >>> 7;
+            s ^= s << 17;
+            double w = ((s >>> 11) * 0x1.0p-53) * 2 - 1;
+            double t = 2 * Math.PI * i / n;
+            // 状态变量带通：中心频率随时间慢慢游走
+            double k1 = 2 * Math.sin(Math.PI * (390 + 100 * Math.sin(t * 2) + 45 * Math.sin(t * 5 + 1.3)) / SR);
+            low1 += k1 * band1;
+            band1 += k1 * (w - low1 - band1 / 3.0);
+            double k2 = 2 * Math.sin(Math.PI * (760 + 180 * Math.sin(t * 3 + 2.1) + 55 * Math.sin(t * 7)) / SR);
+            low2 += k2 * band2;
+            band2 += k2 * (w - low2 - band2 / 7.0);
+            brown = brown * 0.99 + w * 0.08;
+            body += (brown - body) * kBody;
+            floor += (body - floor) * kFloor; // 去掉听不见的次低频（不然白占响度）
+            hiss += (w - prev - hiss) * 0.5;
+            prev = w;
+            sand += (hiss - sand) * 0.3;
+            double a1 = 0.72 + 0.28 * Math.sin(t * 2 - 0.5);
+            double a2 = 0.5 + 0.5 * Math.sin(t * 3 + 0.9);
+            a[0][i] = (float) (body - floor);
+            a[1][i] = (float) (band1 * a1);
+            a[2][i] = (float) (band2 * (0.2 + a2 * a2));
+            a[3][i] = (float) (sand * (0.3 + a2));
+        }
+        double[] mix = {0.55, 1.0, 0.42, 0.16};
+        float[] sum = new float[m];
+        for (int k = 0; k < 4; k++) {
+            double e = 0;
+            for (int i = 0; i < m; i++) e += (double) a[k][i] * a[k][i];
+            double g = mix[k] / Math.max(1e-9, Math.sqrt(e / m));
+            for (int i = 0; i < m; i++) sum[i] += (float) (a[k][i] * g);
+        }
+        float[] out = new float[n];
+        double sq = 0;
+        for (int i = 0; i < n; i++) {
+            if (i < x) {
+                double u = (double) i / x;
+                out[i] = (float) (sum[i] * Math.sin(u * Math.PI / 2) + sum[n + i] * Math.cos(u * Math.PI / 2));
+            } else out[i] = sum[i];
+            sq += (double) out[i] * out[i];
+        }
+        double gain = 0.09 / Math.max(1e-9, Math.sqrt(sq / n));
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) pcm[i] = (short) Math.round(softClip(out[i] * gain) * 32767);
+        return pcm;
+    }
+
     short[] render(int id) {
         if (id == Snd.RAIN) return rainLoop();
+        if (id == Snd.SANDWIND) return windLoop();
         bufLen = SR / 2;
         if (buf.length < bufLen) buf = new float[bufLen];
         else java.util.Arrays.fill(buf, 0, bufLen, 0f);
@@ -789,51 +854,57 @@ final class Synth {
                 break;
             }
             case Snd.DRAGON_CHARGE: {
-                // 化龙·聚气（慢动作约 1.6 秒）：玻璃碎 -> 身子左右越摆越快（每摆到一头“呼”一下加一记心跳）-> 抽搐（一串急促的咯咯震颤）
-                // -> 一道往上拉的尖啸，接龙吼
-                double total = C.DRAGON_INTRO_REAL, seize = total * C.DRAGON_SEIZE_AT, form = total * C.DRAGON_FORM_AT;
+                // 化龙·聚气（慢动作约 1 秒）：玻璃碎 -> 火焰被吸进来（气流越拉越高）+ 噼啪的火星越来越密 -> 低频嗡鸣和越来越急的心跳，
+                // 最后一小截全部往上拱，等着龙吼
                 noise(0.1, 0.14, 6000, 0);
                 tone(SINE, 1600, 140, 0.2, 0.1, 0.02);
-                pad(55, total, 0.14, 0, total - 0.1);
-                pad(82.41, total, 0.09, 0.05, total - 0.1);
-                pad(110, total, 0.05, 0.1, total - 0.1);
-                swell(total - 0.08, 0.16, 180, 1900, 0.04, 0.94, 1.4);
-                for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
-                    double at = DragonWing.swayPeak(k);
-                    swell(0.16, 0.12 + 0.012 * k, 500 + 90 * k, 1500 + 260 * k, Math.max(0, at - 0.1), 0.6, 1.6);
-                    tone(SINE, 75 + 3 * k, 38, 0.14, 0.3 + 0.04 * k, at);
-                    noise(0.05, 0.12 + 0.014 * k, 340, at);
+                pad(55, 1.05, 0.15, 0, 0.95);
+                pad(82.41, 1.05, 0.1, 0.05, 0.95);
+                pad(110, 1.05, 0.06, 0.1, 0.95);
+                swell(1.0, 0.2, 180, 1900, 0.04, 0.92, 1.4);
+                swell(0.8, 0.08, 1800, 5400, 0.2, 0.92, 2);
+                for (int i = 0; i < 22; i++) {
+                    double u = i / 21.0;
+                    double t = 0.12 + 0.86 * (1 - Math.pow(1 - u, 1.8));
+                    noise(0.03, 0.08 + 0.16 * u, 5200, t);
+                    tone(SINE, 1200 + 1400 * u, 500, 0.03, 0.025 + 0.03 * u, t);
                 }
-                int n = 14;
-                for (int i = 0; i < n; i++) {
-                    double at = seize + (form - seize) * i / n;
-                    noise(0.022, 0.16 + 0.012 * i, i % 2 == 0 ? 5200 : 2200, at);
-                    tone(SAW, (i % 2 == 0 ? 210 : 150) + 16 * i, 80, 0.03, 0.07 + 0.006 * i, at);
+                double[] beats = {0.08, 0.42, 0.75, 0.9, 0.96};
+                for (int i = 0; i < beats.length; i++) {
+                    double v = 0.4 + 0.08 * i;
+                    tone(SINE, 75, 38, 0.2, v, beats[i]);
+                    tone(SINE, 150, 70, 0.12, v * 0.5, beats[i]);
+                    noise(0.07, v * 0.45, 320, beats[i]);
                 }
-                tone(SAW, 110, 700, total - seize, 0.07, seize);
-                tone(SINE, 420, 2600, total - form + 0.06, 0.1, form - 0.04);
-                swell(total - form + 0.06, 0.14, 1800, 7000, form - 0.04, 0.9, 1.2);
+                tone(SAW, 110, 440, 0.3, 0.1, 0.74);
                 reverb(0.24, 1.4);
                 edges(0.002, 0.08);
                 break;
             }
             case Snd.DRAGON_OUT: {
-                // 化龙·退场（慢动作约 1.4 秒）：低沉的吐息一路往下沉 + 三下越来越慢的翅膀 + 渐稀的火星噼啪，最后火星聚回来的一声轻响
-                swell(1.4, 0.18, 1700, 150, 0, 0.1, 1.2);
-                pad(65.41, 1.4, 0.12, 0, 0.3);
-                pad(98, 1.4, 0.06, 0.05, 0.3);
-                double[] wb = {0.12, 0.6, 1.15};
-                for (int i = 0; i < wb.length; i++) {
-                    double v = 0.3 - 0.06 * i;
-                    noise(0.3, v, 360, wb[i]);
-                    tone(SINE, 85, 42, 0.3, v * 0.7, wb[i]);
+                // 化龙·退场（慢动作约 2.2 秒）：身子越摆越快（每摆到一头“呼”地扫过一下、闷响越来越重）-> 抽搐（一串急促的咯咯震颤）
+                // -> 化形（一道往下收的长吸气，末尾一声清亮的钟）
+                double total = DragonWing.outReal(), seize = total * C.DRAGON_SEIZE_AT, form = total * C.DRAGON_FORM_AT;
+                pad(65.41, total, 0.12, 0, 0.4);
+                pad(98, total, 0.06, 0.05, 0.4);
+                swell(seize, 0.07, 200, 900, 0, 0.9, 1.3);
+                for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
+                    double at = DragonWing.swayPeak(k);
+                    swell(0.17, 0.13 + 0.014 * k, 420 + 80 * k, 1300 + 240 * k, Math.max(0, at - 0.11), 0.6, 1.6);
+                    tone(SINE, 72 + 4 * k, 38, 0.15, 0.24 + 0.035 * k, at);
+                    noise(0.06, 0.12 + 0.014 * k, 340, at);
                 }
-                for (int i = 0; i < 16; i++) {
-                    double u = i / 15.0;
-                    noise(0.025, 0.18 * (1 - 0.7 * u), 5800, 0.05 + 1.15 * u * u * 0.6 + 0.5 * u);
+                int n = 17;
+                for (int i = 0; i < n; i++) {
+                    double at = seize + (form - seize) * i / n;
+                    noise(0.022, 0.15 + 0.01 * i, i % 2 == 0 ? 5200 : 2000, at);
+                    tone(SAW, (i % 2 == 0 ? 230 : 160) + 14 * i, 80, 0.03, 0.06 + 0.005 * i, at);
                 }
-                tone(SINE, 660, 1500, 0.16, 0.08, 1.28);
-                bell(BELL_CELESTA, 1046.5, 0.8, 0.08, 1.32);
+                tone(SAW, 130, 620, form - seize, 0.06, seize);
+                tone(SINE, 2400, 320, total - form, 0.09, form);
+                swell(total - form, 0.16, 6500, 500, form, 0.25, 1.2);
+                tone(SINE, 660, 1500, 0.16, 0.08, total - 0.1);
+                bell(BELL_CELESTA, 1046.5, 0.8, 0.09, total - 0.06);
                 reverb(0.22, 1.2);
                 edges(0.002, 0.08);
                 break;
@@ -1058,6 +1129,81 @@ final class Synth {
                 edges(0.002, 0.08);
                 break;
             }
+            case Snd.ABYSS:
+                // 深渊来客·死寂：耳朵像忽然进了水——一层很低的嗡鸣慢慢顶上来，几缕细泡（鱼群惊散）
+                pad(46.25, 1.5, 0.16, 0, 0.9);
+                pad(49, 1.4, 0.09, 0.1, 0.9);
+                pad(233.1, 1.5, 0.050, 0.15, 1.0); // 手机喇叭放不出超低频，上面叠一对拧着的中音
+                pad(246.9, 1.4, 0.040, 0.3, 1.0);
+                growl(232, 176, 1.3, 0.050, 0.55, 3.5, 2.2);
+                swell(1.2, 0.09, 220, 900, 0, 0.9, 2.5);
+                for (int i = 0; i < 16; i++) {
+                    double at = 0.34 + i * 0.026 + (i * 7 % 5) * 0.012;
+                    tone(SINE, 900 + (i * 397 % 900), 1900 + (i * 211 % 900), 0.035, 0.030, at);
+                }
+                swell(0.45, 0.07, 1800, 600, 0.36, 0.3, 1.2);
+                reverb(0.35, 1.4);
+                edges(0.02, 0.1);
+                break;
+            case Snd.ABYSS_SURGE:
+                // 暗流猛地涌来：一记沉到底的“轰” + 整片水呼啸着压过去 -> 一条条湿滑的东西甩进来 -> 深处传来的长吟
+                tone(SINE, 96, 27, 1.1, 0.42, 0);
+                tone(TRIANGLE, 180, 40, 0.35, 0.22, 0);
+                noise(0.5, 0.45, 420, 0);
+                noise(0.09, 0.22, 4200, 0);
+                swell(1.0, 0.46, 2600, 260, 0, 0.14, 0.8);
+                swell(1.5, 0.20, 1500, 500, 0.15, 0.25, 1.6);
+                for (int i = 0; i < 7; i++) {
+                    double at = 0.12 + i * 0.13 + (i * 5 % 3) * 0.03;
+                    swell(0.26, 0.11, 280 + i * 60, 1150 - i * 40, at, 0.45, 4.5);
+                    tone(SINE, 150 - i * 9, 70, 0.14, 0.10, at + 0.09);
+                    noise(0.05, 0.08, 1500, at + 0.16);
+                }
+                growl(78, 44, 2.3, 0.15, 0.75, 5.5, 3.6);
+                growl(117.5, 63, 2.0, 0.05, 0.95, 7.0, 3.0);
+                growl(311, 168, 2.0, 0.075, 0.75, 5.5, 3.2);
+                pad(55, 2.4, 0.14, 0.5, 0.8);
+                pad(58.3, 2.2, 0.08, 0.6, 0.9);
+                reverb(0.45, 2.2);
+                edges(0.002, 0.3);
+                break;
+            case Snd.ABYSS_BEAT:
+                // 那个躯体的心跳：闷在水里的两下
+                tone(SINE, 66, 34, 0.22, 0.55, 0);
+                noise(0.08, 0.14, 190, 0);
+                tone(SINE, 58, 31, 0.26, 0.42, 0.19);
+                noise(0.07, 0.10, 170, 0.19);
+                tone(TRIANGLE, 232, 112, 0.11, 0.30, 0);
+                tone(TRIANGLE, 206, 100, 0.12, 0.23, 0.19);
+                noise(0.035, 0.22, 900, 0);
+                noise(0.035, 0.16, 800, 0.19);
+                swell(0.5, 0.035, 180, 520, 0.05, 0.3, 2);
+                reverb(0.3, 1.2);
+                edges(0.004, 0.1);
+                break;
+            case Snd.ABYSS_JOLT:
+                // 猛地收紧：一把挤在一起的尖锐弦乐 + 一记重击 + 心跳
+                for (double f : new double[]{622.25, 659.25, 698.46, 1318.5}) tone(SAW, f * 0.9, f * 1.03, 0.6, 0.095, 0);
+                tone(SINE, 120, 34, 0.45, 0.50, 0);
+                noise(0.16, 0.30, 2400, 0);
+                swell(0.55, 0.14, 500, 2600, 0, 0.2, 2.5);
+                tone(SINE, 62, 33, 0.25, 0.34, 0.20);
+                growl(150, 52, 1.1, 0.10, 0.12, 9, 4);
+                growl(440, 190, 0.9, 0.09, 0.02, 13, 4);
+                reverb(0.42, 1.8);
+                edges(0.001, 0.2);
+                break;
+            case Snd.ABYSS_PULL:
+                // 一起抽回去：水被倒吸着卷走 -> 远处沉闷的一声合拢
+                swell(0.75, 0.28, 240, 2300, 0, 0.82, 1.1);
+                tone(SINE, 48, 140, 0.6, 0.16, 0);
+                tone(SINE, 84, 26, 0.7, 0.45, 0.66);
+                noise(0.25, 0.20, 320, 0.66);
+                for (int i = 0; i < 10; i++) tone(SINE, 600 + (i * 331 % 700), 1400 + (i * 197 % 600), 0.04, 0.035, 0.72 + i * 0.07);
+                growl(60, 36, 1.3, 0.07, 0.7, 4, 3);
+                reverb(0.45, 2.0);
+                edges(0.01, 0.3);
+                break;
             case Snd.GAZE:
                 // 有什么睁开了眼：极低的不协和长音慢慢浮上来，远处一声含混的低吟
                 pad(55, 3.2, 0.2, 0, 1.3);
@@ -1429,6 +1575,11 @@ final class Synth {
             case Snd.BLINK:
             case Snd.BLINK_LAND: return 9000;
             case Snd.GAZE: return 5000;
+            case Snd.ABYSS: return 4200;
+            case Snd.ABYSS_SURGE:
+            case Snd.ABYSS_JOLT: return 7000;
+            case Snd.ABYSS_BEAT:
+            case Snd.ABYSS_PULL: return 4500;
             case Snd.BOSS_REWIND: return 8500;
             case Snd.DINO:
             case Snd.BOSS_ROAR:
@@ -1478,6 +1629,11 @@ final class Synth {
             case Snd.THEME: return 0.6;
             case Snd.METEOR: return 0.45;
             case Snd.GAZE: return 0.42;
+            case Snd.ABYSS: return 0.36;
+            case Snd.ABYSS_SURGE: return 0.82;
+            case Snd.ABYSS_BEAT: return 0.6;
+            case Snd.ABYSS_JOLT: return 0.7;
+            case Snd.ABYSS_PULL: return 0.6;
             case Snd.DINO: return 0.5;
             case Snd.DINOJUMP: return 0.4;
             case Snd.BOSS_ROAR: return 0.8;

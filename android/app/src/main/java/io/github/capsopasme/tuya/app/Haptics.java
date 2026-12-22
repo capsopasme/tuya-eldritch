@@ -273,6 +273,11 @@ final class Haptics {
         cues[Snd.INK_CLEAVE] = new Cue(4, 0, HEAVY, 26, 255, 30, 0, 48, 240, 40, 0, 34, 150);
         cues[Snd.ZA_WARUDO] = new Cue(4, 0, HEAVY, 48, 255, 24, 0, 36, 220, 120, 45, 48, 170, 160, 0, 48, 225);
         cues[Snd.GAZE] = new Cue(2, 0, NONE, 40, 45, 90, 0, 50, 60, 420, 0, 40, 40, 90, 0, 50, 55);
+        // 深渊来客：心跳两下一组；暗流涌到时一长串渐弱的轰鸣；收紧时狠狠一下
+        cues[Snd.ABYSS_BEAT] = new Cue(2, 0, NONE, 34, 110, 150, 0, 30, 70);
+        cues[Snd.ABYSS_SURGE] = new Cue(3, 0, NONE, 90, 230, 60, 180, 50, 0, 60, 140, 40, 0, 70, 110, 60, 0, 60, 80, 90, 0, 80, 55, 180, 35);
+        cues[Snd.ABYSS_JOLT] = new Cue(3, 0, NONE, 45, 255, 35, 0, 30, 190, 170, 0, 34, 100);
+        cues[Snd.ABYSS_PULL] = new Cue(2, 0, NONE, 60, 30, 60, 45, 60, 60, 60, 80, 80, 100, 120, 0, 90, 190);
         cues[Snd.BOOM] = new Cue(4, 0, HEAVY, 40, 255, 30, 0, 60, 210, 40, 0, 50, 120);
         cues[Snd.BLOOD] = bloodIn();
         cues[Snd.BLOOD_OUT] = bloodOut();
@@ -340,30 +345,30 @@ final class Haptics {
         }
     }
 
-    /** 化龙聚气（慢动作约 1.6 真实秒）：跟着身子每摆到一头震一下、越来越密越重，抽搐时一串碎震；到点由 {@link Snd#DRAGON} 的重锤接上 */
+    /** 化龙聚气（慢动作约 1 真实秒）：越来越急的心跳般的震动，渐强；到点由 {@link Snd#DRAGON} 的重锤接上 */
     private static Cue dragonCharge() {
+        int[] t = {80, 420, 750, 900, 960};
+        int[] a = {70, 105, 145, 185, 220};
         Pat p = new Pat();
-        for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
-            p.pauseUntil(Math.round(DragonWing.swayPeak(k) * 1000));
-            p.add(k < 5 ? 22 : 16, Math.min(210, 70 + 18 * k));
+        for (int i = 0; i < t.length; i++) {
+            p.pauseUntil(t[i]);
+            p.add(22, a[i]).add(46, 0).add(18, a[i] * 3 / 4);
         }
-        long from = Math.round(C.DRAGON_INTRO_REAL * C.DRAGON_SEIZE_AT * 1000), to = Math.round(C.DRAGON_INTRO_REAL * C.DRAGON_FORM_AT * 1000);
-        p.pauseUntil(from);
-        for (long at = from, i = 0; at + 26 <= to; at += 30, i++) p.pauseUntil(at).add(18, (i & 1) == 0 ? 230 : 130);
-        p.pauseUntil(to).add((int) Math.max(20, Math.round(C.DRAGON_INTRO_REAL * 1000) - to - 20), 90);
         return new Cue(4, 0, NONE, p.build());
     }
 
-    /** 化龙退场（慢动作约 1.4 真实秒）：三下越来越慢、越来越轻的“翅膀”闷震，间隙里火星的轻点 */
+    /** 化龙退场（慢动作约 2.2 真实秒）：身子每摆到一头震一下、越来越密越重，抽搐时一串碎震，化形时一声收束 */
     private static Cue dragonOut() {
         Pat p = new Pat();
-        int[] t = {100, 600, 1150};
-        int[] a = {170, 130, 90};
-        for (int i = 0; i < t.length; i++) {
-            p.pauseUntil(t[i]);
-            p.add(40, a[i]).add(30, 0).add(20, a[i] / 2);
-            if (i < t.length - 1) p.pauseUntil(t[i] + 260).add(10, 50).add(40, 0).add(10, 40);
+        double total = DragonWing.outReal();
+        for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
+            p.pauseUntil(Math.round(DragonWing.swayPeak(k) * 1000));
+            p.add(k < 5 ? 24 : 16, Math.min(200, 70 + 17 * k));
         }
+        long from = Math.round(total * C.DRAGON_SEIZE_AT * 1000), to = Math.round(total * C.DRAGON_FORM_AT * 1000);
+        p.pauseUntil(from);
+        for (long at = from, i = 0; at + 26 <= to; at += 30, i++) p.pauseUntil(at).add(18, (i & 1) == 0 ? 220 : 120);
+        p.pauseUntil(to).add(120, 60).add(80, 0).add(30, 180);
         return new Cue(3, 0, NONE, p.build());
     }
 

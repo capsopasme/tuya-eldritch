@@ -13,7 +13,6 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 
 import io.github.capsopasme.tuya.game.C;
-import io.github.capsopasme.tuya.game.DragonWing;
 import io.github.capsopasme.tuya.game.Hero;
 import io.github.capsopasme.tuya.game.Rng;
 
@@ -1203,10 +1202,9 @@ public final class HeroArt {
 
     /** 身后的一团热浪：暗金的光晕随心跳鼓起来 */
     void heatBack(Hero d, Geom g, float pu) {
-        // 身后压一团暗、外圈一道金：身子是金的，背景不暗下来动作就看不清
-        if (heatHalo == null) heatHalo = Grad.radial(0, 0, 1, new int[]{0xe0100a02, 0xc0180f02, 0x70c8881a, 0x00c8881a}, new float[]{0.3f, 0.6f, 0.8f, 1});
+        if (heatHalo == null) heatHalo = Grad.radial(0, 0, 1, new int[]{0xddffd060, 0x88c8881a, 0x40241804, 0x00241804}, new float[]{0.2f, 0.5f, 0.82f, 1});
         float beat = Math.max(0, (float) Math.sin(pu * 3 * TAU));
-        float r = (48 + 30 * pu + 8 * beat * beat) * (0.92f + 0.08f * Bolt.hash((float) Math.floor(d.t * 40), 3.3f));
+        float r = (30 + 52 * pu + 10 * beat * beat) * (0.92f + 0.08f * Bolt.hash((float) Math.floor(d.t * 40), 3.3f));
         float ga0 = p.ga;
         p.ga = ga0 * Math.min(1, 0.3f + pu * 1.2f);
         p.glowCircle(0, g.by, r, heatHalo, 1);
@@ -1224,7 +1222,7 @@ public final class HeroArt {
         bodyShape(possClip, g, 0.8f, 4);
         c.save();
         c.clipPath(possClip);
-        p.glowCircle(0, by, R, heatTint, Math.min(1, 0.15f + 0.8f * spread * spread));
+        p.glowCircle(0, by, R, heatTint, Math.min(1, 0.3f + 0.8f * spread));
         // 熔金的裂纹：五条手臂一次合并提交
         possPath.rewind();
         for (int i = 0; i < 5; i++) {
@@ -1239,91 +1237,13 @@ public final class HeroArt {
             p.stroke(possPath, Pen.rgba(0xfff6d0, 0.7f + 0.3f * flick), 0.9f);
         }
         // 临近爆发：整个身子烧到发白
-        p.fill(possClip, Pen.rgba(0xd8981e, 0.62f * spread * spread * spread)); // 染得慢一点，摆动时还看得见脸
+        p.fill(possClip, Pen.rgba(0xd8981e, 0.62f * spread));
         float white = clamp((pu - 0.78f) / 0.22f, 0, 1);
         if (white > 0) p.fill(possClip, Pen.rgba(0xfff2c8, 0.7f * white * white));
         c.restore();
-        float seize = (float) C.DRAGON_SEIZE_AT, form = (float) C.DRAGON_FORM_AT;
-        if (pu >= seize) { // 抽搐：身上往外乱窜的金色电光，每几帧换一批
-            float v = clamp((pu - seize) / (form - seize), 0, 1);
-            float q = (float) Math.floor(d.t * 70);
-            possPath.rewind();
-            int n = 3 + (int) (4 * v);
-            for (int i = 0; i < n; i++) {
-                float a = Bolt.hash(q + i * 7.1f, 2.7f) * TAU, r0 = 12 + 8 * Bolt.hash(q + i, 6.1f), r1 = r0 + 16 + 22 * v * Bolt.hash(q + i, 3.9f);
-                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                vein(possPath, ca * r0, by + sa * r0, ca * r1, by + sa * r1, q + i * 11.3f, 1);
-            }
-            p.stroke(possPath, Pen.rgba(0x7a4a00, 0.75f), 3.6f);
-            p.stroke(possPath, Pen.rgba(0xffe58a, 0.95f), 1.5f);
-        }
-        if (pu >= form) { // 化形：整个身子化成一团白金色的光
-            float z = clamp((pu - form) / (1 - form), 0, 1);
-            p.fill(possClip, Pen.rgba(0xfff8e0, Math.min(1, 0.35f + z)));
-            if (lightGrad == null) lightGrad = Grad.radial(0, 0, 1, new int[]{0xfffffbe8, 0xc8ffe08a, 0x50d89a20, 0x00d89a20}, new float[]{0, 0.3f, 0.65f, 1});
-            p.glowCircle(0, by, 30 + 46 * z, lightGrad, 0.35f + 0.65f * z);
-        }
         // 心口：一点白热的光
         float hb = clamp(pu / 0.25f, 0, 1);
-        if (hb > 0) p.circle(0, by + 6, 2 + 2.5f * hb, Pen.rgba(0xfff6d0, 0.4f + 0.45f * flick));
-    }
-
-    private RadialGradient lightGrad;
-
-    /**
-     * 化龙聚气时身体的动作（绕身体中心 (0, -24)）。lag = 往回倒几拍，残影用它。
-     * 摆动段：左右来回甩，频率和幅度一路加大，甩得快时被拉长；抽搐段：每几帧乱跳、拧、歪；最后一小段收窄拉高化成光。
-     */
-    private void writhe(Canvas c, Hero d, float pu, int lag) {
-        float seize = (float) C.DRAGON_SEIZE_AT, form = (float) C.DRAGON_FORM_AT;
-        float big = 1 + 0.32f * clamp(pu / 0.4f, 0, 1); // 被龙气撑得胀大一圈，动作也看得清
-        c.translate(0, -24);
-        c.scale(big, big);
-        c.translate(0, 24);
-        if (pu < seize) {
-            float w = pu / seize;
-            float ph = (float) (DragonWing.swayCycles(pu) - lag * 0.09) * TAU;
-            float s = (float) Math.sin(ph), co = Math.abs((float) Math.cos(ph));
-            c.translate(s * (4 + 13 * w), -Math.abs(s) * 2.5f * w);
-            c.rotate(s * (9 + 27 * w), 0, -16);
-            c.translate(0, -24);
-            c.skew(-(float) Math.cos(ph) * 0.17f * w, 0);
-            c.scale(1 + 0.11f * w * co, 1 - 0.07f * w * co);
-            c.translate(0, 24);
-            return;
-        }
-        float q = (float) Math.floor(d.t * 100) - lag * 3;
-        if (pu < form) {
-            float v = (pu - seize) / (form - seize), jit = 3.5f + 5 * v;
-            float flip = ((int) q & 1) == 0 ? 1 : -1;
-            float sx = 1 + (Bolt.hash(q, 5.5f) - 0.5f) * 0.5f;
-            c.translate((Bolt.hash(q, 1.1f) - 0.5f) * 2 * jit, (Bolt.hash(q, 2.2f) - 0.5f) * 1.4f * jit);
-            c.translate(0, -24);
-            c.rotate(flip * (10 + 22 * Bolt.hash(q, 3.3f)));
-            c.skew((Bolt.hash(q, 4.4f) - 0.5f) * 0.6f, 0);
-            c.scale(sx, 1 / sx);
-            c.translate(0, 24);
-            return;
-        }
-        float z = clamp((pu - form) / (1 - form), 0, 1), e = z * z;
-        c.translate((Bolt.hash(q, 1.1f) - 0.5f) * 5 * (1 - z), -16 * e);
-        c.translate(0, -24);
-        c.scale(lerp(1.05f, 0.3f, e), lerp(1, 2.1f, e));
-        c.translate(0, 24);
-    }
-
-    /** 摆动和抽搐时拖在身后的金色残影 */
-    private void writheGhosts(Hero d, Geom g, float pu) {
-        float k = clamp((pu - 0.18f) / 0.35f, 0, 1) * clamp((1 - pu) / 0.08f, 0, 1);
-        if (k <= 0) return;
-        Canvas c = p.c;
-        bodyShape(possClip, g, 0.9f, 4);
-        for (int i = 3; i >= 1; i--) {
-            c.save();
-            writhe(c, d, pu, i);
-            p.fill(possClip, Pen.rgba(i == 1 ? 0xffd860 : 0xe09a20, k * (0.46f - 0.11f * i)));
-            c.restore();
-        }
+        if (hb > 0) p.circle(0, by, 3 + 4 * hb, Pen.rgba(0xfff6d0, 0.5f + 0.5f * flick));
     }
 
     /** 一条“血管”：(x0, y0) → (x1, y1) 的歪歪扭扭的折线，只画到 prog（0..1）；形状只由 seed 决定 */
@@ -1442,7 +1362,7 @@ public final class HeroArt {
         c.save();
         c.translate(x, y);
         c.scale(HS, HS);
-        if (pu >= 0 && st != Hero.DRAGON) {
+        if (pu >= 0) {
             float q = (float) Math.floor(d.t * 90), sh = 0.25f + 2.2f * pu * pu;
             c.translate((Bolt.hash(q, 1.7f) - 0.5f) * 2 * sh, (Bolt.hash(q, 8.3f) - 0.5f) * 1.4f * sh);
         }
@@ -1451,7 +1371,7 @@ public final class HeroArt {
         if (d.appear > 0) {
             // 血遁散去：小海星从暗红粉末里聚形，弹性地“蹦”回正常大小
             pop = Math.max(0.05f, popBack(clamp(1 - (float) d.appear / 0.5f, 0, 1)));
-        } else if (st == Hero.BLOOD) {
+        } else if (st == Hero.BLOOD || st == Hero.DRAGON) {
             // 聚气：三记越来越急的心跳，整个身体跟着鼓一下
             float u = pu;
             float b = Math.max(0, (float) Math.sin(u * 3 * Art.TAU));
@@ -1482,13 +1402,6 @@ public final class HeroArt {
         float topY = g.top[1] - ARM_TIP - OUT_W;
         xf(d, g);
         if (hasLean) c.concat(lean);
-        if (st == Hero.DRAGON && pu >= 0) { // 化龙：越摆越快 -> 抽搐 -> 拉长化光
-            heatBack(d, g, pu); // 身后的暗影不跟着拧
-            writheGhosts(d, g, pu);
-            writhe(c, d, pu, 0);
-            bodyShape(possClip, g, 2.3f, 4); // 轮廓外一圈亮边：垫在身子底下
-            p.fill(possClip, Pen.rgba(0xfff0b0, 0.35f + 0.6f * pu));
-        }
         if (st == Hero.OCTOPUS) {
             // 游姿：喷水的一瞬间身体被推着往前（上）蹿、被挤得又窄又长；张开滑行时慢慢回落、鼓成圆的
             float pk = octoStroke(octoPhase(d)), op = clamp((float) d.stateT / 0.22f, 0, 1);
@@ -1498,7 +1411,10 @@ public final class HeroArt {
 
         if (Hero.winged(st)) wings(d, g, st == Hero.DARKWINGS);
         if (st == Hero.OCTOPUS) octopusBack(d, g);
-        if (pu >= 0 && st != Hero.DRAGON) possessBack(d, g, pu);
+        if (pu >= 0) {
+            if (st == Hero.DRAGON) heatBack(d, g, pu);
+            else possessBack(d, g, pu);
+        }
         if (d.shield > 0 && st == Hero.NORMAL) shield(d, g);
         boolean show = showing(d), three = use3d && h3 != null && h3.ok();
         if (show) showRibbons(d, g, false);

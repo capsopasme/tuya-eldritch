@@ -143,22 +143,23 @@ public final class C {
     public static final double CLOAK_ACCEL = 1.35;
     public static final double CLOAK_SHIELD_T = 2.0;
     public static final double DRAGON_V = 2350; // 变身飞龙：新的终极道具，比紫黑飞翼再快两成多、飞得久得多（约 8000 分）
-    public static final double DRAGON_T = 7.88; // 含开头 DRAGON_BURST 秒的聚气
+    public static final double DRAGON_T = 7.7;
     // 化龙转场（和血铠一样的“子弹时间”）：拿到药剂后 DRAGON_BURST 秒（游戏时间）是“聚气”——药瓶碎开、火焰被吸进身体、
-    // 小海星被烧得发烫，背后一道龙影越来越清晰、翅膀一点点展开；世界按 DRAGON_SLOW 倍速走（真实约 1.6 秒）。
+    // 小海星被烧得发烫，背后一道龙影越来越清晰、翅膀一点点展开；世界按 DRAGON_SLOW 倍速走（真实约 1 秒）。
     // 到点龙破身而出（龙吼 + 火环），DRAGON_RELEASE 秒里时间从慢动作渐渐恢复，然后冲出去
     public static final double DRAGON_SLOW = 0.3;
-    public static final double DRAGON_BURST = 0.48;
-    // 聚气分三段（按聚气进度 0..1）：左右摆动越来越快 -> 全身抽搐 -> 拉长化光、龙从里面冲出来
-    public static final double DRAGON_SEIZE_AT = 0.66, DRAGON_FORM_AT = 0.92;
-    public static final double DRAGON_SWAY_F0 = 1.6, DRAGON_SWAY_F1 = 9.5; // 摆动频率（次/真实秒）从慢到快
+    public static final double DRAGON_BURST = 0.3;
     public static final double DRAGON_INTRO_REAL = DRAGON_BURST / DRAGON_SLOW; // 聚气阶段的真实秒数（震动 / 音效按它对齐）
     public static final double DRAGON_RELEASE = 0.4;
     public static final double DRAGON_HOVER = DRAGON_BURST + 0.2; // 破身而出之后再悬停一小会儿，再冲出去
-    // 退场：飞行最后 DRAGON_OUT_T 秒（游戏时间）时间和速度一起降下来——翅膀拍得越来越慢、瞳光合拢熄灭、龙身从翼尖往心口一点点化成余烬，
-    // 最后一刻火星聚回小海星；结束后慢动作再持续 DRAGON_OUT_AFTER 真实秒
+    // 退场：飞行最后 DRAGON_OUT_T 秒（游戏时间）时间和速度一起降下来（慢动作约 2.2 真实秒）——整条龙左右越摆越快，摆到极限转成全身抽搐，
+    // 然后缩成一团光化回小海星；结束后慢动作再持续 DRAGON_OUT_AFTER 真实秒
     public static final double DRAGON_OUT_SLOW = 0.3;
-    public static final double DRAGON_OUT_T = 0.95;
+    public static final double DRAGON_OUT_T = 0.72;
+    public static final double DRAGON_OUT_RAMP = 0.15; // 退场开头这么大一段里时间从正常降到慢动作
+    // 退场按真实时间分三段（进度 0..1）：加速摆动 -> 抽搐 -> 化形
+    public static final double DRAGON_SEIZE_AT = 0.60, DRAGON_FORM_AT = 0.84;
+    public static final double DRAGON_SWAY_F0 = 1.5, DRAGON_SWAY_F1 = 9.0; // 摆动频率（次/真实秒）从慢到快
     public static final double DRAGON_OUT_AFTER = 0.7;
     public static final double DRAGON_VX = 1.5;
     public static final double DRAGON_SHIELD_T = 2.4; // 变回小海星后的火焰护盾

@@ -285,17 +285,18 @@ final class CometArt {
                 : 0;
         if (fade <= 0.01f) return;
         dragon.sync(d);
+        float trail = dragon.trail(); // 退场一开始摆动，尾迹就收掉（不然会跟着头乱甩成一团），眼缝还亮着
         float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V);
         int from = front ? 5 : 0, to = NL;
         float vis = front ? 0.24f : 1f;
-        for (int s = -1; s <= 1; s += 2) {
+        for (int s = -1; s <= 1 && trail > 0.01f; s += 2) {
             float ex0 = dragon.eyeX(s), ey0 = dragon.eyeY(s);
             sample(g, active, hx + ex0, hy + ey0, (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, (active ? hx : (float) g.cometRawX) + ex0, g.cometXu[newest], ey0 + (float) C.CENTER);
             if (np < 2) continue;
             smoothSpeed();
             for (int i = 0; i < np; i++) bout[i] = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
             build(LAYERS_D, from, to, WOB_A[2], WOB_T[2], (float) now + (s < 0 ? 0 : 0.4f), s);
-            paint(p.c, grads[2], from, to, fade * vis, W);
+            paint(p.c, grads[2], from, to, fade * vis * trail, W);
         }
         if (!front || !active) return;
         // 眼：一团收得很小的热光，里面一道细长的金色眼缝，前端朝吻尖收拢
@@ -345,7 +346,7 @@ final class CometArt {
         if (g.cometKind != 2 || g.cometN < 4 || d.state != Hero.DRAGON || d.stateT < C.DRAGON_BURST) return;
         init();
         dragon.sync(d);
-        float power = clamp((float) (d.stateT - C.DRAGON_BURST) / 0.25f, 0, 1) * clamp(1 - 2.0f * dragon.cool(), 0, 1);
+        float power = clamp((float) (d.stateT - C.DRAGON_BURST) / 0.25f, 0, 1) * clamp(1 - 2.0f * dragon.cool(), 0, 1) * dragon.trail();
         if (power <= 0.01f) return;
         float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V), ky = LAYERS_D[6][2], kx = LAYERS_D[6][1];
         for (int s = 0; s < 2; s++) {

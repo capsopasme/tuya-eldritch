@@ -34,7 +34,7 @@ final class ThemeArt {
 
     /** 深空 / 深海彩蛋的 AGSL 画法（API 33+）；为 null 或不可用时走各自的旧画法 */
     private final VoidEye voidFx = VoidEye.create();
-    private final Tentacles tentFx = Tentacles.create();
+    final AbyssArt visitor = new AbyssArt();
 
     /** 神木这张图的画面单独放一个文件 */
     final JadeArt jade;
@@ -1198,8 +1198,14 @@ final class ThemeArt {
     private float fearF = -1, fearWide, fearShrink, fearShut, fearJx, fearJy;
 
     /** t = 彩蛋进行的秒数；(hx, hy) 是主角在屏幕上的位置；fear = 看见飞龙 / 血遁后的秒数。画在背景之上、游戏画面之下 */
-    void gaze(int th, View2 v, double clock, float t, float hx, float hy, float fear, boolean blood) {
+    void gaze(int th, View2 v, double clock, float t, float hx, float hy, float fear, boolean blood, int seed) {
         if (t < 0 || (th != C.TH_SPACE && th != C.TH_SEA)) return;
+        if (th == C.TH_SEA) { // 深海是另一出戏：深渊来客
+            begin(v, 0, clock);
+            visitor.layout(seed, H);
+            visitor.back(p, t, fear, hx, hy, (float) (clock % 1000), x0, y0, x1, y1);
+            return;
+        }
         build();
         grads();
         begin(v, 0, clock);
@@ -1228,23 +1234,16 @@ final class ThemeArt {
             fearWide = fearShrink = fearShut = fearJx = fearJy = 0;
         }
         if (e <= 0) return;
-        boolean space = th == C.TH_SPACE;
-        p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(space ? 0x04000c : 0x000c14, (space ? 0.55f : 0.45f) * e));
-        float cx = 160, cy = H * (space ? 0.29f : 0.34f);
+        p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x04000c, 0.55f * e));
+        float cx = 160, cy = H * 0.29f;
         float lx = clamp((hx - cx) / 150, -1, 1), ly = clamp((hy - cy) / 260, -1, 1);
         Canvas c = p.c;
         c.save();
-        if (space) {
-            // 往后一缩；之后整个身子缩回黑暗深处
-            c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
-            c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
-            if (voidFx.ok()) voidEyeFx(v, cx, cy, t, end, lx, ly, gone, jolt, blood);
-            else voidEye(cx, cy, e, open, lx, ly);
-        } else {
-            c.translate(fearJx * 0.6f, 0);
-            c.scale(1 - 0.12f * gone, 1 - 0.12f * gone, cx, H * 0.5f);
-            tentacles(v, t, end, hx, hy, fear, gone);
-        }
+        // 往后一缩；之后整个身子缩回黑暗深处
+        c.translate(fearJx * 0.6f, -12 * jolt - 34 * gone);
+        c.scale(1 - 0.26f * gone, 1 - 0.26f * gone, cx, cy);
+        if (voidFx.ok()) voidEyeFx(v, cx, cy, t, end, lx, ly, gone, jolt, blood);
+        else voidEye(cx, cy, e, open, lx, ly);
         c.restore();
     }
 
@@ -1256,32 +1255,6 @@ final class ThemeArt {
         float ex = cx + fearJx, ey = cy + (float) Math.sin(time * 1.45) * 3f * (1 - fearWide) + fearJy;
         float bottom = Math.min(y1, ey + VoidEye.EYE_S * 1.95f);
         f.draw(p.c, x0 - 4, y0 - 4, x1 + 4, bottom, ex, ey, 1f / Math.max(0.25f, v.s), (float) (time % 1000), lx, ly);
-    }
-
-    /** 深海：巨大触手（新）。被吓到时缩回去、卷起来，再整个退回黑暗里 */
-    private void tentacles(View2 v, float t, float end, float hx, float hy, float fear, float gone) {
-        Canvas c = p.c;
-        float e = clamp(t / 1.2f, 0, 1) * clamp((end - t) / 1.4f, 0, 1);
-        if (fear >= 0) e = 1 - gone;
-        float glow = 0.25f + 0.6f * smooth((t - 1.2f) / 1.6f) + (fear >= 0 ? 0.5f * (float) Math.sin(clamp(fear / 0.3f, 0, 1) * PI) : 0f);
-        // 1) 深海幽光体积光柱 + 潮汐生物荧光的雾
-        for (int i = -2; i <= 2; i++) {
-            float rx = 160 + i * 54f + (float) Math.sin(time * 0.4f + i) * 14f;
-            p.line(rx - 40f, y0, rx + 50f, H * 0.8f, Pen.rgba(0x36d8c8, 0.06f * e), 30f);
-        }
-        ea.drawAura(p, 160, H * 0.40f, 200f, (float) time * 0.7f, 0xff044e60, 0xff42ffd4, 0.34f * e);
-        // 2) 触手
-        float retract = fear >= 0 ? clamp(fearShrink, 0, 1.12f) : 0;
-        tentFx.update(t, end, H, hx, hy, retract, gone, Math.abs(fearJx) * 1.4f);
-        if (tentFx.shaderOk()) tentFx.draw(c, x0 - 4, y0 - 4, x1 + 4, y1 + 4, 1f / Math.max(0.25f, v.s), (float) (time % 1000), glow, fear >= 0 ? 1f - gone : 0f, clamp(e * 1.6f, 0, 1));
-        else tentFx.drawFallback(p, glow, e);
-        // 3) 上浮的海雪
-        for (int i = 0; i < 26; i++) {
-            float sp = 6 + 14 * rnd(i + 3500);
-            float x = 4 + 312 * rnd(i + 3540) + (float) Math.sin(time * 0.7 + i) * 6f;
-            float y = y0 + wrap(rnd(i + 3580) * (y1 - y0) - time * sp, y1 - y0);
-            p.circle(x, y, 0.8f + 1.6f * rnd(i + 3620), Pen.rgba(0x9ff6e6, (0.14f + 0.3f * rnd(i + 3660)) * e));
-        }
     }
 
     /**
@@ -1324,9 +1297,13 @@ final class ThemeArt {
 
     /**
      * 盖在游戏画面之上的部分，不被踏板挡住：深空里，眼睛爆闪时镜头前划过一道变形宽银幕的横向拉丝光；
-     * 被吓到时是道具色的拉丝光（演出本身在 VoidEye#fear）。深海的触手没有眼睛，只在背景里缩回去，这里什么都不画
+     * 被吓到时是道具色的拉丝光（演出本身在 VoidEye#fear）。深海这边画紧贴镜头的那一两根虚影
      */
     void gazeShock(int th, View2 v, float t, float fear, boolean blood) {
+        if (th == C.TH_SEA) {
+            if (t >= 0) visitor.front(p.c, t, fear);
+            return;
+        }
         if (th != C.TH_SPACE) return;
         if (t < 0 || !voidFx.ok()) return;
         if (fear >= 0) {
