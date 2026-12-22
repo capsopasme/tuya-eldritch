@@ -27,7 +27,8 @@ import io.github.capsopasme.tuya.game.Hero;
  * <li>雪原 · 冰晶雪怪（用户原画）：尾焰和口中寒气一直飘，眼里的冷光一明一暗；踩碎后脚下结出一道冰坡；</li>
  * <li>霓虹 · 像素故障虫（代码画的 15×12 点阵）：背上是一块没加载出来的贴图；一格一格地爬，瞬移前先在落点漏出残影；</li>
  * <li>樱花 · 灯笼妖（用户原画）：披帛和鬼火尾巴飘着，花瓣绕身；打碎后花瓣绽成一圈，一片接一片飞去计分；</li>
- * <li>深海 · 灯笼鱼（用户原画）：平时只看得见一颗小灯球，走近了先亮出两只委屈的眼睛，再整条现形。</li>
+ * <li>深海 · 灯笼鱼（用户原画）：平时只看得见一颗小灯球，走近了先亮出两只委屈的眼睛，再整条现形；</li>
+ * <li>沼泽 · 月铃蟾（离线雕的三维模型）：喉囊一鼓一收，鼓满时像一轮小月亮；正好那会儿踩下去弹得老高。</li>
  * </ul>
  */
 final class LocalArt {
@@ -67,7 +68,7 @@ final class LocalArt {
 
     static boolean ready(int who) {
         return who == Entities.L_GLITCH || who == Entities.L_SNOW && ItemArt.yeti != null || who == Entities.L_LANTERN && ItemArt.lantern != null
-                || who == Entities.L_ANGLER && ItemArt.angler != null && ItemArt.anglerLamp != null;
+                || who == Entities.L_ANGLER && ItemArt.angler != null && ItemArt.anglerLamp != null || who == Entities.L_TOAD && ItemArt.toad != null;
     }
 
     /** 原点在碰撞盒中心。(lx, ly) = 主角在哪边（像素距离） */
@@ -81,6 +82,9 @@ final class LocalArt {
                 break;
             case Entities.L_LANTERN:
                 lantern(p, m, mt, flash, lx, ly);
+                break;
+            case Entities.L_TOAD:
+                toad(p, m, mt, flash);
                 break;
             default:
                 angler(p, m, mt, flash, lx, ly);
@@ -486,6 +490,69 @@ final class LocalArt {
         dst.set(x - w / 2, y - w / 2, x + w / 2, y + w / 2);
         p.c.drawBitmap(ItemArt.anglerLamp, null, dst, paint);
     }
+
+    // ================= 月铃蟾 =================
+    private static final float TU = 64f / 290, TX = 145, TY = 158, SACX = 141, SACY = 183;
+    /** 喉囊鼓到几成（网格变形要用） */
+    private static float puffK;
+
+    private static final Warp TOAD = (x, y, t, o) -> {
+        // 背上三朵铃铛菇各晃各的，越往上晃得越开
+        float up = clamp((74 - y) / 70f, 0, 1);
+        if (up > 0) o[0] += up * up * 7 * sin(t * 3.1f + x * 0.045f) + up * 5 * puffK * sin(t * 21 + x * 0.05f) * 0.5f;
+        // 身子跟着一鼓一收：吸气时往上提、往两边撑
+        float body = clamp((228 - y) / 40f, 0, 1) * clamp((y - 60) / 30f, 0, 1);
+        o[0] += (x - TX) * 0.055f * (puffK - 0.4f) * body;
+        o[1] -= (228 - y) * 0.045f * (puffK - 0.4f) * clamp((228 - y) / 40f, 0, 1);
+        // 叶子底下的须根在空中荡
+        float root = clamp((y - 240) / 46f, 0, 1);
+        if (root > 0) o[0] += root * root * 9 * sin(t * 2.3f + x * 0.03f);
+    };
+
+    private static void toad(Pen p, Monster m, float t, boolean flash) {
+        Canvas c = p.c;
+        float k = m.dead ? 0.15f : (float) Game.puff(m), ready = clamp((k - 0.80f) / 0.12f, 0, 1);
+        puffK = k;
+        c.save();
+        c.translate(0, m.dead ? 0 : sin(t * 1.7f) * 2.4f);
+        c.rotate(sin(t * 1.2f) * 2.2f);
+        float gl = 0.30f + 0.45f * k;
+        // 鼓满的时候身后透出一圈月晕：这会儿踩下去最好
+        if (!m.dead) p.glowOval(0, 2, 38 + 16 * k, 32 + 14 * k, Grad.glow(0xffe9a0), 0.20f + 0.42f * k);
+        p.glowOval(0, -28, 30, 17, Grad.glow(0xb98cff), 0.55f);
+        c.scale(TU, TU);
+        mesh(c, ItemArt.toad, TOAD, t, TX, TY, flash, p.ga);
+        if (!flash) {
+            // 喉囊：半透明的一轮小月亮，里面有光，表皮上几缕血管似的细纹
+            float in = clamp(k / 0.16f, 0, 1), r = 6 + 56 * k, x = SACX - TX + 2 * sin(t * 2.1f), y = SACY - TY + 10 + 20 * k;
+            if (sacG == null) sacG = Grad.radial(-0.25f, -0.32f, 1.25f, new int[]{0xfffffbe0, 0xf0ffe58a, 0xd8f0b04e, 0xe0a8702c}, new float[]{0, 0.42f, 0.80f, 1});
+            // 瘪下去的时候收回下巴里，不留一颗小珠子
+            float ga = p.ga;
+            p.ga = ga * in * in * (3 - 2 * in);
+            c.save();
+            c.translate(x, y);
+            c.scale(r * (1.10f + 0.03f * sin(t * 9) * ready), r * (0.94f - 0.03f * sin(t * 9) * ready));
+            Path q = p.begin();
+            q.addCircle(0, 0, 1, Path.Direction.CW);
+            p.fillShader(q, sacG, 0.94f);
+            p.stroke(q, 0xff4a3a24, 5.5f / r);
+            for (int i = 0; i < 4; i++) {
+                float a = -0.9f + i * 0.62f;
+                Path v = p.begin();
+                v.moveTo(0.15f * cos(a), 0.92f - 0.1f * i);
+                v.quadTo(0.55f * sin(a), 0.35f, 0.80f * sin(a), -0.18f - 0.12f * i);
+                p.stroke(v, Pen.rgba(0xb8622c, 0.30f * k), 2.6f / r);
+            }
+            p.ovalFill(-0.36f, -0.48f, 0.26f, 0.14f, 0xd8ffffff);
+            p.ovalFill(0.45f, 0.52f, 0.22f, 0.08f, 0x50ffffff);
+            c.restore();
+            p.ga = ga;
+            if (ready > 0) p.glowCircle(x, y, r * 1.9f, Grad.glow(0xfff0b0), 0.45f * ready * (0.75f + 0.25f * sin(t * 12)));
+        }
+        c.restore();
+    }
+
+    private static android.graphics.RadialGradient sacG;
 
     // ================= 冰封滑行：身后的冰轨 =================
     private static LinearGradient iceG;

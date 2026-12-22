@@ -40,6 +40,7 @@ final class ThemeArt {
     final JadeArt jade;
     private final RainArt rain;
     private final DesertArt desert;
+    private final SwampArt swamp;
     /** 雨天 / 大漠 / 樱花 / 雪原 / 霓虹的远景彩蛋 */
     final VistaArt vista;
 
@@ -79,6 +80,7 @@ final class ThemeArt {
         vista = new VistaArt(pen);
         rain = new RainArt(pen, r, vista);
         desert = new DesertArt(pen, r, vista);
+        swamp = new SwampArt(pen, r, vista);
         this.ea = ea;
         long s = 0x9E3779B97F4A7C15L;
         for (int i = 0; i < r.length; i++) {
@@ -95,10 +97,10 @@ final class ThemeArt {
     }
 
     /** 顶栏底色 / 下沿线（分数是深色字，所以顶栏都保持浅色） */
-    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee, 0xd4bff0da, 0xd4c4e0e6, 0xe0efe2c2};
-    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88, 0xd91f8a68, 0xd93a7484, 0xd94a3a28};
+    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee, 0xd4bff0da, 0xd4c4e0e6, 0xe0efe2c2, 0xd6d2ead2};
+    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88, 0xd91f8a68, 0xd93a7484, 0xd94a3a28, 0xd94e8074};
     /** 场景的强调色：光波、标题、水晶球光晕 */
-    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248, 0x5dffb0, 0x8fe0e8, 0xe0704a};
+    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248, 0x5dffb0, 0x8fe0e8, 0xe0704a, 0xb4f2b0};
 
     // ---------- 通用小工具 ----------
     private static float wrap(double v, double span) {
@@ -478,6 +480,7 @@ final class ThemeArt {
         if (skyG != null) return;
         skyG = new LinearGradient[C.THEMES];
         skyG[C.TH_RAIN] = Grad.linear(0, 0, 0, 1, new int[]{0xff33455c, 0xff54708a, 0xff8fabb4, 0xff7d9ea4}, new float[]{0, 0.42f, 0.78f, 1});
+        skyG[C.TH_SWAMP] = Grad.linear(0, 0, 0, 1, new int[]{0xff416e7a, 0xff6ea79f, 0xffb3d8b3, 0xffe7efbb, 0xff8fb8a6}, new float[]{0, 0.29f, 0.56f, 0.69f, 1}); // 有着色器时会被整张盖住
         skyG[C.TH_DESERT] = Grad.linear(0, 0, 0, 1, new int[]{0xffdcc79c, 0xfff0e3c4, 0xfff6ecd2, 0xffeedcb6}, new float[]{0, 0.3f, 0.62f, 1}); // 宣纸底色
         skyG[C.TH_NIGHT] = Grad.linear(0, 0, 0, 1, new int[]{0xff0e1234, 0xff222864, 0xff4c4a8e}, new float[]{0, 0.55f, 1});
         skyG[C.TH_JADE] = Grad.linear(0, 0, 0, 1, new int[]{0xff04201f, 0xff0b4a40, 0xff177a5c, 0xff0b3a30}, new float[]{0, 0.34f, 0.7f, 1});
@@ -534,6 +537,9 @@ final class ThemeArt {
                 break;
             case C.TH_DESERT:
                 desert.back(v, camY, clock);
+                break;
+            case C.TH_SWAMP:
+                swamp.back(v, camY, clock);
                 break;
             default:
                 break;
@@ -1606,6 +1612,9 @@ final class ThemeArt {
             case C.TH_DESERT:
                 desert.front(v, camY, clock);
                 break;
+            case C.TH_SWAMP:
+                swamp.front(v, camY, clock);
+                break;
             case C.TH_LAVA: // 极细稀疏的灰烬微尘（保持前景清晰）
                 field(3000, 4, 2.0f, 0x4de8844c, -72, 14, 0.4f, 8);
                 field(3040, 4, 1.7f, 0x3da8b8d8, -52, -8, 0.35f, 6);
@@ -1668,7 +1677,10 @@ final class ThemeArt {
                 c.restore();
             } else if (th == C.TH_SEA && (i % 2) == 0) p.circleStroke(x, y, s * 0.7f, Pen.rgba(0xe8fffa, a), 1.3f);
             else if (th == C.TH_RAIN && (i % 3) != 0) p.ovalFill(x, y, s * 0.32f, s * 0.8f, Pen.rgba(0xdff6ff, a));
-            else if (th == C.TH_DESERT && (i % 3) != 0) p.circle(x, y, s * 0.34f, Pen.rgba(0x8a5a28, a));
+            else if (th == C.TH_SWAMP && (i % 3) != 0) {
+                p.glowCircle(x, y, s * 1.5f, Grad.glow((i & 1) == 0 ? 0xc8ffb0 : 0xc9a6ff), 0.7f * a);
+                p.circle(x, y, s * 0.24f, Pen.rgba(0xfafff0, a));
+            } else if (th == C.TH_DESERT && (i % 3) != 0) p.circle(x, y, s * 0.34f, Pen.rgba(0x8a5a28, a));
             else shape(star4, x, y, s, s, 0, Pen.rgba(col, a));
         }
     }
@@ -1708,6 +1720,9 @@ final class ThemeArt {
             { // 大漠（国画颜料、焦墨勾边，颜色含义不变：绿 = 石绿、蓝 = 石青、棕 = 赭石、白 = 留白的宣纸）
                     {0xffaed2a4, 0xff4c8a6c, 0xff1e2a20}, {0xffa4c6da, 0xff3a6890, 0xff162030},
                     {0xffd09a66, 0xff86522e, 0xff2a180c}, {0xfffffaec, 0xffe4d6b4, 0xff3a2e20}},
+            { // 禁地沼泽（长满苔的石板、泡在水里的青石、朽木、月光菌）
+                    {0xffa6d37e, 0xff4a8a5e, 0xff1b3b38}, {0xffa9e6e4, 0xff3f8c9c, 0xff143a4a},
+                    {0xffc09a78, 0xff6d4b3c, 0xff2f1f22}, {0xfffbfff0, 0xffd6cdec, 0xff6a5a94}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
@@ -1885,6 +1900,49 @@ final class ThemeArt {
                 p.circle(w * 0.8f, h + 4.4f, 1.2f, Pen.rgba(line, 0.75f));
                 break;
             }
+            case C.TH_SWAMP: { // 顶上一层厚苔往下淌，一头长着两朵发光的菇，底下垂几根须
+                int mossA = type == Entities.P_NORMAL ? 0xffc3e58a : type == Entities.P_MOVING ? 0xff9fe0b4 : type == Entities.P_BROWN ? 0xffa5ad6a : 0xffe6ddff;
+                Path m = p.begin();
+                m.moveTo(-1.2f, 4.2f);
+                m.quadTo(-1.6f, -2.2f, 6, -2.0f);
+                m.quadTo(16, -3.8f, 26, -1.9f);
+                m.quadTo(40, -3.4f, w - 5, -1.8f);
+                m.quadTo(w + 1.8f, -1.4f, w + 1.2f, 4.2f);
+                m.quadTo(w - 3, 3.0f, w - 5, 7.2f);
+                m.quadTo(w - 8, 3.2f, w - 13, 3.4f);
+                m.quadTo(w - 17, 4.0f, w - 19, 9.0f);
+                m.quadTo(w - 22, 3.0f, 27, 3.0f);
+                m.quadTo(22, 3.2f, 20, 7.4f);
+                m.quadTo(17, 2.8f, 11, 3.4f);
+                m.quadTo(8, 4.2f, 7, 9.6f);
+                m.quadTo(4, 3.4f, -1.2f, 4.2f);
+                m.close();
+                p.fill(m, mossA);
+                p.stroke(m, line, 1.0f);
+                for (int i = 0; i < 5; i++) p.line(5 + i * (w - 10) / 4, -0.8f, 8 + i * (w - 10) / 4, -1.4f, 0x99ffffff, 0.9f);
+                float[] hang = {13, 4.6f, 31, 6.2f, w - 9, 5.0f};
+                for (int i = 0; i < hang.length; i += 2) {
+                    Path q = p.begin();
+                    q.moveTo(hang[i], h - 0.6f);
+                    q.quadTo(hang[i] + 1.4f, h + hang[i + 1] * 0.5f, hang[i] - 0.4f, h + hang[i + 1]);
+                    p.stroke(q, Pen.rgba(Pen.mixRgb(line, 0x6f9a70, 0.55f), 1), 1.1f);
+                }
+                if (type != Entities.P_BROWN) {
+                    int cap = type == Entities.P_MOVING ? 0x5ce0e8 : type == Entities.P_WHITE ? 0xb48cff : 0x7ef0c8;
+                    for (int i = 0; i < 2; i++) {
+                        float x = i == 0 ? w - 9 : w - 14.5f, s = i == 0 ? 1 : 0.72f, y = -1.8f;
+                        p.circle(x, y - 3.4f * s, 4.4f * s, Pen.rgba(cap, 0.32f));
+                        p.line(x, y, x + 0.4f, y - 3.2f * s, 0xfff2ffe8, 1.5f * s);
+                        Path q = p.begin();
+                        q.moveTo(x - 2.9f * s, y - 2.7f * s);
+                        q.cubicTo(x - 2.6f * s, y - 6.2f * s, x + 3.0f * s, y - 6.2f * s, x + 3.3f * s, y - 2.7f * s);
+                        q.close();
+                        p.fill(q, 0xff000000 | cap);
+                        p.stroke(q, line, 0.8f);
+                    }
+                }
+                break;
+            }
             case C.TH_NEON: // 中间一道发光的刻度
                 for (int i = 0; i < 5; i++) {
                     float x = w / 2 + (i - 2) * 8;
@@ -1909,7 +1967,7 @@ final class ThemeArt {
                     {0xff6a3ca8, 0xff1c0e48, 0xff05030f}, {0xff8ef0e8, 0xff1e86a8, 0xff072446}, {0xfffff2e4, 0xffffd0e2, 0xfff29ac0},
                     {0xffff4fb0, 0xff5a128a, 0xff0b0524}, {0xffffd070, 0xffd84a18, 0xff3a0a08},
                     {0xffd8ffe8, 0xff1f8a64, 0xff04201f}, {0xffd4eef0, 0xff6f93a4, 0xff33455c},
-                    {0xffffe0a0, 0xffdc6c56, 0xff37285c}};
+                    {0xffffe0a0, 0xffdc6c56, 0xff37285c}, {0xffe4f0c0, 0xff7fb8a4, 0xff2c5660}};
             for (int i = 0; i < C.THEMES; i++) orbG[i] = Grad.radial(0, 0.35f, 1.35f, col[i], new float[]{0, 0.5f, 1});
             goldG = Grad.linear(0, -6, 0, 2, 0xffffe28a, 0xffc8861e);
         }
@@ -1996,6 +2054,9 @@ final class ThemeArt {
                 break;
             case C.TH_DESERT:
                 desert.orb(t);
+                break;
+            case C.TH_SWAMP:
+                swamp.orb(t);
                 break;
             case C.TH_NIGHT:
                 shape(crescent, 0.1f, -0.15f, 0.022f, 0.022f, -12, 0xfffff2b4);

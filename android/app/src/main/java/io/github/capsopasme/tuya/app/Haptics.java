@@ -10,6 +10,7 @@ import android.util.Log;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
+import io.github.capsopasme.tuya.game.Vista;
 import io.github.capsopasme.tuya.game.DragonWing;
 
 /**
@@ -174,6 +175,25 @@ final class Haptics {
         return l;
     }
 
+    /** 杜拉汉的马蹄：远远那一趟若有若无，近处那一趟一步比一步实（和画面、声音同一份步子） */
+    private static Cue riderCue() {
+        double[] at = new double[64];
+        int n = 0;
+        for (int far = 1; far >= 0; far--)
+            for (double ph : Vista.RIDE_PHASE)
+                for (int k = -60; k < 60 && n < at.length; k++) {
+                    double t = far == 1 ? Vista.RIDE_FAR + (k - ph) / Vista.RIDE_FAR_RATE : 40 + (k - ph) / Vista.RIDE_RATE;
+                    if (t > (far == 1 ? Vista.RIDE_FAR + 0.8 : Vista.RIDE_IN) && t < (far == 1 ? Vista.RIDE_FAR + 3.2 : Vista.RIDE_REAR - 0.15)) at[n++] = t;
+                }
+        java.util.Arrays.sort(at, 0, n);
+        Pat p = new Pat();
+        for (int i = 0; i < n; i++) {
+            double u = (at[i] - Vista.RIDE_IN) / (Vista.RIDE_REAR - Vista.RIDE_IN);
+            p.pauseUntil((long) (1000 * (at[i] - Vista.RIDE_BELL))).add(9, u < 0 ? 16 : (int) (26 + 110 * u * u));
+        }
+        return new Cue(1, 0, NONE, p.build());
+    }
+
     /** 哐当——哐当——：轻轻的两下一组，由远到近再到远 */
     private static Cue trainCue() {
         Pat p = new Pat();
@@ -334,6 +354,12 @@ final class Haptics {
         cues[Snd.V_NOD] = new Cue(2, 0, NONE, 300, 0, 160, 35, 160, 55, 200, 40, 160, 0, 220, 28);
         cues[Snd.V_WHISTLE] = new Cue(1, 0, NONE, 60, 20, 90, 40, 60, 0, 220, 30);
         cues[Snd.V_TRAIN] = trainCue();
+        // 杜拉汉：马蹄由远到近；勒马一顿、举灯时光漫开的一阵长长的颤、前蹄落回水里
+        cues[Snd.V_RIDER] = riderCue();
+        cues[Snd.V_REAR] = new Cue(1, 0, NONE, 24, 120, 700, 0, 60, 90, 120, 60, 200, 40, 260, 22, 1540, 0, 30, 170, 60, 0, 26, 110);
+        // 月铃蟾：普通一下是软的，踩在鼓满的喉囊上先陷进去、再狠狠弹出来
+        cues[Snd.TOAD] = new Cue(2, 0, CLICK, 18, 130, 24, 0, 12, 60);
+        cues[Snd.TOAD_BIG] = new Cue(3, 0, NONE, 26, 90, 14, 150, 24, 255, 40, 0, 12, 110, 40, 0, 10, 80, 40, 0, 8, 55);
         cues[Snd.CHEST] = new Cue(4, 0, NONE, 16, 200, 60, 0, 12, 120, 40, 0, 12, 140, 40, 0, 12, 160, 40, 0, 16, 190);
         cues[Snd.CHEST_PLAIN] = new Cue(2, 0, NONE, 16, 170, 70, 0, 14, 120);
         cues[Snd.CURSE] = new Cue(4, 0, HEAVY, 70, 255, 50, 0, 60, 200, 70, 0, 60, 140, 80, 0, 50, 90);
@@ -421,7 +447,7 @@ final class Haptics {
     }
 
     /**
-     * 披上血铠：转场约 1.1 秒（慢动作）：越来越快的心跳聚气，最后一记重锤（墨爆），余震散开。
+     * 披上血铠（慢动作，约 2.4 秒）：越来越快的心跳聚气，一记重锤（墨爆），刀羽一片片撑开的细密抖动，最后绷紧、一振。
      * 时间点和 {@link io.github.capsopasme.tuya.game.C#BLOOD_INTRO_REAL} 对齐。
      */
     private static Cue bloodIn() {
@@ -434,8 +460,14 @@ final class Haptics {
             p.add(22, a[i]).add(46, 0).add(18, a[i] * 3 / 4);
         }
         p.pauseUntil((long) (io.github.capsopasme.tuya.game.C.BLOOD_INTRO_REAL * 1000));
-        // 墨爆：重锤 + 两次余震
-        p.add(80, 255).add(50, 0).add(70, 200).add(60, 0).add(60, 140).add(70, 0).add(50, 80);
+        // 墨爆：一记重锤
+        p.add(70, 255).add(40, 0).add(40, 120);
+        // 刀羽一片接一片撑开：越来越密、越来越实
+        double o = io.github.capsopasme.tuya.game.C.BLOOD_INTRO_REAL, w = io.github.capsopasme.tuya.game.C.BLOOD_OPEN_REAL;
+        for (int i = 0; i < 13; i++) p.pauseUntil((long) (1000 * (o + w * (0.30 + 0.56 * Math.pow(i / 12.0, 0.82))))).add(9, 40 + 9 * i);
+        // 撑满绷紧的一下，接着一振
+        p.pauseUntil((long) (1000 * (o + w * 0.90))).add(16, 235);
+        p.pauseUntil((long) (1000 * (o + w))).add(60, 255).add(30, 0).add(60, 150).add(40, 0).add(50, 70);
         return new Cue(4, 0, NONE, p.build());
     }
 

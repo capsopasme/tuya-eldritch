@@ -195,7 +195,7 @@ final class CometArt {
      * 画尾迹 + 彗星头。active = 正在飞遁（头跟着插值后的主角位置走）；否则尾迹原地淡掉。
      * (hx, hy) = 头的位置（世界坐标，已插值）；now = 渲染时刻（和 Game.t 同一时钟）
      */
-    void draw(Game g, int kind, boolean active, float st, float hx, float hy, float hvx, float hvy, double now, float W, float viewTop, float viewBot) {
+    void draw(Game g, int kind, boolean active, float st, float hx, float hy, float hvx, float hvy, double now, float W, float viewTop, float viewBot, Runnable mid) {
         int n = g.cometN;
         if (n <= 0) return;
         init();
@@ -213,6 +213,7 @@ final class CometArt {
 
         sample(g, active, hx, hy, hvx, hvy, now, anchorX, baseXu, 0);
         if (np < 2) {
+            if (mid != null) mid.run();
             if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
             return;
         }
@@ -245,6 +246,7 @@ final class CometArt {
             }
             if (off != 0) c.restore();
         }
+        if (mid != null) mid.run(); // 夹在尾迹和人之间的东西（墨蛟探到近前的头）
         if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
     }
 
@@ -542,17 +544,11 @@ final class CometArt {
         float t = (float) now;
         float bu = (float) C.BLOOD_BURST;
         if (kind == 1 && st < bu) return;
-        float pop = kind == 1 && st < bu + 0.34f ? Math.max(0.05f, easeOutBack((st - bu) / 0.34f)) : 1f;
         for (int pass = -1; pass <= 1; pass++) {
             float x = hx + pass * W;
             if (x < -178 || x > W + 178) continue;
             if (kind == 1) {
-                if (pop != 1f) {
-                    p.c.save();
-                    p.c.scale(pop, pop, x, hy);
-                }
                 blood.draw(x, hy, vx, vy, t, st, fade);
-                if (pop != 1f) p.c.restore();
             } else headAt(x, hy, vx, vy, t, fade);
         }
     }

@@ -3022,7 +3022,7 @@ public final class Sim {
 
     /** 四种当地小怪：换图就换身份；踩掉以后的小机制；故障虫躲第一发子弹 */
     static void localTests(List<String> fails) {
-        int[] th = {C.TH_SNOW, C.TH_NEON, C.TH_SAKURA, C.TH_SEA, C.TH_NIGHT};
+        int[] th = {C.TH_SNOW, C.TH_NEON, C.TH_SAKURA, C.TH_SEA, C.TH_NIGHT, C.TH_SWAMP};
         for (int t : th) {
             Game g = bare(270 + t);
             g.reset();
@@ -3074,6 +3074,48 @@ public final class Sim {
                 if (g.bonus - bonus != C.LANTERN_PTS || g.petalT[0] > 1) fails.add("打碎灯笼妖应撒花瓣、加分：" + (g.bonus - bonus));
             } else if (g.dd.vy >= 0 || g.dd.iceT > 0 || g.bonus != bonus) fails.add("主题 " + t + " 的紫团子应当只是普通踩怪");
         }
+        // 月铃蟾：喉囊鼓满时踩下去弹得高得多，瘪着的时候和普通踩怪一样；鼓满的时间够长，等得到也看得清
+        double full = 0, period = 0;
+        double[] rise = new double[2];
+        for (int k = 0; k < 2; k++) {
+            Game g = bare(276 + k);
+            g.reset();
+            g.theme = g.themeFrom = C.TH_SWAMP;
+            g.monsters.clear();
+            g.platforms.clear();
+            Monster m = g.makeMonster(M_BLOB, 160, 300);
+            m.amp = 0;
+            while (k == 0 ? Game.puff(m) < 1 : Game.puff(m) > 0) m.t += 0.01;
+            if (k == 0) for (double t0 = m.t; m.t < t0 + C.TOAD_T; m.t += DT) {
+                period += DT;
+                if (Game.puff(m) >= C.TOAD_READY) full += DT;
+            }
+            m.t += 0.02;
+            g.monsters.add(m);
+            g.dd.x = m.x + 4;
+            g.dd.y = g.dd.prevY = m.y - m.h / 2 - 3;
+            g.dd.vy = 420;
+            boolean big = false, small = false;
+            for (int i = 0; i < 10 && !m.dead; i++) {
+                g.platforms.clear();
+                g.update(DT, 0);
+                for (int e = 0; e < g.nEvents; e++) {
+                    big |= g.events[e] == Snd.TOAD_BIG;
+                    small |= g.events[e] == Snd.TOAD;
+                }
+                g.nEvents = 0;
+            }
+            if (!m.dead || (k == 0) != big || (k == 1) != small) fails.add("月铃蟾踩下去的反应不对：" + k + " " + m.dead + " " + big + " " + small);
+            double y0 = g.dd.y;
+            for (int i = 0; i < 240 && g.dd.vy < 0; i++) {
+                g.platforms.clear();
+                g.monsters.clear();
+                step(g, 0);
+            }
+            rise[k] = (y0 - g.dd.y) / 2;
+        }
+        System.out.printf(Locale.ROOT, "月铃蟾：鼓满时弹起 %.0f 分，平时 %.0f 分；%.1f 秒一轮，其中 %.2f 秒是鼓满的%n", rise[0], rise[1], period, full);
+        if (rise[0] < rise[1] * 1.8 || full < 0.6 || full > period * 0.6) fails.add("月铃蟾的弹跳 / 时间窗不对");
         // 故障虫躲第一发、挨第二发
         Game g = bare(280);
         g.reset();
@@ -3115,10 +3157,10 @@ public final class Sim {
         }
     }
 
-    /** 远景彩蛋：五张图都会演、演得完、有水晶球时不演；飞龙 / 血铠经过雨天时墨蛟一定颔首 */
+    /** 远景彩蛋：六张图都会演、演得完、有水晶球时不演；飞龙 / 血铠经过雨天时墨蛟一定颔首 */
     static void vistaTests(List<String> fails) {
-        int[] th = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON};
-        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "银河列车"};
+        int[] th = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON, C.TH_SWAMP};
+        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "银河列车", "沼泽杜拉汉"};
         for (int k = 0; k < th.length; k++) {
             Game g = bare(290 + k);
             g.reset();
@@ -3145,7 +3187,7 @@ public final class Sim {
             System.out.printf(Locale.ROOT, "%s：10 分钟演了 %d 次%n", nm[k], shows);
             if (shows < 8 || shows > 30) fails.add(nm[k] + " 次数不对：" + shows);
             if (longest < Vista.length(th[k]) - 0.1) fails.add(nm[k] + " 没演完：" + longest);
-            int must = k == 0 ? Snd.V_THUNDER : k == 1 ? Snd.V_MIRAGE : k == 2 ? Snd.V_PARADE : k == 3 ? Snd.V_WHALE : Snd.V_TRAIN;
+            int must = k == 0 ? Snd.V_THUNDER : k == 1 ? Snd.V_MIRAGE : k == 2 ? Snd.V_PARADE : k == 3 ? Snd.V_WHALE : k == 4 ? Snd.V_TRAIN : Snd.V_REAR;
             if (cue[must] < shows - 1) fails.add(nm[k] + " 的声音没跟上：" + cue[must]);
         }
         for (int kind : new int[]{I_DRAGON, I_BLOOD}) {
@@ -3286,7 +3328,7 @@ public final class Sim {
         if (!(r0 < 60 && g.themeRadius() > Math.hypot(C.W, g.H))) fails.add("光波应从一点扩到全屏");
         if (!(slowest < 0.6 && g.timeScale > 0.99)) fails.add("换场应短暂慢动作后恢复：" + slowest + " -> " + g.timeScale);
 
-        // 连开很多轮：每张图都见得到、从不“换成自己”，比例照 C.THEME_SHARE（雨天 = 大漠 > 深海 = 深空 > 其余）
+        // 连开很多轮：每张图都见得到、从不“换成自己”，比例照 C.THEME_SHARE（雨天 = 大漠 = 沼泽 > 深海 = 深空 > 其余）
         g = bare(93);
         boolean[] seen = new boolean[C.THEMES];
         int[] times = new int[C.THEMES];
@@ -3302,7 +3344,7 @@ public final class Sim {
             times[last]++;
         }
         StringBuilder rate = new StringBuilder();
-        String[] names = {"纸页", "星夜", "雪原", "深空", "深海", "樱花", "霓虹", "", "", "雨天", "大漠"};
+        String[] names = {"纸页", "星夜", "雪原", "深空", "深海", "樱花", "霓虹", "", "", "雨天", "大漠", "沼泽"};
         for (int t = 0; t < C.THEMES; t++) {
             if (C.THEME_SHARE[t] > 0) rate.append(String.format(Locale.ROOT, " %s %.1f%%", names[t], 100.0 * times[t] / (rounds * share)));
             if (Math.abs(times[t] - rounds * C.THEME_SHARE[t]) > 6) fails.add("场景出现比例不对：" + t + " 出现 " + times[t] + " 次，应为 " + rounds * C.THEME_SHARE[t]);
@@ -3530,7 +3572,9 @@ public final class Sim {
         double hoverDy = 0, introReal = -1, minScale = 1, midScale = 0;
         int dustMax = 0;
         boolean dustSeen = false;
-        for (int i = 0; i < 120 * 4; i++) {
+        // 展开是慢动作，占掉的真实时间不算在飞行里：展开之后看 2.6 秒
+        int steps = (int) (120 * (C.BLOOD_INTRO_REAL + C.BLOOD_OPEN_REAL + 2.6));
+        for (int i = 0; i < steps; i++) {
             g.update(DT, Math.sin(i * 0.05));
             g.nEvents = 0;
             if (i == 0) minScale = g.timeScale;
@@ -3538,7 +3582,7 @@ public final class Sim {
                 introReal = i * DT;
                 hoverDy = y0 - g.dd.y;
             }
-            if (i == 120 * 4 - 1) midScale = g.timeScale;
+            if (i == steps - 1) midScale = g.timeScale;
             int nd = 0;
             for (int k = 0; k < g.fx.size(); k++) if (g.fx.get(k).k == Fx.DUST) nd++;
             dustMax = Math.max(dustMax, nd);
@@ -3559,10 +3603,10 @@ public final class Sim {
             if (m.dead) deadM++;
         }
         for (int k = 0; k < g.holes.size(); k++) if (g.holes.get(k).y > headY + 700) passedH++;
-        System.out.printf(Locale.ROOT, "暗红血铠 4 秒内：被甩在身后的平台 %d 块，化灰 %d 块；怪物 %d/%d；没化的黑洞 %d%n", passed, deadP, deadM, passedM, passedH);
+        System.out.printf(Locale.ROOT, "暗红血铠展开后 2.6 秒内：被甩在身后的平台 %d 块，化灰 %d 块；怪物 %d/%d；没化的黑洞 %d%n", passed, deadP, deadM, passedM, passedH);
         System.out.printf(Locale.ROOT, "披甲转场：聚气 %.2f 真实秒（时间流速 %.2f），冲出去时流速 %.2f，悬停 %.0f px；墨粉特效同屏最多 %d 团（上限 %d）%n",
                 introReal, minScale, midScale, hoverDy, dustMax, Game.DUST_MAX);
-        if (g.dd.state != Hero.BLOOD) fails.add("血遁 4 秒内被打断了");
+        if (g.dd.state != Hero.BLOOD) fails.add("血遁展开后 2.6 秒内被打断了");
         if (passed < 12 || deadP < passed) fails.add("暗红血铠没有粉碎沿途全部平台：" + deadP + "/" + passed);
         if (passedM < 3 || deadM < passedM) fails.add("暗红血铠没有劈碎沿途的怪物：" + deadM + "/" + passedM);
         if (passedH != 0) fails.add("暗红血铠没有劈碎沿途的黑洞");

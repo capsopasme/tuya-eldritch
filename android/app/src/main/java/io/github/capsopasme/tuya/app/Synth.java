@@ -2,6 +2,7 @@ package io.github.capsopasme.tuya.app;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
+import io.github.capsopasme.tuya.game.Vista;
 import io.github.capsopasme.tuya.game.DragonWing;
 
 /**
@@ -306,22 +307,128 @@ final class Synth {
         }
     }
 
-    /** 鲸歌：音高沿着几个点平滑滑过去（f = 频率，at = 到那个频率的秒数），带一点胸腔的泛音 */
-    private void sing(double[] f, double[] at, double vol, double delay) {
-        double dur = at[at.length - 1], end = delay + dur + 0.1;
+    /**
+     * 光鲸的嗓子：干净得近乎正弦的长吟，音和音之间全是滑过去的；延音里才慢慢泛起一点颤，外面裹一层很薄的气声。
+     * f / at / g = 音高、时刻、那一刻的响度（中间平滑过渡）。
+     */
+    private void croon(double[] f, double[] at, double[] g, double vol, double delay, double over) {
+        double dur = at[at.length - 1], end = delay + dur;
         ensure(end);
         int i0 = (int) Math.round(delay * SR), i1 = (int) Math.ceil(end * SR), k = 0;
-        double ph = 0;
+        double ph = 0, ph2 = 1.3, lp = 0, bp = 0;
         for (int i = i0; i < i1; i++) {
             double t = Math.min(dur, (double) (i - i0) / SR);
             while (k < at.length - 2 && t > at[k + 1]) k++;
             double u = (t - at[k]) / (at[k + 1] - at[k]);
-            u = u * u * (3 - 2 * u);
-            double fr = f[k] * Math.pow(f[k + 1] / f[k], u) * (1 + 0.006 * Math.sin(2 * Math.PI * 4.3 * t));
-            double g = Math.min(1, t / 0.22) * Math.min(1, Math.max(0, dur - t) / 0.5);
-            buf[i] += (float) ((Math.sin(ph) + 0.34 * Math.sin(2 * ph + 0.4) + 0.16 * Math.sin(3 * ph + 1.1) + 0.06 * Math.sin(5 * ph)) * vol * g * g);
+            u = u * u * u * (u * (u * 6 - 15) + 10);
+            double vib = 0.0075 * Math.min(1, Math.max(0, t - 0.5) / 0.9), fr = f[k] * Math.pow(f[k + 1] / f[k], u) * (1 + vib * Math.sin(2 * Math.PI * (4.6 + 0.3 * Math.sin(t)) * t));
+            double a = g[k] + (g[k + 1] - g[k]) * u;
+            a *= a * Math.min(1, t / 0.12) * Math.min(1, (dur - t) / 0.18);
             ph += 2 * Math.PI * fr / SR;
+            ph2 += 2 * Math.PI * fr * 1.0035 / SR; // 两把嗓子差几音分，慢慢地拍
+            // 气声：噪声过一个跟着音高走的窄带
+            double w = 2 * Math.PI * fr * 2 / SR, n = noise[(i * 7 + 13) % noise.length];
+            lp += w * bp;
+            bp += w * (n - lp - 0.10 * bp);
+            buf[i] += (float) (vol * a * (0.62 * Math.sin(ph) + 0.38 * Math.sin(ph2) + over * (0.20 * Math.sin(2 * ph + 0.6) + 0.055 * Math.sin(3 * ph)) + 0.012 * bp));
         }
+    }
+
+    /** 马嘶：一口气冲上去、抖着落下来。颤得很快，气声多，听着像隔着水 */
+    private void neigh(double delay, double dur, double vol) {
+        ensure(delay + dur);
+        int i0 = (int) Math.round(delay * SR), n = (int) (dur * SR);
+        double ph = 0, l1 = 0, b1 = 0, l2 = 0, b2 = 0, fl = 0;
+        for (int i = 0; i < n; i++) {
+            double t = (double) i / SR, u = (double) i / n;
+            double f = u < 0.16 ? 520 + 640 * Math.sin(Math.PI / 2 * u / 0.16) : 1160 * Math.pow(0.42, (u - 0.16) / 0.84);
+            double sh = Math.min(1, Math.max(0, u - 0.10) / 0.15); // 抖
+            fl += (noise[(i / 40) % noise.length] - fl) * 0.002;
+            f *= 1 + sh * 0.085 * Math.sin(2 * Math.PI * (12.5 - 3 * u) * t) + 0.05 * fl;
+            ph += 2 * Math.PI * f / SR;
+            double am = 1 - sh * 0.42 * (0.5 - 0.5 * Math.cos(2 * Math.PI * (12.5 - 3 * u) * t));
+            double src = Math.sin(ph) + 0.55 * Math.sin(2 * ph + 0.3) + 0.38 * Math.sin(3 * ph + 1) + 0.20 * Math.sin(4 * ph) + 0.12 * Math.sin(6 * ph) + 0.35 * noise[(i * 3 + 77) % noise.length];
+            double w1 = 2 * Math.PI * 1250 / SR, w2 = 2 * Math.PI * 2450 / SR;
+            l1 += w1 * b1;
+            b1 += w1 * (src - l1 - 0.35 * b1);
+            l2 += w2 * b2;
+            b2 += w2 * (src - l2 - 0.45 * b2);
+            double env = Math.min(1, u / 0.06) * Math.pow(1 - u, 0.8);
+            buf[i0 + i] += (float) (vol * env * am * (0.30 * src * 0.35 + 0.42 * b1 + 0.24 * b2));
+        }
+    }
+
+    /** 山谷里的回声：一声比一声远、比一声暗，间隔稍稍不匀 */
+    private void canyon(double gap, double gain, int taps, double cutoff) {
+        int len = bufLen;
+        int tot = len + (int) (gap * 1.06 * taps * SR);
+        ensure((double) tot / SR);
+        float[] src = java.util.Arrays.copyOf(buf, len);
+        for (int n = 1; n <= taps; n++) {
+            double c = 1 - Math.exp(-2 * Math.PI * cutoff * Math.pow(0.62, n - 1) / SR), a = 0, b = 0, gn = Math.pow(gain, n);
+            int d = (int) (gap * n * (1 + 0.02 * n) * SR);
+            for (int i = 0; i < len && i + d < buf.length; i++) {
+                a += c * (src[i] - a);
+                b += c * (a - b);
+                buf[i + d] += (float) (b * gn);
+            }
+        }
+    }
+
+    /**
+     * 大厅 / 海底峡谷的长混响：八条互相喂的延迟线（FDN），回路里高频衰减得快、延迟轻轻晃动，尾巴绵长不发金属声。
+     * mix = 湿声比例，rt = 衰减到 -60dB 的秒数，tail = 保留多长的尾巴（秒）。
+     */
+    private void hall(double mix, double rt, double tail, double damp) {
+        double[] ms = {43.1, 53.9, 62.3, 71.9, 83.3, 96.7, 109.1, 127.7};
+        int len = bufLen, tot = len + (int) (tail * SR), n = ms.length;
+        ensure((double) tot / SR);
+        java.util.Arrays.fill(buf, len, Math.min(buf.length, tot), 0f);
+        // 先打散：四节全通
+        float[] in = java.util.Arrays.copyOf(buf, tot);
+        for (double m : new double[]{4.7, 7.9, 12.7, 19.3}) {
+            int d = (int) (m * 0.001 * SR);
+            float[] z = new float[d];
+            int w = 0;
+            for (int i = 0; i < tot; i++) {
+                float v = z[w], x = in[i] + 0.62f * v;
+                in[i] = v - 0.62f * x;
+                z[w] = x;
+                if (++w == d) w = 0;
+            }
+        }
+        float[][] line = new float[n][];
+        int[] dl = new int[n], wp = new int[n];
+        double[] g = new double[n], lp = new double[n], out = new double[n], lfo = new double[n];
+        for (int j = 0; j < n; j++) {
+            dl[j] = (int) (ms[j] * 0.001 * SR);
+            line[j] = new float[dl[j] + 40];
+            g[j] = Math.pow(10, -3 * ms[j] * 0.001 / rt);
+            lfo[j] = j * 0.8;
+        }
+        int pre = (int) (0.028 * SR);
+        double dry = 1 - 0.45 * mix, wet = mix * 0.62;
+        for (int i = 0; i < tot; i++) {
+            double sum = 0, y = 0;
+            for (int j = 0; j < n; j++) {
+                double back = dl[j] - 12 - 9 * Math.sin(lfo[j] + i * 2 * Math.PI * (0.31 + 0.07 * j) / SR);
+                double pos = wp[j] - back;
+                if (pos < 0) pos += line[j].length;
+                int a = (int) pos;
+                double fr = pos - a, v = line[j][a] * (1 - fr) + line[j][a + 1 == line[j].length ? 0 : a + 1] * fr;
+                lp[j] += (v * g[j] - lp[j]) * damp;
+                out[j] = lp[j];
+                sum += lp[j];
+                y += (j & 1) == 0 ? v : -v;
+            }
+            double x = i >= pre ? in[i - pre] : 0;
+            for (int j = 0; j < n; j++) {
+                line[j][wp[j]] = (float) (x * 0.5 + out[j] - sum * 2 / n);
+                if (++wp[j] == line[j].length) wp[j] = 0;
+            }
+            buf[i] = (float) (buf[i] * dry + y * wet);
+        }
+        bufLen = tot;
     }
 
     /** 混响（施罗德：四条梳状滤波 + 两条全通），mix = 湿声比例，rt60 = 衰减到 -60dB 的秒数；尾巴会把缓冲区延长 */
@@ -635,6 +742,106 @@ final class Synth {
         return pcm;
     }
 
+    /** 沼泽环境声循环的长度（秒） */
+    static final int SWAMP_SEC = 10;
+
+    /**
+     * 沼泽：林子深处很低的风，水面上零零星星的水滴；远处的虫一阵阵地叫，蛙隔一会儿应两声；
+     * 每一圈里有一次谁在很远的地方吹了口空瓶子似的“呜——”（树洞）。全部按循环长度取模写入，接缝处听不出来。
+     */
+    private short[] swampLoop() {
+        int n = SWAMP_SEC * SR, x = SR;
+        float[] a = new float[n + x];
+        long s = 0x5DEECE66D1234567L;
+        double l1 = 0, l2 = 0, br = 0, leaf = 0, hp = 0, lo = 0, k0 = 1 - Math.exp(-2 * Math.PI * 170 / SR);
+        double k1 = 1 - Math.exp(-2 * Math.PI * 420 / SR), k2 = 1 - Math.exp(-2 * Math.PI * 1700 / SR), k3 = 1 - Math.exp(-2 * Math.PI * 500 / SR);
+        for (int i = 0; i < n + x; i++) {
+            s ^= s << 13;
+            s ^= s >>> 7;
+            s ^= s << 17;
+            double w = ((s >>> 11) * 0x1.0p-53) * 2 - 1;
+            br = br * 0.9965 + w * 0.05;
+            l1 += (br - l1) * k1;
+            l2 += (l1 - l2) * k1;
+            leaf += (w - leaf) * k2;
+            hp += (leaf - hp) * k3;
+            lo += (l2 - lo) * k0; // 太低的那部分手机放不出来，只会把别的声音压小
+            a[i] = (float) ((l2 - lo) * 0.60 + (leaf - hp) * 0.045);
+        }
+        float[] out = new float[n];
+        for (int i = 0; i < n; i++) {
+            double u = (double) i / x, t = 2 * Math.PI * i / n;
+            double v = i < x ? a[i] * Math.sin(u * Math.PI / 2) + a[n + i] * Math.cos(u * Math.PI / 2) : a[i];
+            out[i] = (float) (v * (1 + 0.35 * Math.sin(t + 0.6) + 0.18 * Math.sin(3 * t + 2.1)));
+        }
+        java.util.Random r = new java.util.Random(20261223L);
+        // 虫：三只，各有各的调门和节奏，一串一串的
+        double[][] bug = {{4310, 27, 0.62, 0.020}, {3720, 21, 0.90, 0.015}, {5150, 34, 0.48, 0.010}};
+        for (int b = 0; b < bug.length; b++)
+            for (double at = 0.3 * b; at < SWAMP_SEC - 0.05; at += 1.05 + 0.55 * b + r.nextDouble() * 0.9) {
+                int i0 = (int) (at * SR), len = (int) (bug[b][2] * SR);
+                double far = 0.6 + 0.4 * r.nextDouble();
+                for (int i = 0; i < len; i++) {
+                    double t = (double) i / SR, u = (double) i / len, pulse = Math.max(0, Math.sin(2 * Math.PI * bug[b][1] * t));
+                    out[(i0 + i) % n] += (float) (Math.sin(2 * Math.PI * bug[b][0] * t) * pulse * pulse * Math.sin(Math.PI * u) * bug[b][3] * far);
+                }
+            }
+        // 蛙：“呱—呱”，一高一低，隔着水传过来
+        for (int k = 0; k < 5; k++) {
+            int i0 = (int) ((0.9 + k * 1.95 + r.nextDouble() * 0.5) * SR);
+            double f = k % 2 == 0 ? 218 : 164, am = 0.030 * (0.6 + 0.4 * r.nextDouble());
+            for (int q = 0; q < 2; q++) {
+                int len = (int) (0.17 * SR), o = i0 + (int) (q * 0.24 * SR);
+                double ph = 0;
+                for (int i = 0; i < len; i++) {
+                    double t = (double) i / SR, u = (double) i / len;
+                    ph += 2 * Math.PI * f * (1 + 0.16 * u) / SR;
+                    double grain = 0.35 + 0.65 * Math.max(0, Math.sin(2 * Math.PI * 46 * t));
+                    out[(o + i) % n] += (float) ((Math.sin(ph) + 0.6 * Math.sin(2 * ph + 0.5) + 0.45 * Math.sin(3 * ph) + 0.2 * Math.sin(5 * ph)) * grain * Math.sin(Math.PI * Math.sqrt(u)) * am);
+                }
+            }
+        }
+        // 水滴：清清的一声“咚”，后面跟着两下更小的
+        for (int k = 0; k < 9; k++) {
+            int at = (int) ((k + r.nextDouble()) * n / 9);
+            double f = 560 + r.nextDouble() * 620, amp = 0.045 + r.nextDouble() * 0.05;
+            for (int q = 0; q < 3; q++) {
+                double tau = 0.030 - 0.006 * q, ph = 0;
+                int len = (int) (tau * 6 * SR), o = at + (int) (q * (0.11 + 0.05 * q) * SR);
+                for (int i = 0; i < len; i++) {
+                    double t = (double) i / SR;
+                    ph += 2 * Math.PI * f * (1 + 0.12 * q) * (1 + 0.5 * Math.min(1, t / (tau * 2))) / SR;
+                    out[(o + i) % n] += (float) (Math.sin(ph) * Math.exp(-t / tau) * amp * Math.pow(0.45, q) * Math.min(1, i / 60.0));
+                }
+            }
+        }
+        // 树洞
+        int i0 = (int) (6.1 * SR), len = (int) (2.4 * SR);
+        double ph = 0, bp = 0, lp = 0;
+        for (int i = 0; i < len; i++) {
+            double u = (double) i / len, f = 196 * (1 + 0.05 * Math.sin(Math.PI * u)), w = 2 * Math.PI * f * 2 / SR;
+            ph += 2 * Math.PI * f / SR;
+            lp += w * bp;
+            bp += w * (noise[(i * 5) % noise.length] - lp - 0.06 * bp);
+            out[(i0 + i) % n] += (float) ((Math.sin(ph) * 0.030 + bp * 0.0016) * Math.pow(Math.sin(Math.PI * u), 1.6));
+        }
+        double sq = 0;
+        for (int i = 0; i < n; i++) sq += (double) out[i] * out[i];
+        double gain = 0.042 / Math.max(1e-9, Math.sqrt(sq / n));
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) pcm[i] = (short) Math.round(softClip(out[i] * gain) * 32767);
+        return pcm;
+    }
+
+    /** 马蹄踏在水面上：闷闷的一下、溅起来的水、蹄铁很轻的一声。near 0..1 = 离得多近 */
+    private void hoof(double at, double vol, double near) {
+        tone(SINE, 110 + 40 * near, 58, 0.10, vol * (0.36 + 0.22 * near), at);
+        tone(TRIANGLE, 330 + 60 * near, 150, 0.06, vol * 0.55, at); // 小喇叭听得见的“嗒”
+        noise(0.05, vol * 0.55, 900 + 700 * near, at);
+        swell(0.16 + 0.10 * near, vol * 0.42 * near, 1500 + 2600 * near, 2600 + 3000 * near, at + 0.012, 0.18, 1.0);
+        if (near > 0.3) bell(BELL_MARIMBA, 1180, 0.05, vol * 0.10 * near, at);
+    }
+
     /** 大漠风声循环的长度（秒）：解码后约 0.86MB，在 SoundPool 单个采样 1MB 的上限之内 */
     static final int WIND_SEC = 10;
 
@@ -702,6 +909,7 @@ final class Synth {
     short[] render(int id) {
         if (id == Snd.RAIN) return rainLoop();
         if (id == Snd.SANDWIND) return windLoop();
+        if (id == Snd.SWAMP) return swampLoop();
         bufLen = SR / 2;
         if (buf.length < bufLen) buf = new float[bufLen];
         else java.util.Arrays.fill(buf, 0, bufLen, 0f);
@@ -959,8 +1167,9 @@ final class Synth {
                 tone(SQUARE, 170, 48, 0.25, 0.06, 0);
                 break;
             case Snd.BLOOD: {
-                // 披上血铠（慢动作的聚气约 1 秒）：低频嗡鸣越拉越高，三记心跳（和画面、震动对齐）+ 最后两下急促的，
-                // 1 秒整墨爆：高频噼啪 + 低频滚雷 + 暗色大钟，再一道下行的暗红和声
+                // 披上血铠（全程慢动作）：低频嗡鸣越拉越高，三记心跳（和画面、震动对齐）+ 最后两下急促的 -> 1 秒整墨爆
+                // -> 血从心口涌出来，刀羽一片片“唰、唰”地撑开，和声跟着一层层亮起来 -> 双翼撑满时一声脆响 -> 一振，冲出去
+                double o = C.BLOOD_INTRO_REAL, w = C.BLOOD_OPEN_REAL;
                 pad(55, 1.05, 0.15, 0, 0.95);
                 pad(82.41, 1.05, 0.1, 0.05, 0.95);
                 pad(110, 1.05, 0.06, 0.1, 0.95); // 手机喇叭放不出太低的音，再叠一层高八度的嗡鸣
@@ -977,16 +1186,37 @@ final class Synth {
                         noise(0.05, v * 0.25, 300, beats[i] + 0.17);
                     }
                 }
-                noise(0.09, 0.5, 9000, 1.0);
-                tone(SQUARE, 1400, 120, 0.12, 0.05, 1.0);
-                tone(SINE, 70, 30, 1.3, 0.6, 1.0);
-                noise(1.0, 0.32, 420, 1.0);
-                noise(0.6, 0.18, 1600, 1.02);
-                bell(BELL_DARK, 98, 1.8, 0.22, 1.0);
-                double[] notes = {587.33, 554.37, 440, 415.3, 293.66};
-                for (int i = 0; i < notes.length; i++) bell(BELL_DARK, notes[i], 0.6, 0.1, 1.08 + i * 0.09);
-                reverb(0.28, 2.0);
-                edges(0.002, 0.1);
+                // 墨爆：闷、沉，像在水里炸开
+                noise(0.06, 0.34, 7000, o);
+                tone(SINE, 84, 34, 0.9, 0.52, o);
+                noise(0.7, 0.32, 620, o);
+                bell(BELL_DARK, 98, 2.0, 0.20, o);
+                // 血墨洇开：一股黏稠的水声往外推
+                swell(0.9, 0.16, 260, 900, o + 0.05, 0.35, 1.3);
+                // 刀羽：从肩到尖一片接一片，越来越密、越来越亮
+                for (int i = 0; i < 13; i++) {
+                    double u = i / 12.0, at = o + w * (0.30 + 0.56 * Math.pow(u, 0.82));
+                    swell(0.11, 0.110 + 0.100 * u, 1900 + 3600 * u, 3000 + 4200 * u, at, 0.35, 1.8);
+                    noise(0.018, 0.05 + 0.07 * u, 4200 + 3000 * u, at + 0.045);
+                }
+                double[][] rise = {{146.83, 0.10}, {220.00, 0.28}, {293.66, 0.44}, {349.23, 0.58}, {440.00, 0.70}};
+                for (double[] n : rise) {
+                    pad(n[0], w * (1.25 - n[1]) + 0.5, 0.075, o + w * n[1], 0.4);
+                    bell(BELL_DARK, n[0] * 2, 1.0, 0.045, o + w * n[1]);
+                }
+                // 撑满：一声绷紧的脆响，血环“铮”地合上
+                double full = o + w * 0.90;
+                noise(0.05, 0.32, 6200, full);
+                tone(SINE, 190, 60, 0.18, 0.42, full);
+                bell(BELL_GLOCK, 1174.66, 1.4, 0.075, full + 0.02);
+                bell(BELL_DARK, 587.33, 1.6, 0.11, full + 0.02);
+                // 一振
+                double go = o + w;
+                swell(0.62, 0.42, 500, 3400, go - 0.06, 0.22, 1.1);
+                tone(SINE, 120, 34, 0.7, 0.55, go);
+                noise(0.4, 0.22, 700, go);
+                reverb(0.30, 2.0);
+                edges(0.002, 0.12);
                 break;
             }
             case Snd.BLOOD_OUT: {
@@ -1291,16 +1521,31 @@ final class Synth {
                 break;
             }
             case Snd.V_WHALE: {
-                // 光鲸的歌：长长地往上滑，拐个弯再落下来；小鲸在后面学一句，高一截、短一截
-                sing(new double[]{185, 262, 311, 294, 208}, new double[]{0, 0.6, 1.1, 1.7, 2.6}, 0.22, 0.05);
-                sing(new double[]{440, 587, 523, 415}, new double[]{0, 0.35, 0.7, 1.25}, 0.10, 2.55);
-                pad(98, 4.0, 0.07, 0, 1.4);
-                pad(146.83, 3.8, 0.05, 0.3, 1.5);
-                pad(246.94, 3.4, 0.03, 0.8, 1.5);
-                double[] tw = {1975.53, 2349.32, 2959.96, 3520};
-                for (int i = 0; i < tw.length; i++) bell(BELL_CELESTA, tw[i], 1.5, 0.022, 0.9 + i * 0.62);
-                reverb(0.55, 2.2);
-                edges(0.03, 0.6);
+                // 光鲸的歌（一）：母鲸一声长吟，从静处慢慢升起来，在高处停住，再滑下来；一声轻轻的上扬；小鲸在远处学了半句。
+                // 音都落在 D 大调的五声里，山谷把每一句送回来三遍，最后化进很长的混响里
+                croon(new double[]{440.00, 440.00, 659.26, 739.99, 739.99, 587.33, 554.37}, new double[]{0, 0.45, 1.05, 1.5, 2.1, 2.85, 3.3}, new double[]{0, 0.55, 0.85, 1, 0.92, 0.5, 0}, 0.34, 0.05, 1);
+                croon(new double[]{587.33, 659.26, 987.77, 1046.5}, new double[]{0, 0.28, 0.66, 0.92}, new double[]{0, 0.6, 0.55, 0}, 0.22, 3.15, 0.7);
+                croon(new double[]{739.99, 880.00, 1174.66, 1174.66, 987.77, 880.00}, new double[]{0, 0.35, 0.75, 1.2, 1.65, 2.0}, new double[]{0, 0.6, 0.85, 0.8, 0.45, 0}, 0.15, 4.0, 0.5);
+                canyon(0.74, 0.50, 3, 2600);
+                for (double[] h : new double[][]{{146.83, 0.040}, {220.00, 0.040}, {329.63, 0.026}, {440.00, 0.018}}) pad(h[0], 5.8, h[1], 0.1, 2.2);
+                double[] tw = {2349.32, 2959.96, 3520, 2637.02, 3951.07};
+                for (int i = 0; i < tw.length; i++) bell(BELL_CELESTA, tw[i], 1.8, 0.012, 1.3 + i * 0.83);
+                swell(5.0, 0.012, 700, 1500, 0.2, 0.5, 1.2);
+                hall(0.72, 5.2, 3.2, 0.52);
+                edges(0.02, 1.8);
+                break;
+            }
+            case Snd.V_WHALE2: {
+                // 光鲸的歌（二）：母子合唱，小鲸叠在上面差一个六度，两条线一起往上走，散开时各落各的
+                croon(new double[]{587.33, 659.26, 880.00, 880.00, 739.99, 659.26, 587.33}, new double[]{0, 0.5, 1.1, 1.75, 2.35, 3.0, 3.7}, new double[]{0, 0.7, 1, 0.95, 0.8, 0.55, 0}, 0.32, 0.05, 1);
+                croon(new double[]{987.77, 1108.73, 1479.98, 1479.98, 1174.66, 1108.73, 987.77}, new double[]{0, 0.4, 0.95, 1.5, 2.1, 2.7, 3.3}, new double[]{0, 0.55, 0.8, 0.75, 0.55, 0.35, 0}, 0.13, 0.55, 0.4);
+                croon(new double[]{440.00, 440.00, 369.99, 293.66}, new double[]{0, 0.7, 1.5, 2.5}, new double[]{0, 0.6, 0.55, 0}, 0.24, 3.9, 0.9);
+                canyon(0.74, 0.48, 3, 2600);
+                for (double[] h : new double[][]{{146.83, 0.040}, {220.00, 0.036}, {293.66, 0.028}, {369.99, 0.022}}) pad(h[0], 5.6, h[1], 0.1, 2.0);
+                double[] tw = {2959.96, 2349.32, 3520, 4698.64, 2959.96};
+                for (int i = 0; i < tw.length; i++) bell(BELL_CELESTA, tw[i], 1.8, 0.012, 1.0 + i * 0.9);
+                hall(0.74, 5.6, 3.4, 0.50);
+                edges(0.02, 2.0);
                 break;
             }
             case Snd.V_WHISTLE:
@@ -1313,6 +1558,86 @@ final class Synth {
                 reverb(0.58, 2.4);
                 edges(0.03, 0.5);
                 break;
+            case Snd.TOAD: // 踩月铃蟾：软软的一声“咕叽”，背上的铃铛菇轻轻一碰
+                tone(SINE, 190, 88, 0.16, 0.34, 0);
+                tone(TRIANGLE, 96, 210, 0.13, 0.20, 0.05);
+                noise(0.06, 0.14, 700, 0);
+                bell(BELL_GLOCK, 1567.98, 0.35, 0.05, 0.02);
+                bell(BELL_GLOCK, 1864.66, 0.30, 0.04, 0.07);
+                break;
+            case Snd.TOAD_BIG: { // 正好踩在鼓满的喉囊上：“嘣——”，一串铃铛跟着人一起往上冲
+                tone(SINE, 96, 420, 0.30, 0.42, 0);
+                tone(TRIANGLE, 192, 840, 0.26, 0.12, 0.01);
+                tone(SINE, 150, 62, 0.22, 0.34, 0);
+                noise(0.05, 0.20, 900, 0);
+                swell(0.42, 0.12, 900, 4200, 0.04, 0.4, 1.6);
+                double[] up = {880, 1108.73, 1318.51, 1760, 2217.46, 2637.02};
+                for (int k = 0; k < up.length; k++) bell(BELL_CELESTA, up[k], 0.8, 0.085 - 0.007 * k, 0.05 + k * 0.055);
+                reverb(0.26, 1.3);
+                break;
+            }
+            case Snd.V_RIDER: {
+                // 杜拉汉来了：远远两声丧钟；林子后面一串马蹄从右跑到左；静一拍；蹄声又响起来，一步比一步近，踏着水冲到跟前
+                double t0 = Vista.RIDE_BELL;
+                bell(BELL_DARK, 220.00, 4.2, 0.26, 0);
+                bell(BELL_DARK, 146.83, 3.6, 0.16, 0);
+                bell(BELL_DARK, 207.65, 4.0, 0.20, 2.55);
+                for (double f : new double[]{110, 164.81, 220, 329.63}) pad(f, 7.0, 0.036, 0.3, 3.6);
+                croon(new double[]{440, 440, 415.30, 440, 392}, new double[]{0, 1.6, 2.6, 3.7, 5.2}, new double[]{0, 0.5, 0.55, 0.45, 0}, 0.05, 1.6, 0.3);
+                for (int far = 1; far >= 0; far--)
+                    for (double ph : Vista.RIDE_PHASE)
+                        for (int k = -60; k < 60; k++) {
+                            double at = far == 1 ? Vista.RIDE_FAR + (k - ph) / Vista.RIDE_FAR_RATE : 40 + (k - ph) / Vista.RIDE_RATE;
+                            if (at < (far == 1 ? Vista.RIDE_FAR + 0.1 : Vista.RIDE_IN - 0.2) || at > (far == 1 ? Vista.RIDE_FAR + 3.9 : Vista.RIDE_REAR - 0.15)) continue;
+                            double u = far == 1 ? (at - Vista.RIDE_FAR) / 3.9 : (at - Vista.RIDE_IN) / (Vista.RIDE_REAR - Vista.RIDE_IN);
+                            if (far == 1) hoof(at - t0, 0.13 * Math.sin(Math.PI * Math.min(1, Math.max(0.02, u))), 0.05);
+                            else hoof(at - t0, 0.08 + 0.46 * u * u * (u > 0.86 ? 0.75 : 1), Math.min(1, 0.15 + u));
+                        }
+                swell(2.0, 0.10, 260, 1500, Vista.RIDE_REAR - t0 - 2.0, 0.93, 1.3);
+                hall(0.42, 3.2, 1.2, 0.40);
+                edges(0.002, 0.5);
+                break;
+            }
+            case Snd.V_REAR: {
+                // 勒马人立：一声空灵的长嘶，像从水底下传上来 -> 0.75 秒举灯睁眼，和声一下子亮开 -> 2.9 秒前蹄落回水里
+                double up = Vista.RIDE_LIFT - Vista.RIDE_REAR, land = Vista.RIDE_LAND - Vista.RIDE_REAR;
+                neigh(0.06, 1.25, 0.26);
+                hoof(0.02, 0.40, 1);
+                tone(SINE, 74, 37, 1.8, 0.46, up);
+                swell(1.6, 0.20, 500, 3600, up - 0.35, 0.28, 1.2);
+                double[][] ch = {{146.83, 0.070}, {220, 0.075}, {293.66, 0.070}, {369.99, 0.060}, {440, 0.055}, {659.26, 0.036}};
+                for (int k = 0; k < ch.length; k++) pad(ch[k][0], 3.6 - 0.1 * k, ch[k][1], up + 0.03 * k, 0.55);
+                croon(new double[]{587.33, 739.99, 880, 880, 739.99}, new double[]{0, 0.35, 0.8, 1.9, 2.9}, new double[]{0, 0.7, 0.8, 0.6, 0}, 0.075, up + 0.1, 0.5);
+                double[] gl = {1174.66, 1479.98, 1760, 2349.32, 2959.96, 3520};
+                for (int k = 0; k < gl.length; k++) bell(BELL_CELESTA, gl[k], 1.8, 0.040 - 0.003 * k, up + 0.06 + k * 0.09);
+                bell(BELL_DARK, 293.66, 2.6, 0.13, up + 0.02);
+                hoof(land, 0.62, 1);
+                hoof(land + 0.09, 0.50, 1);
+                noise(0.35, 0.16, 1500, land + 0.02);
+                hall(0.50, 3.4, 1.6, 0.46);
+                edges(0.002, 0.6);
+                break;
+            }
+            case Snd.V_RIDEOFF: {
+                // 调头走开：蹄声越来越轻，一步步化成铃，最后只剩一声很远的钟
+                double t0 = Vista.RIDE_LEAVE;
+                double[] scale = {587.33, 698.46, 880, 1046.5, 1174.66, 1396.91, 1760, 2093};
+                int n = 0;
+                for (int k = -40; k < 0; k++)
+                    for (int j = 0; j < 4; j++) {
+                        double at = 40 + (k - Vista.RIDE_PHASE[(j + 1) % 4]) / Vista.RIDE_RATE;
+                        if (at < t0 + 0.25 || at > t0 + 2.9) continue;
+                        double u = (at - t0) / 2.9;
+                        hoof(at - t0, 0.30 * (1 - u) * Math.min(1, u * 4), 0.75 * (1 - u));
+                        if (u > 0.22) bell(BELL_CELESTA, scale[n++ % scale.length], 1.4, 0.045 * (1.15 - u), at - t0 + 0.02);
+                    }
+                for (double f : new double[]{110, 146.83, 220}) pad(f, 3.8, 0.040, 0, 1.0);
+                croon(new double[]{440, 523.25, 440, 392}, new double[]{0, 0.8, 1.9, 3.0}, new double[]{0, 0.5, 0.45, 0}, 0.05, 0.7, 0.3);
+                bell(BELL_DARK, 146.83, 3.4, 0.13, 3.05);
+                hall(0.58, 3.8, 1.4, 0.44);
+                edges(0.01, 0.8);
+                break;
+            }
             case Snd.V_TRAIN: {
                 // 银河夜行列车：八音盒一支慢圆舞曲（D 大调），底下是轮子过轨缝“哐当——哐当——”，越走越远
                 double q = 0.42; // 一拍
@@ -1897,7 +2222,11 @@ final class Synth {
             case Snd.V_NOD: return 3600;
             case Snd.V_MIRAGE:
             case Snd.V_PARADE:
-            case Snd.V_WHALE: return 5200;
+            case Snd.V_WHALE:
+            case Snd.V_WHALE2:
+            case Snd.V_RIDER:
+            case Snd.V_RIDEOFF: return 6500;
+            case Snd.V_REAR: return 7500;
             case Snd.V_TRAIN:
             case Snd.PETAL: return 7000;
             case Snd.GAZE: return 5000;
@@ -1960,7 +2289,13 @@ final class Synth {
             case Snd.V_NOD: return 0.50;
             case Snd.V_MIRAGE: return 0.34;
             case Snd.V_PARADE: return 0.36;
-            case Snd.V_WHALE: return 0.40;
+            case Snd.V_WHALE:
+            case Snd.V_WHALE2: return 0.42;
+            case Snd.TOAD: return 0.36;
+            case Snd.TOAD_BIG: return 0.52;
+            case Snd.V_RIDER: return 0.50;
+            case Snd.V_REAR: return 0.58;
+            case Snd.V_RIDEOFF: return 0.38;
             case Snd.V_WHISTLE: return 0.30;
             case Snd.V_TRAIN: return 0.42;
             case Snd.WINGS:

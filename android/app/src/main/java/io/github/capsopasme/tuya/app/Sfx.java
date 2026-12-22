@@ -12,7 +12,7 @@ import io.github.capsopasme.tuya.game.Snd;
 
 /** 音效：启动时在后台线程离线合成成 WAV，交给 SoundPool（原生混音、低延迟）。 */
 final class Sfx {
-    private static final int VERSION = 18; // 合成配方改了就加一，让缓存的 WAV 重新生成
+    private static final int VERSION = 19; // 合成配方改了就加一，让缓存的 WAV 重新生成
     private final SoundPool pool;
     private final int[] ids = new int[Snd.COUNT];
     // 按 SoundPool 的 sampleId 记录加载完成（回调可能比 load() 返回还早，所以不按音效编号记）
@@ -99,6 +99,10 @@ final class Sfx {
             case Snd.V_MIRAGE:
             case Snd.V_PARADE:
             case Snd.V_WHALE:
+            case Snd.V_WHALE2:
+            case Snd.V_RIDER:
+            case Snd.V_REAR:
+            case Snd.V_RIDEOFF:
             case Snd.V_TRAIN:
             case Snd.THEME:
             case Snd.BLOOM:

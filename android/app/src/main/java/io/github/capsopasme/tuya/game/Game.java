@@ -942,7 +942,7 @@ public final class Game {
             if (bl || d.state == DRAGON) {
                 // 血铠和飞龙共用同一套“子弹时间”：聚气慢放 -> 爆发后渐渐恢复；飞行最后一段速度和时间一起降下来
                 double st = d.stateT, left = (bl ? C.BLOOD_T : C.DRAGON_T) - st;
-                double burst = bl ? C.BLOOD_BURST : C.DRAGON_BURST, rel = bl ? C.BLOOD_RELEASE : C.DRAGON_RELEASE, slow = bl ? C.BLOOD_SLOW : C.DRAGON_SLOW;
+                double burst = bl ? C.BLOOD_BURST + C.BLOOD_UNFOLD : C.DRAGON_BURST, rel = bl ? C.BLOOD_RELEASE : C.DRAGON_RELEASE, slow = bl ? C.BLOOD_SLOW : C.DRAGON_SLOW;
                 double outT = bl ? C.BLOOD_OUT_T : C.DRAGON_OUT_T, outSlow = bl ? C.BLOOD_OUT_SLOW : C.DRAGON_OUT_SLOW;
                 if (st < burst) s = slow;
                 else if (st < burst + rel) s = lerp(slow, 1, smooth((st - burst) / rel));
@@ -1179,7 +1179,7 @@ public final class Game {
             if (dragon && d.stateT < C.DRAGON_BURST) tv = -14; // 聚气：定住（只留一丝悬浮）
             else if (dragon && d.stateT < C.DRAGON_HOVER) tv = -160;
             if (blood && d.stateT < C.BLOOD_BURST) tv = -14; // 定住（只留一丝悬浮）
-            else if (blood && d.stateT < C.BLOOD_HOVER) tv = -160;
+            else if (blood && d.stateT < C.BLOOD_HOVER) tv = -70; // 展开时缓缓浮起来
             double acc = dragon ? 5600 : blood ? 6000 : cloak ? 5200 : dark ? 4600 : wings ? 3600 : octo ? 22000 : 2600;
             d.vy += clamp(tv - d.vy, -acc * dt, acc * dt);
             d.y += d.vy * dt;
@@ -2863,27 +2863,30 @@ public final class Game {
             glow(x, y, 70 + 22 * i, i == 2 ? 0xc02a40 : 0x8a1424, 0.2, at);
         }
         // 破墨而出
-        inkRing(x, y, 1150, 16, 0x16020a, 1, 0.7, D);
-        inkRing(x, y, 980, 9, 0x6a0a16, 1, 0.62, D + 0.02);
-        inkRing(x, y, 800, 5, 0xb01c30, 1, 0.55, D + 0.06);
-        inkRing(x, y, 640, 2.4, 0xe0405a, 1, 0.5, D + 0.1);
-        inkRing(x, y + CENTER, 1300, 7, 0x6a0a16, 0.3, 0.6, D);
-        glow(x, y, 230, 0x5a0a18, 0.55, D);
-        glow(x, y, 100, 0xc02a40, 0.3, D);
-        beam(x, y + 60, 110, 950, 0x5a0a18, 0.75, D);
-        beam(x, y + 60, 44, 800, 0xb01c30, 0.6, D + 0.03);
-        rays(x, y, 26, 0, (TAU * 25) / 26, 220, 5, 0x6a0a16, 0.55, D);
-        rays(x, y, 13, 0.12, 0.12 + (TAU * 12) / 13, 160, 2.4, 0xe0405a, 0.45, D + 0.03);
+        // （这之后还有一大段慢动作在看双翼展开，直线和圆环停在画面上会很碍眼：冲击感交给屏幕波纹，血墨洇开的底在 BloodArt 里画）
+        inkRing(x, y, 1500, 9, 0x16020a, 1, 0.26, D);
+        glow(x, y, 230, 0x5a0a18, 0.40, D);
         // 墨爆：一大团一大团的浓墨向四面泼开
-        for (int i = 0; i < 14; i++) {
-            double a = i * TAU / 14 + (rnd() - 0.5) * 0.4, sp = 140 + rnd() * 320;
-            ink(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.9, 14 + rnd() * 16, BLOOD_INK[i % 3], 0.55 + rnd() * 0.3, 0.8 + rnd() * 0.6, D);
+        for (int i = 0; i < 10; i++) {
+            double a = i * TAU / 10 + (rnd() - 0.5) * 0.4, sp = 220 + rnd() * 380;
+            ink(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.9, 9 + rnd() * 13, BLOOD_INK[i % 3], 0.5 + rnd() * 0.3, 0.4 + rnd() * 0.3, D);
         }
         // 墨粉炸成一圈
-        dust(x, y, 40, 40, 30, true, 3.6, 0, D, 1.0, x, y, 0, 0, false);
-        dust(x, y, 90, 90, 30, true, 2.2, 0, D + 0.03, 1.0, x, y, 0, 0, false);
-        burst(x, y, 24, D, 0, TAU, 240, 760, 300, 1.4, 3, 7, 0.6, 1.2, 16, SH_SHARD, BLOOD_SHARD);
-        burst(x, y, 12, D, 0, TAU, 160, 520, 260, 1.3, 2, 4.5, 0.7, 1.3, 20, SH_SD, BLOOD_COLS);
+        dust(x, y, 40, 40, 14, true, 3.0, 0, D, 0.5, x, y, 0, 0, false);
+        burst(x, y, 22, D, 0, TAU, 320, 900, 300, 1.6, 2, 5, 0.4, 0.8, 16, SH_SHARD, BLOOD_SHARD);
+        burst(x, y, 12, D, 0, TAU, 200, 620, 260, 1.5, 1.6, 3.6, 0.4, 0.8, 20, SH_SD, BLOOD_COLS);
+        // 双翼撑满的那一下：刀尖上的血珠被甩出去，一圈薄薄的气浪贴着翼面推开；接着一振，冲出去
+        double S = D + C.BLOOD_UNFOLD * 0.88, y2 = y - 8;
+        for (int s = -1; s <= 1; s += 2) {
+            double a = s > 0 ? -0.35 : PI + 0.35;
+            burst(x + s * 74, y2 - 6, 11, S, a - 0.75, a + 0.75, 160, 520, 420, 2.0, 1.4, 3.6, 0.5, 1.0, 8, SH_SHARD, BLOOD_SHARD);
+            burst(x + s * 60, y2 + 14, 8, S + 0.01, a - 1.0, a + 1.0, 90, 360, 500, 1.8, 1.2, 2.8, 0.5, 0.9, 8, SH_SD, BLOOD_COLS);
+        }
+        inkRing(x, y2, 820, 5, 0x6a0a16, 0.34, 0.5, S);
+        inkRing(x, y2, 700, 2.2, 0xe0405a, 0.34, 0.45, S + 0.015);
+        double L = D + C.BLOOD_UNFOLD - 0.03;
+        inkRing(x, y + 26, 900, 8, 0x3a0610, 0.28, 0.5, L);
+        inkRing(x, y + 26, 760, 3, 0xb01c30, 0.28, 0.45, L + 0.02);
         shake = Math.max(shake, 15);
         flash = Math.max(flash, 0.6);
         flashCol = 0x16020a;
@@ -3253,6 +3256,10 @@ public final class Game {
             x = lerp(hx, ultCx, k);
             y = lerp(hy, ultCy, k);
             roll = Cine.ultRoll(flashAge);
+        } else if (phase == PLAY && d.state == BLOOD && d.stateT < C.BLOOD_BURST + C.BLOOD_UNFOLD + 0.1) {
+            z = Cine.bloodZoom(d.stateT);
+            x = hx;
+            y = hy;
         } else if (phase == PLAY && (grazeT < Cine.GRAZE_T || grazePre > 0.01)) {
             boolean on = grazeT < Cine.GRAZE_T;
             double k = on ? Cine.grazePush(grazeT, grazePush0) : 0.2 * grazePre;
@@ -3792,6 +3799,13 @@ public final class Game {
         return clamp(m.x0 + glitchHash(k + (int) (m.x0 * 3)) * C.GLITCH_SPAN + (step < 4 ? step : 7 - step) * 4 * ((k & 1) == 0 ? 1 : -1), m.w / 2 + 6, W - m.w / 2 - 6);
     }
 
+    /** 月铃蟾的喉囊鼓到几成：慢慢鼓起来，停一会儿，一下瘪掉，歇一口气 */
+    public static double puff(Monster m) {
+        double u = m.t / C.TOAD_T + m.x0 * 0.0137;
+        u -= Math.floor(u);
+        return u < 0.42 ? smooth(u / 0.42) : u < 0.76 ? 1 : u < 0.86 ? 1 - smooth((u - 0.76) / 0.10) : 0;
+    }
+
     private static double glitchHash(int k) {
         int h = k * 0x9E3779B1;
         h ^= h >>> 15;
@@ -3835,6 +3849,10 @@ public final class Game {
             }
             case L_ANGLER:
                 sfx(Snd.LAMP);
+                break;
+            case L_TOAD: // 背上的铃铛菇抖出一团孢子
+                burst(m.x, m.y - 12, 12, 0, -PI, 0, 50, 210, -90, 2.4, 1.6, 3.6, 0.6, 1.2, 24, SH_DOTS, THEME_COLS[C.TH_SWAMP]);
+                glow(m.x, m.y - 6, 60, 0xc9a6ff, 0.35, 0);
                 break;
             default:
                 break;
@@ -3976,7 +3994,7 @@ public final class Game {
         boolean rain = theme == C.TH_RAIN;
         // 飞龙 / 血铠从雨里经过（等破身 / 墨爆的强光散开）：墨蛟一定会探出头来致意，一次变身一回
         boolean kin = rain && (d.state == DRAGON && d.stateT >= C.DRAGON_BURST + C.DRAGON_RELEASE && d.stateT < C.DRAGON_T - 1.2
-                || d.state == BLOOD && d.stateT >= C.BLOOD_BURST + C.BLOOD_RELEASE && d.stateT < C.BLOOD_T - 1.2);
+                || d.state == BLOOD && d.stateT >= C.BLOOD_BURST + C.BLOOD_UNFOLD + C.BLOOD_RELEASE && d.stateT < C.BLOOD_T - 1.2);
         if (d.state != DRAGON && d.state != BLOOD) vistaNodded = false;
         if (kin && !vistaNodded && vistaT < Vista.length(theme) - 2.5) {
             vistaNodded = true;
@@ -4014,8 +4032,8 @@ public final class Game {
         }
     }
 
-    private static final int[] VISTA_TOUR = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON};
-    private static final int[] LOCAL_TOUR = {C.TH_SNOW, C.TH_NEON, C.TH_SAKURA, C.TH_SEA};
+    private static final int[] VISTA_TOUR = {C.TH_SWAMP, C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON};
+    private static final int[] LOCAL_TOUR = {C.TH_SWAMP, C.TH_SNOW, C.TH_NEON, C.TH_SAKURA, C.TH_SEA};
 
     private static int nextVista(int th) {
         for (int i = 0; i < VISTA_TOUR.length; i++) if (VISTA_TOUR[i] == th) return VISTA_TOUR[(i + 1) % VISTA_TOUR.length];
@@ -4029,8 +4047,13 @@ public final class Game {
                     if (crossed(before, now, at)) sfx(Snd.V_THUNDER);
                 break;
             case C.TH_SNOW:
-                for (double at : Vista.SONG)
-                    if (crossed(before, now, at)) sfx(Snd.V_WHALE);
+                for (int i = 0; i < Vista.SONG.length; i++)
+                    if (crossed(before, now, Vista.SONG[i])) sfx(i == 0 ? Snd.V_WHALE : Snd.V_WHALE2);
+                break;
+            case C.TH_SWAMP:
+                if (crossed(before, now, Vista.RIDE_BELL)) sfx(Snd.V_RIDER);
+                if (crossed(before, now, Vista.RIDE_REAR)) sfx(Snd.V_REAR);
+                if (crossed(before, now, Vista.RIDE_LEAVE)) sfx(Snd.V_RIDEOFF);
                 break;
             case C.TH_NEON:
                 for (double at : Vista.WHISTLE)
@@ -4234,7 +4257,7 @@ public final class Game {
             bloodOut = false;
             slowAfter = 0;
             d.vy = clamp(d.vy * 0.4, -240, 60); // 入魔：冲劲卸掉大半，人几乎定在原地
-            boltT = C.BLOOD_BURST + 0.9 + rnd() * 0.6; // 第一道水墨雷电的时间（飞行时间）
+            boltT = C.BLOOD_BURST + C.BLOOD_UNFOLD + 0.8 + rnd() * 0.6; // 第一道水墨雷电的时间（飞行时间）
             ashT = 0;
         }
         zapCd = 0;
@@ -5323,6 +5346,9 @@ public final class Game {
                 burst(x, y - 2, 6, 0, -PI * 0.86, -PI * 0.14, 70, 190, 640, 1.6, 1.4, 2.8, 0.26, 0.48, 26, SH_DOTS, cols);
                 shockwave(x, y, 140, 1.6, 0xdff6ff, 0.3, 0.32, 0);
                 break;
+            case C.TH_SWAMP: // 惊起几粒发光的孢子，慢慢往上飘
+                burst(x, y - 3, 6, 0, -PI * 0.9, -PI * 0.1, 40, 130, -120, 2.8, 1.4, 3.0, 0.5, 1.0, 30, SH_DOTS, cols);
+                break;
             case C.TH_DESERT: // 扬起一小蓬黄沙
                 burst(x, y - 1, 8, 0, -PI * 0.96, -PI * 0.04, 40, 150, 360, 2.4, 1.4, 3.2, 0.3, 0.6, 32, SH_DOTS, cols);
                 break;
@@ -5359,6 +5385,7 @@ public final class Game {
             {0x7dffb8, 0x2fe0c8, 0xffffff, 0xb6f783}, // 翡翠风暴
             {0xe8fbff, 0x9fdcf0, 0xbcea9c, 0xffb4c8}, // 雨天
             {0xffd48a, 0xffa860, 0xfff0c0, 0xe8785a}, // 大漠
+            {0xc8ffb0, 0xc9a6ff, 0xf4ffe0, 0x7cf6d8}, // 禁地沼泽
     };
 
     /** 光波现在的半径（单位）；换场结束后返回一个盖住全屏的值 */
@@ -5447,7 +5474,7 @@ public final class Game {
             // 眼睛睁开以后看见化龙破身 / 血铠墨爆出来的主角：吓得瞳孔一缩，躲回黑暗里
             // 等破身 / 墨爆的强光散开（时间恢复正常）再反应，不然整段演出都糊在光里
             boolean dragon = dd.state == DRAGON && dd.stateT >= C.DRAGON_BURST + C.DRAGON_RELEASE;
-            boolean blood = dd.state == BLOOD && dd.stateT >= C.BLOOD_BURST + C.BLOOD_RELEASE;
+            boolean blood = dd.state == BLOOD && dd.stateT >= C.BLOOD_BURST + C.BLOOD_UNFOLD + C.BLOOD_RELEASE;
             if ((dragon || blood) && gazeT >= (sea ? Abyss.SURGE + 0.8 : C.GAZE_SEE_FROM) && gazeT < (sea ? Abyss.PULL - 0.3 : C.GAZE_T - 1.6)) {
                 gazeFearT = 0;
                 gazeFearBlood = blood;
@@ -6384,6 +6411,18 @@ public final class Game {
                     }
                     if (who == L_GLITCH) {
                         startSkip();
+                        return;
+                    }
+                    if (who == L_TOAD) { // 正好踩在它鼓满的时候：像踩中一只皮球，弹得老高
+                        boolean big = puff(m) >= C.TOAD_READY;
+                        bounce(C.STOMP_V * (big ? C.TOAD_BIG : 1), big ? 1.8 : 1);
+                        sfx(big ? Snd.TOAD_BIG : Snd.TOAD);
+                        if (big) {
+                            shockwave(m.x, m.y - 4, 420, 4, 0xffe9a0, 1, 0.42, 0);
+                            shockwave(m.x, m.y - 4, 300, 2.4, 0xc8ffb0, 0.4, 0.5, 0.05);
+                            glow(m.x, m.y, 110, 0xffe9a0, 0.4, 0);
+                            shake = Math.max(shake, 5);
+                        }
                         return;
                     }
                     bounce(C.STOMP_V, 1);

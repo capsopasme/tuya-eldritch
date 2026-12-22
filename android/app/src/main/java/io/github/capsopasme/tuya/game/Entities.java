@@ -28,11 +28,11 @@ public final class Entities {
     public static final int M_BLOB = 0, M_FLYER = 1, M_UFO = 2, M_OCTO = 3;
 
     // 紫团子（M_BLOB）在几个主题里换成当地的小怪：碰撞盒不变，样子、动作和踩掉以后的小机制不同
-    public static final int L_NONE = 0, L_SNOW = 1, L_GLITCH = 2, L_LANTERN = 3, L_ANGLER = 4;
+    public static final int L_NONE = 0, L_SNOW = 1, L_GLITCH = 2, L_LANTERN = 3, L_ANGLER = 4, L_TOAD = 5;
 
     /** 这个场景里的紫团子其实是谁 */
     public static int local(int theme) {
-        return theme == C.TH_SNOW ? L_SNOW : theme == C.TH_NEON ? L_GLITCH : theme == C.TH_SAKURA ? L_LANTERN : theme == C.TH_SEA ? L_ANGLER : L_NONE;
+        return theme == C.TH_SNOW ? L_SNOW : theme == C.TH_NEON ? L_GLITCH : theme == C.TH_SAKURA ? L_LANTERN : theme == C.TH_SEA ? L_ANGLER : theme == C.TH_SWAMP ? L_TOAD : L_NONE;
     }
 
     /** 擦弹的记号：FAR = 还没靠近过，GRAZED = 这一个已经算过了；其余 = 到目前为止贴得最近的距离 */

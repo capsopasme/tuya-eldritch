@@ -610,6 +610,19 @@ public final class Scene {
         return c + (x - c) * z;
     }
 
+    private float nearCam;
+    /** 远景彩蛋里探到近前的那部分：压在飞行尾迹上面、飞行的人下面 */
+    private final Runnable near = () -> {
+        Canvas c = pen.c;
+        float ga = pen.ga;
+        pen.ga = 1;
+        c.save();
+        c.translate(0, nearCam);
+        themes.vista.near();
+        c.restore();
+        pen.ga = ga;
+    };
+
     void doodler(Hero d, float a, boolean noBlink) {
         // 披上血铠的“聚气”阶段小海星还在（心跳、被粉末裹住），墨爆之后才变成彗星
         boolean gather = d.state == Hero.BLOOD && d.stateT < C.BLOOD_BURST;
@@ -1535,7 +1548,8 @@ public final class Scene {
         if (d.state == Hero.BLOOD) {
             float st = (float) d.stateT, left = (float) (C.BLOOD_T - d.stateT);
             if (st < C.BLOOD_BURST) k = st / (float) C.BLOOD_BURST;
-            else if (st < C.BLOOD_BURST + 0.35f) k = 1 - (st - (float) C.BLOOD_BURST) / 0.35f;
+            else if (st < C.BLOOD_BURST + C.BLOOD_UNFOLD) k = 1 - 0.35f * (st - (float) C.BLOOD_BURST) / (float) C.BLOOD_UNFOLD;
+            else k = 0.65f * Math.max(0, 1 - (st - (float) (C.BLOOD_BURST + C.BLOOD_UNFOLD)) / 0.3f);
             if (left < C.BLOOD_OUT_T) k = Math.max(k, 0.85f * (1 - Math.max(0, left) / (float) C.BLOOD_OUT_T));
         } else if (d.state == Hero.DRAGON) {
             // 化龙：聚气时四周越来越暗，破身而出后散开；退场收势再暗下来
@@ -1994,13 +2008,15 @@ public final class Scene {
         if (d.state == Hero.DRAGON) dragonVeil(c, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, cam, (float) d.stateT);
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
+        nearCam = cam;
         boolean eyes = g.cometKind == 2; // 飞龙的双瞳尾迹：雾和墨压在龙身下面，亮芯盖在上面，分两次画
         if (eyes) {
             if (CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, false);
+            near.run();
         } else if (CometArt.visible(g, d, now)) {
             boolean act = Hero.comet(d.state);
-            comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot);
-        }
+            comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot, near);
+        } else near.run();
         if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
             c.save();
             if (g.warp.dest >= 0) { // Boss 门钉在世界里：y 是按物理步的镜头换算的

@@ -14,6 +14,8 @@ uniform float4 uD;       // 光的方向 x, y（贴图坐标系里）, 雷的方
 uniform float4 uE;       // 眼睛的位置 x, y（贴图像素）, 半径, 睁开多少
 uniform float4 uT;       // 雾的颜色 rgb, 眼里的光
 uniform float2 uZ;       // 贴图宽高
+uniform float4 uK;       // 从头顶飞过去的那位身上的光 rgb, 强度
+uniform float2 uKd;      // 它在哪个方向（贴图坐标系里）
 
 float fall(float x) { return exp(-min(x, 24.0)); }
 float sq(float x) { return x * x; }
@@ -52,6 +54,16 @@ half4 main(float2 p) {
     col += key * (rim * 0.66 + sp * sp * 0.42) * mix(0.25, 1.0, ao);
     float back = max(dot(n, B), 0.0);
     col += float3(0.70, 0.86, 1.00) * uA.w * (back * alb * 0.62 + fr * fr * max(dot(n.xy, B.xy) + 0.15, 0.0) * 1.25) * mix(0.35, 1.0, ao);
+
+    if (uK.w > 0.001) {
+        float3 K = normalize(float3(uKd, 0.28));
+        float kd = max(dot(n, K), 0.0);
+        float ks = max(dot(n, normalize(K + float3(0.0, 0.0, 1.0))), 0.0);
+        ks *= ks;
+        ks *= ks;
+        ks *= ks;
+        col += uK.rgb * uK.w * (kd * kd * (0.10 + alb * 0.55) + fr * fr * max(dot(n.xy, K.xy) + 0.1, 0.0) * 1.15 + ks * ks * 0.55) * mix(0.25, 1.0, ao);
+    }
 
     // 点睛：竖瞳、琥珀色虹膜，眼睑慢慢合上
     if (eye > 0.001) {

@@ -21,7 +21,8 @@ import io.github.capsopasme.tuya.game.Vista;
  * 雨天彩蛋【墨蛟】（API 33+ AGSL，更低的系统退回淡墨画法）。
  * 天整个沉下来，成了一片翻涌的雷云；一条比屏幕还长的蛟在云里慢慢地盘。云在它身前身后各一层，看得见的永远只是几截：
  * 近处的一段粗得占掉半个屏幕，鳞一片片数得清；越往上越远，化进雾里。头藏在最高的那片云后面，只有打雷的那一下看得见剪影和眼里的一点光。
- * 飞龙 / 血铠经过时云从它面前退开，它低下头来，合一合眼，再退回去。
+ * 飞龙 / 血铠经过时它从云顶一路绕到近前：头从画面下半的云里探出来（画在飞行的尾迹前面，不会被翅膀挡住），
+ * 先抬头望一眼，再垂首合眼、呼出一口白气，然后退回去。
  * 身子是网格 + 着色器按圆柱重新打光；头是离线雕好的三维模型烘出来的法线图，跟着同一盏光走。
  */
 final class DrakeArt {
@@ -85,6 +86,16 @@ final class DrakeArt {
             {400, 1.02f, 60, 0.05f}, {330, 0.905f, 58, 0.03f}, {214, 0.800f, 54, 0.02f}, {92, 0.722f, 49, 0.02f}, {26, 0.610f, 44, 0.04f},
             {66, 0.492f, 38, 0.10f}, {170, 0.436f, 33, 0.18f}, {272, 0.398f, 29, 0.27f}, {330, 0.318f, 25.5f, 0.38f}, {292, 0.230f, 22.5f, 0.46f}, {232, 0.196f, 20, 0.50f}, {190, 0.196f, 19, 0.50f}, {160, 0.200f, 18, 0.50f}};
 
+    /** 致意时的路：身子还是从右下进来、贴左边翻上去，到高处以后掉头，从右边绕下来，头停在画面下半、离得最近 */
+    private static final float[][] BOW = {
+            {400, 1.03f, 60, 0.05f}, {330, 0.945f, 57, 0.03f}, {206, 0.880f, 51, 0.03f}, {78, 0.800f, 45, 0.04f}, {8, 0.655f, 40, 0.08f},
+            {34, 0.490f, 36, 0.15f}, {134, 0.400f, 34, 0.20f}, {246, 0.405f, 33, 0.16f}, {322, 0.485f, 33, 0.09f}, {334, 0.600f, 33, 0.03f}, {284, 0.700f, 32, 0},
+            {214, 0.722f, 31, 0}, {150, 0.716f, 30, 0}};
+
+    private static float way(int i, int k, float m) {
+        return lerp(WAY[i][k], BOW[i][k], m);
+    }
+
     /** 头伸到路的几成；返回身子总长 */
     private float lay(float H, float reach, float t, float clock, float nod) {
         int n = WAY.length - 3;
@@ -94,25 +105,24 @@ final class DrakeArt {
             int j = Math.min(n - 1, (int) u);
             float f = u - j, f2 = f * f, f3 = f2 * f;
             float a = -0.5f * f3 + f2 - 0.5f * f, b = 1.5f * f3 - 2.5f * f2 + 1, c = -1.5f * f3 + 2 * f2 + 0.5f * f, d = 0.5f * f3 - 0.5f * f2;
-            float[] A = WAY[j], B = WAY[j + 1], Q = WAY[j + 2], D = WAY[j + 3];
-            float x = a * A[0] + b * B[0] + c * Q[0] + d * D[0], y = (a * A[1] + b * B[1] + c * Q[1] + d * D[1]) * H;
-            float r = a * A[2] + b * B[2] + c * Q[2] + d * D[2], fg = a * A[3] + b * B[3] + c * Q[3] + d * D[3];
+            float x = a * way(j, 0, nod) + b * way(j + 1, 0, nod) + c * way(j + 2, 0, nod) + d * way(j + 3, 0, nod);
+            float y = (a * way(j, 1, nod) + b * way(j + 1, 1, nod) + c * way(j + 2, 1, nod) + d * way(j + 3, 1, nod)) * H;
+            float r = a * way(j, 2, nod) + b * way(j + 1, 2, nod) + c * way(j + 2, 2, nod) + d * way(j + 3, 2, nod);
+            float fg = a * way(j, 3, nod) + b * way(j + 1, 3, nod) + c * way(j + 2, 3, nod) + d * way(j + 3, 3, nod);
             // 一股慢慢往前送的劲：越远的地方幅度越小
             float amp = r / 44f, ph = u * 1.25f - clock * 0.75f;
             x += 9 * amp * sin(ph);
             y += 11 * amp * cos(ph * 0.83f + 0.8f);
             // 颔首：最前面这一截跟着头一起压下来
-            float neck = sm((w * reach - 0.80f) / 0.20f) * nod;
+            float neck = sm((w * reach - 0.78f) / 0.22f) * nod;
             x += headDx * neck;
             y += headDy * neck;
-            r *= 1 + 0.42f * neck;
-            fg *= 1 - 0.92f * neck;
             sx[i] = x;
             sy[i] = y;
             sr[i] = r;
             sf[i] = clamp(fg, 0, 1);
             // 右边那个回头弯上，身子拧过半圈，脊始终朝上
-            so[i] = 0.12f + 0.20f * sin(u * 0.9f + t * 0.33f) + (float) Math.PI * sm((u - 6.0f) / 1.9f);
+            so[i] = 0.12f + 0.20f * sin(u * 0.9f + t * 0.33f) + (float) Math.PI * lerp(sm((u - 6.0f) / 1.9f), sm((u - 6.6f) / 2.2f), nod);
             if (i > 0) len += (float) Pen.hyp(x - sx[i - 1], y - sy[i - 1]) / (0.5f * (r + sr[i - 1]));
             acc[i] = len;
         }
@@ -170,6 +180,10 @@ final class DrakeArt {
     private float H, x0, y0, x1, y1, t, nod, clock, px;
     private int seed;
 
+    /** 头顶飞过去的是谁：0 = 没有，1 = 飞龙（金光），2 = 血铠（血光） */
+    int kin;
+    private static final float[][] KIN = {{0, 0, 0}, {1.0f, 0.70f, 0.26f}, {1.0f, 0.13f, 0.20f}};
+
     /** 返回 false = 画不了，调用方走简单画法。px = 一个屏幕像素多少单位 */
     boolean draw(float H, float x0, float y0, float x1, float y1, float t, float nod, float clock, int seed, float px) {
         Canvas c = p.c;
@@ -202,8 +216,9 @@ final class DrakeArt {
         // 颔首：0..1 探下来、再退回去；合眼
         float down = nod < 0 ? 0 : sm(nod / 1.35f) * sm(((float) Vista.NOD_T - nod) / 1.3f);
         float bow = nod < 0 ? 0 : sm((nod - 1.55f) / 0.7f) * sm((3.75f - nod) / 0.8f);
-        headDx = -34;
-        headDy = 0.115f * H + 26 * bow;
+        float gaze = nod < 0 ? 0 : sm((nod - 0.75f) / 0.6f) * (1 - bow); // 先抬头望着上面飞过去的那位
+        headDx = -4 * gaze + 6 * bow;
+        headDy = -12 * gaze + 24 * bow;
 
         float reach = 0.30f + 0.70f * sm((t + 0.5f) / 3.0f);
         float len = lay(H, reach, t, clock, down);
@@ -235,11 +250,66 @@ final class DrakeArt {
         s.setFloatUniform("uB", -t * 0.17f, li, glint, gk);
         s.setFloatUniform("uD", -0.42f, -0.91f, dx / dl, dy / dl);
         s.setFloatUniform("uT", HAZE[0], HAZE[1], HAZE[2], 0);
-        c.drawVertices(Canvas.VertexMode.TRIANGLES, COL * ROW * 2, vert, 0, tex, 0, null, 0, idx, 0, idx.length, body);
+        float[] kc = KIN[kin];
+        s.setFloatUniform("uK", kc[0], kc[1], kc[2], 0.85f * down * kinPulse());
+        // 致意时最前面这一截（脖子和头）留到尾迹画完以后再画，见 near()
+        int per = (ROW - 1) * 6, cut = down > 0.02f ? (int) (SEG * lerp(1f, 0.80f, sm(down / 0.5f))) : SEG;
+        c.drawVertices(Canvas.VertexMode.TRIANGLES, COL * ROW * 2, vert, 0, tex, 0, null, 0, idx, 0, cut * per, body);
+        nearFrom = cut < SEG ? cut : -1;
+        nK = k;
+        nLi = li;
+        nDown = down;
+        nBow = bow;
+        nGaze = gaze;
+        nDx = dx;
+        nDy = dy;
+        if (nearFrom < 0) head(c, hx, hy, k, li, down, bow, gaze, dx, dy);
+        layer(c, front, 1, k, li, lx, ly, glowX, glowY, hx, hy, down);
+    }
 
-        float seen = Math.max(down, 0);
-        head(c, hx, hy, k, li, down, bow, dx, dy);
-        layer(c, front, 1, k, li, lx, ly, glowX, glowY, hx, hy, seen);
+    private int nearFrom = -1;
+    private float nK, nLi, nDown, nBow, nGaze, nDx, nDy;
+
+    /** 致意时探到近前的那一截：画在飞行尾迹之后、飞行的人之前（屏幕坐标）。这一帧背景没画龙时不能调 */
+    void near() {
+        if (nearFrom < 0 || broken || bodyFx == null) return;
+        Canvas c = p.c;
+        int per = (ROW - 1) * 6, from = Math.max(0, nearFrom - 1), n = SEG - from;
+        nearFrom = -1;
+        if (!c.isHardwareAccelerated()) return;
+        float hx = sx[SEG], hy = sy[SEG];
+        // 身后先垫一团云气：近景和远景之间隔着一层雾，边缘才不像剪纸
+        p.glowOval(hx + 34, hy + 34, 170, 92, Grad.glow(0x0b141b), 0.55f * nK * nDown);
+        c.drawVertices(Canvas.VertexMode.TRIANGLES, COL * ROW * 2, vert, 0, tex, 0, null, 0, idx, from * per, n * per, body);
+        head(c, hx, hy, nK, nLi, nDown, nBow, nGaze, nDx, nDy);
+        breath(hx, hy);
+        // 脖子下面浮着的几缕云，把近景这一截收回云海里
+        for (int i = 0; i < 5; i++) {
+            float a = clock * 0.22f + i * 1.7f, X = 190 + i * 34 + 12 * sin(a), Y = H * 0.835f + 9 * cos(a * 1.3f) - i * 3;
+            p.glowOval(X, Y, 84 - i * 6, 26 + 3 * sin(a), Grad.glow(0x6d828c), 0.34f * nK * nDown);
+        }
+    }
+
+    /** 垂首时鼻子里呼出的两股白气，往斜下方散开 */
+    private void breath(float hx, float hy) {
+        float u = (nod - 2.15f) / 1.7f;
+        if (u <= 0 || u >= 1) return;
+        float a = (float) Math.toRadians(nRot), ca = cos(a), sa = sin(a), ox = (122 - NX) * nSc, oy = (338 - NY) * nSc;
+        float x = hx + ox * ca - oy * sa, y = hy + ox * sa + oy * ca;
+        for (int i = 0; i < 9; i++) {
+            float v = u * 1.5f - i * 0.075f;
+            if (v <= 0 || v >= 1) continue;
+            float e = 1 - (1 - v) * (1 - v), side = (i & 1) == 0 ? 1 : -0.55f, r = 5 + 24 * e;
+            float px = x - 62 * e + 5 * sin(i * 2.1 + clock * 1.3), py = y + 16 * e + side * 11 * e - 16 * e * e;
+            p.glowOval(px, py, r * 1.25f, r * 0.8f, Grad.glow(0xc8d6da), 0.36f * (1 - v) * (1 - v) * sm(v / 0.12f) * nK);
+        }
+    }
+
+    private float nRot, nSc;
+
+    /** 那束光跟着翅膀一明一暗 */
+    private float kinPulse() {
+        return kin == 0 ? 0 : 0.86f + 0.14f * sin(clock * (kin == 1 ? 5.2 : 7.6)) + 0.05f * sin(clock * 17.0);
     }
 
     private void layer(Canvas c, SoftLayer l, int which, float k, float li, float lx, float ly, float gx, float gy, float hx, float hy, float open) {
@@ -264,7 +334,7 @@ final class DrakeArt {
     private final Matrix inv = new Matrix();
     private final Path path = new Path();
 
-    private void head(Canvas c, float x, float y, float k, float li, float down, float bow, float dx, float dy) {
+    private void head(Canvas c, float x, float y, float k, float li, float down, float bow, float gaze, float dx, float dy) {
         Bitmap bn = ItemArt.drakeN, bm = ItemArt.drakeM;
         if (bn == null || bm == null) return;
         RuntimeShader s = (RuntimeShader) headFx;
@@ -275,7 +345,9 @@ final class DrakeArt {
             s.setInputBuffer("uM", data(bm));
             s.setFloatUniform("uZ", TW, TH);
         }
-        float sc = lerp(0.150f, 0.262f, down), rot = lerp(4, -7, down) - 15 * bow + 1.6f * sin(clock * 0.7f);
+        float sc = lerp(0.150f, 0.300f, down), rot = lerp(4, 0, down) + 13 * gaze - 17 * bow + 1.6f * sin(clock * 0.7f);
+        nRot = rot;
+        nSc = sc;
         float a = (float) Math.toRadians(-rot), ca = cos(a), sa = sin(a);
         whiskers(x, y, sc, rot, k * clamp(0.25f + down, 0, 1), li, false);
         c.save();
@@ -289,6 +361,9 @@ final class DrakeArt {
         s.setFloatUniform("uD", lx * ca - ly * sa, lx * sa + ly * ca, bx * ca - by * sa, bx * sa + by * ca);
         s.setFloatUniform("uE", EX, EY, 24, clamp(1 - bow * 1.05f, 0, 1));
         s.setFloatUniform("uT", HAZE[0], HAZE[1], HAZE[2], 0.45f + 0.55f * down);
+        float[] kc = KIN[kin];
+        s.setFloatUniform("uK", kc[0], kc[1], kc[2], 1.05f * down * kinPulse());
+        s.setFloatUniform("uKd", -0.16f * ca + 0.98f * sa, -0.16f * sa - 0.98f * ca);
         c.drawRect(0, 0, TW, TH, head);
         c.restore();
         // 眼里的光：雾再厚也透得出一点
@@ -296,6 +371,7 @@ final class DrakeArt {
         float gx = x + ex * cos(-a) - ey * sin(-a), gy = y + ex * sin(-a) + ey * cos(-a);
         float g = (1 - bow) * k * (0.30f + 0.35f * down + 0.9f * li * (1 - down));
         if (g > 0.01f) p.glowCircle(gx, gy, 6 + 15 * sc / 0.26f, Grad.glow(0xffb84a), 0.55f * g);
+        if (g > 0.01f && down > 0.3f) p.glowOval(gx, gy, 34, 3.2f, Grad.glow(0xffd890), 0.5f * g * down);
         whiskers(x, y, sc, rot, k * clamp(0.25f + down, 0, 1), li, true);
     }
 

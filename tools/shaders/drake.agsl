@@ -9,6 +9,7 @@ uniform float4 uA;       // 总长（以当地半径计）, 一个像素多大, 
 uniform float4 uB;       // 鳞流过去多少（半径）, 雷光, 亮光走到哪, 亮光强度
 uniform float4 uD;       // 光的方向 x, y（世界）, 雷的方向 x, y
 uniform float4 uT;       // 雾的颜色 rgb, 没用
+uniform float4 uK;       // 从头顶飞过去的那位身上的光 rgb, 强度
 
 float fall(float x) { return exp(-min(x, 24.0)); }
 float sq(float x) { return x * x; }
@@ -162,6 +163,17 @@ half4 main(float2 p) {
     col += fl * uB.y * (dfb * (0.10 + alb * 2.6) + fr * fr * max(dot(n.xy, B.xy) + 0.1, 0.0) * 1.35 + sb * sb * 0.55) * occ;
     float tw = step(0.42, rnd) * (0.35 + 0.65 * h1(rnd * 71.0));
     col += float3(0.80, 0.97, 1.00) * sweep * (tipK * 1.15 + sb * 0.8 + 0.14) * mix(tw, 0.5, belly);
+
+    // 飞龙的金光 / 血铠的血光从上面照下来
+    if (uK.w > 0.001) {
+        float3 K = normalize(float3(-0.12 * c - sn, 0.12 * sn - c, 0.30));
+        float kd = max(dot(n, K), 0.0);
+        float ks = max(dot(n, normalize(K + float3(0.0, 0.0, 1.0))), 0.0);
+        ks *= ks;
+        ks *= ks;
+        ks *= ks;
+        col += uK.rgb * uK.w * (kd * kd * alb * 1.5 + fr * fr * max(dot(n.xy, K.xy) + 0.1, 0.0) * 0.9 + ks * ks * 0.8) * occ;
+    }
 
     // 下腹贴着雾：雾气的光从下面托上来一点；越远越被雾吃掉
     col += haze * 0.16 * max(v, 0.0) * fr;

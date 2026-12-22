@@ -46,6 +46,13 @@ public final class Cine {
         return z;
     }
 
+    /** 披血铠（t = 游戏秒）：聚气时慢慢推近，墨爆后贴着看心核点亮，双翼张开时镜头跟着退开，正好把翼展装满屏幕 */
+    public static double bloodZoom(double t) {
+        double b = C.BLOOD_BURST;
+        if (t < b) return 1 + 0.17 * s5(t / b);
+        return 1.17 - 0.17 * s5(((t - b) / C.BLOOD_UNFOLD - 0.16) / 0.84);
+    }
+
     /** 五笔里每一笔镜头跟着侧一下（弧度） */
     public static double ultRoll(double t) {
         double q = t - C.ULT_CHARGE;

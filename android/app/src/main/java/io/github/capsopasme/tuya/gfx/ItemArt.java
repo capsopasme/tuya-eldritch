@@ -34,6 +34,8 @@ final class ItemArt {
     static volatile Bitmap yeti, lantern, angler, anglerLamp;
     /** 墨蛟的头（tools/drake_head 离线雕好、烘成法线图） */
     static volatile Bitmap drakeN, drakeM;
+    /** 沼泽的月铃蟾（tools/swamp_art/toad.c） */
+    static volatile Bitmap toad;
     /** 银河夜行列车：侧面 / 发光层 / 车顶，车头和车尾的端面 */
     static volatile Bitmap train, trainEnd;
     /** 百鬼夜行的九位客人（背影，水彩） */
@@ -93,6 +95,15 @@ final class ItemArt {
                 }
                 catfish = cf;
                 jerboa = jb;
+                DullahanArt.nMap = BitmapFactory.decodeResource(res, R.drawable.dullahan_n, o);
+                DullahanArt.mMap = BitmapFactory.decodeResource(res, R.drawable.dullahan_m, o);
+                SwampArt.near = BitmapFactory.decodeResource(res, R.drawable.swamp_near, o);
+                toad = BitmapFactory.decodeResource(res, R.drawable.swamp_toad, o);
+                SwampArt.mid = BitmapFactory.decodeResource(res, R.drawable.swamp_mid, o);
+                SwampArt.far = BitmapFactory.decodeResource(res, R.drawable.swamp_far, o);
+                SwampArt.moss = BitmapFactory.decodeResource(res, R.drawable.swamp_moss, o);
+                SwampArt.stone = BitmapFactory.decodeResource(res, R.drawable.swamp_stone, o);
+                SwampArt.lit = BitmapFactory.decodeResource(res, R.drawable.swamp_lit, o);
                 yeti = BitmapFactory.decodeResource(res, R.drawable.yeti, o);
                 parade = BitmapFactory.decodeResource(res, R.drawable.night_parade, o);
                 trainEnd = BitmapFactory.decodeResource(res, R.drawable.night_train_end, o);

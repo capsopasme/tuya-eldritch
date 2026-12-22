@@ -27,6 +27,7 @@ import io.github.capsopasme.tuya.game.Game;
 import io.github.capsopasme.tuya.game.Hero;
 import io.github.capsopasme.tuya.game.Rng;
 import io.github.capsopasme.tuya.game.Snd;
+import io.github.capsopasme.tuya.game.Vista;
 import io.github.capsopasme.tuya.game.Tilt;
 import io.github.capsopasme.tuya.gfx.Pen;
 import io.github.capsopasme.tuya.gfx.Scene;
@@ -504,7 +505,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             hap.end();
             game.nEvents = 0;
             // 环境声：雨天的雨、大漠的风（风声跟着画面里那阵大风起落）
-            int amb = game.phase != Game.PLAY ? -1 : game.theme == C.TH_RAIN ? Snd.RAIN : game.theme == C.TH_DESERT ? Snd.SANDWIND : -1;
+            int amb = game.phase != Game.PLAY ? -1 : game.theme == C.TH_RAIN ? Snd.RAIN : game.theme == C.TH_DESERT ? Snd.SANDWIND : game.theme == C.TH_SWAMP ? Snd.SWAMP : -1;
             sfx.ambient(amb, amb == Snd.SANDWIND ? Scene.desertGust(scene.clock) : 0f, dt);
             double d = game.score - shownScore;
             shownScore = Math.abs(d) < 0.5 ? game.score : shownScore + d * (1 - Math.exp(-dt * 16));
@@ -780,6 +781,12 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 game.debugGive(Entities.I_BLOOD);
                 steps(C.BLOOD_INTRO_REAL + 0.2);
                 break;
+            case "blood-open":
+                // 展开到一半：刀羽从花苞里一根根撑出来，血袍正在垂落
+                fastForward(4);
+                game.debugGive(Entities.I_BLOOD);
+                steps(C.BLOOD_INTRO_REAL + C.BLOOD_OPEN_REAL * 0.6);
+                break;
             case "blood2": {
                 // 血遁中左右摆动：沿途的平台、怪物化作暗红墨粉
                 fastForward(4);
@@ -969,10 +976,11 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "neon":
             case "rain":
             case "desert":
+            case "swamp":
                 fastForward(6);
                 game.theme = game.themeFrom = s.equals("night") ? C.TH_NIGHT : s.equals("snow") ? C.TH_SNOW : s.equals("space") ? C.TH_SPACE
                         : s.equals("sea") ? C.TH_SEA : s.equals("sakura") ? C.TH_SAKURA
-                        : s.equals("rain") ? C.TH_RAIN : s.equals("desert") ? C.TH_DESERT : C.TH_NEON;
+                        : s.equals("rain") ? C.TH_RAIN : s.equals("desert") ? C.TH_DESERT : s.equals("swamp") ? C.TH_SWAMP : C.TH_NEON;
                 break;
             case "ult":
             case "ult2":
@@ -989,17 +997,21 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "vista-sakura":
             case "vista-snow":
             case "vista-neon":
+            case "vista-swamp":
+            case "vista-ride":
                 fastForward(6);
-                game.theme = game.themeFrom = s.endsWith("desert") ? C.TH_DESERT : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : C.TH_RAIN;
-                game.vistaT = s.endsWith("nod") ? 5.4 : s.endsWith("neon") ? 5.2 : s.endsWith("sakura") ? 7.0 : 5.0;
+                game.theme = game.themeFrom = s.endsWith("desert") ? C.TH_DESERT : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : s.endsWith("swamp") || s.endsWith("ride") ? C.TH_SWAMP : C.TH_RAIN;
+                // 沼泽：swamp = 举灯睁眼，ride = 从近处的树后面冲进来
+                game.vistaT = s.endsWith("swamp") ? Vista.RIDE_LIFT + 0.6 : s.endsWith("ride") ? Vista.RIDE_REAR - 0.5 : s.endsWith("nod") ? 5.4 : s.endsWith("neon") ? 5.2 : s.endsWith("sakura") ? 7.0 : 5.0;
                 game.vistaNod = s.endsWith("nod") ? 2.4 : -1;
                 break;
             case "local-snow":
             case "local-neon":
             case "local-sakura":
-            case "local-sea": {
+            case "local-sea":
+            case "local-swamp": {
                 fastForward(6);
-                game.theme = game.themeFrom = s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : s.endsWith("sakura") ? C.TH_SAKURA : C.TH_SEA;
+                game.theme = game.themeFrom = s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("swamp") ? C.TH_SWAMP : C.TH_SEA;
                 double cy = game.camY;
                 game.monsters.add(game.makeMonster(Entities.M_BLOB, 70, cy + 180));
                 game.monsters.add(game.makeMonster(Entities.M_BLOB, 240, cy + 300));

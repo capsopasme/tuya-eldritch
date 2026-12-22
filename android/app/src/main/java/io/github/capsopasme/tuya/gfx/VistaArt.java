@@ -25,10 +25,11 @@ import android.util.Log;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Game;
+import io.github.capsopasme.tuya.game.Hero;
 import io.github.capsopasme.tuya.game.Vista;
 
 /**
- * 五张普通地图的远景彩蛋（时间表在 {@link Vista}）。每一段都由那张图自己的背景在合适的层次里来调（山和山之间、沙脊后面、太阳那儿……）。
+ * 六张普通地图的远景彩蛋（时间表在 {@link Vista}）。每一段都由那张图自己的背景在合适的层次里来调（山和山之间、沙脊后面、太阳那儿……）。
  * 龙身、蜃楼、光鲸用着色器（安卓 13 起）；着色器不可用时龙身退成淡墨的描边、蜃楼直接贴图、光鲸不出现，只有极光变亮。
  */
 final class VistaArt {
@@ -51,6 +52,7 @@ final class VistaArt {
         whaleArt = new WhaleArt(pen);
         train = new TrainArt(pen);
         parade = new ParadeArt(pen);
+        dullahan = new DullahanArt();
     }
 
     /** 每帧开头：记下此刻演到哪儿了 */
@@ -59,9 +61,20 @@ final class VistaArt {
         t = (float) g.vistaT;
         nod = (float) g.vistaNod;
         seed = g.vistaSeed;
+        rideT = (float) g.vistaT;
+        drake.kin = g.dd.state == Hero.DRAGON ? 1 : g.dd.state == Hero.BLOOD ? 2 : drake.kin;
         this.clock = (float) (clock % 1000);
         px = 1f / Math.max(0.25f, s);
     }
+
+    /** 背景里的东西有一部分探到近前（目前只有致意的墨蛟）：Scene 在尾迹之后、主角之前调 */
+    void near() {
+        if (th == C.TH_RAIN) drake.near();
+    }
+
+    // ================= 沼泽 · 杜拉汉（见 DullahanArt，由 SwampArt 直接调） =================
+    final DullahanArt dullahan;
+    float rideT = -1;
 
     boolean on(int theme) {
         return th == theme;
@@ -134,6 +147,7 @@ final class VistaArt {
         parade.sky(H, x0, y0, x1, y1, t, clock, px);
         parade.walk(H, x0, y0, x1, y1, t, clock, px);
         train.draw(H, x0, y0, x1, y1, 160, H * 0.7f, 66, H * 0.775f, t, clock, px);
+        dullahan.warm(p, H);
         c.restore();
         p.ga = ga;
         t = t0;

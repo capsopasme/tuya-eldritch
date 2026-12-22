@@ -1,13 +1,14 @@
 package io.github.capsopasme.tuya.game;
 
 /**
- * 五张普通地图的远景彩蛋（深空 / 深海的凝视是另一套，见 Game.gazeStep 和 Abyss）。只是背景里的演出，不影响游戏：
+ * 六张普通地图的远景彩蛋（深空 / 深海的凝视是另一套，见 Game.gazeStep 和 Abyss）。只是背景里的演出，不影响游戏：
  * <ul>
  * <li>雨天 · 墨蛟：乌云里盘出一条龙，雷声响起时鳞光从身上滚过去；看见飞龙 / 血铠，它从云里探出头来颔首致意；</li>
  * <li>大漠 · 蜃楼：大风沙过境时，沙脊背后浮出一座古城；</li>
  * <li>樱花 · 百鬼夜行：月亮底下一条花瓣铺的路，客人们背对着我们由近及远走进月光；</li>
  * <li>雪原 · 北冥光鲸：极光拧成一大一小两只鲸，慢慢游过去，再散回极光里；</li>
  * <li>霓虹 · 银河夜行列车：星光铺的铁轨横过落日，一列亮着灯的夜车开过去，开进银河变成一颗星。</li>
+ * <li>沼泽 · 杜拉汉：无头的骑士提着自己的头当灯，从林子后面跑过，再踏着水面来到近前，勒马举灯，把整片沼泽照亮。</li>
  * </ul>
  * 时间表放在这里，画面、音效、震动按它对拍。
  */
@@ -26,6 +27,8 @@ public final class Vista {
         T[C.TH_SAKURA] = 15;
         T[C.TH_SNOW] = 13.5;
         T[C.TH_NEON] = 14.4;
+        T[C.TH_SWAMP] = 16.8;
+        P[C.TH_SWAMP] = 0.6;
         P[C.TH_RAIN] = 0.6;
         P[C.TH_DESERT] = 0.6;
         P[C.TH_SAKURA] = 0.35;
@@ -50,6 +53,18 @@ public final class Vista {
     /** 霓虹：远远一声汽笛，然后列车开过来；快开进银河的时候再回头鸣一声 */
     public static final double[] WHISTLE = {1.1, 9.6};
     public static final double TRAIN_AT = 1.9;
+
+    /** 沼泽：丧钟响、远远地跑过去、从近处冲进来、勒马人立、举灯睁眼、落下来、调头走开 */
+    public static final double RIDE_BELL = 0.4, RIDE_FAR = 1.5, RIDE_IN = 5.7, RIDE_REAR = 8.1, RIDE_LIFT = 8.85, RIDE_LAND = 11.0, RIDE_LEAVE = 12.6;
+
+    /** 马的步子：每秒几个步幅，四条腿（远后、远前、近后、近前）各在一个步幅的哪儿落地；画面和马蹄声用同一份 */
+    public static final double RIDE_RATE = 0.92, RIDE_FAR_RATE = RIDE_RATE * 1.05;
+    public static final double[] RIDE_PHASE = {0.10, 0.50, 0, 0.36};
+
+    /** 跑到第几个步幅了（far = 林子后面那一趟） */
+    public static double stride(double t, boolean far) {
+        return far ? RIDE_FAR_RATE * (t - RIDE_FAR) : RIDE_RATE * (t - 40);
+    }
 
     /** 雷光此刻的亮度 0..1（先一闪，隔一下再回闪） */
     public static double lightning(double t) {

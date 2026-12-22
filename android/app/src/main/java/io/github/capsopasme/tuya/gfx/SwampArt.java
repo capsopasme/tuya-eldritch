@@ -1,0 +1,463 @@
+package io.github.capsopasme.tuya.gfx;
+
+import static io.github.capsopasme.tuya.gfx.Art.TAU;
+import static io.github.capsopasme.tuya.gfx.Pen.clamp;
+import static io.github.capsopasme.tuya.gfx.Pen.lerp;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.RuntimeShader;
+import android.os.Build;
+import android.util.Log;
+
+import io.github.capsopasme.tuya.game.C;
+
+/**
+ * 禁地沼泽：雾是亮的，月亮是暖白的，水面静得像一面镜子——好看，可是哪儿都不对劲：枯柏的树洞像一张张脸，
+ * 你不看它的时候里面会睁开眼睛；刻着漩涡的界石一明一灭，像在呼吸；鬼火在水面上飘，跟着它们走就出不去了。
+ * <p>
+ * 天、水、雾是一个着色器的三种用法（marsh.agsl，低分辨率离屏层）；枯柏、悬苔、界石是离线雕好、打好光的图（tools/swamp_art）。
+ * 远景彩蛋【杜拉汉】走在中景和近景之间（{@link DullahanArt}），他举起灯的时候，树和石头用另一张“被灯照亮”的图叠亮。
+ */
+final class SwampArt {
+    private static final String TAG = "tuya";
+    static volatile Bitmap near, mid, far, moss, stone, lit;
+
+    private final Pen p;
+    private final float[] r;
+    private final VistaArt vista;
+    private float x0, x1, y0, y1, H, cam, px;
+    private double time;
+
+    SwampArt(Pen pen, float[] rnd, VistaArt vista) {
+        p = pen;
+        r = rnd;
+        this.vista = vista;
+        add.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+        add.setColorFilter(new PorterDuffColorFilter(0xffffe2a0, PorterDuff.Mode.MULTIPLY));
+    }
+
+    private float rnd(int i) {
+        return r[i & 2047];
+    }
+
+    private static float wrap(double v, double span) {
+        return (float) (v - Math.floor(v / span) * span);
+    }
+
+    private static float sin(double a) {
+        return (float) Math.sin(a);
+    }
+
+    private static float cos(double a) {
+        return (float) Math.cos(a);
+    }
+
+    private static float sm(float x) {
+        x = clamp(x, 0, 1);
+        return x * x * (3 - 2 * x);
+    }
+
+    private void begin(View2 v, float camY, double clock) {
+        x0 = v.x0 - 12;
+        x1 = v.x1 + 12;
+        y0 = v.y0 - 12;
+        y1 = v.y1 + 12;
+        H = v.H;
+        cam = camY;
+        time = clock;
+        px = 1f / Math.max(0.25f, v.s);
+    }
+
+    /** 水平线、两棵近树和中景扎进水里的地方（占画面高的几成） */
+    static final float HORIZON = 0.700f, MID = 0.735f, NEAR_L = 0.845f, NEAR_R = 0.868f;
+    static final float MOON_X = 222, MOON_Y = 0.235f, MOON_R = 45;
+    /** 界石：{x, 底 y, 大小} */
+    private static final float[][] STONES = {{26, 0.780f, 0.62f}, {197, 0.768f, 0.58f}, {126, 0.752f, 0.40f}};
+
+    // ---------- 着色器：天 / 水 / 雾 ----------
+    private Object marshFx;
+    private final Paint marsh = new Paint();
+    private final SoftLayer skyL = new SoftLayer(), waterL = new SoftLayer(), mistL = new SoftLayer(), lowL = new SoftLayer();
+    private boolean broken;
+    private final float[] rip = new float[12];
+
+    /** which：0 天，1 水，2 身后的雾，3 脚下的雾 */
+    private boolean pass(int which, float top, float q) {
+        Canvas c = p.c;
+        if (broken || Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return false;
+        try {
+            RuntimeShader s = (RuntimeShader) marshFx;
+            if (s == null) marsh.setShader((RuntimeShader) (marshFx = s = new RuntimeShader(AgslMarsh.SRC)));
+            DullahanArt g = vista.dullahan;
+            SoftLayer l = which == 0 ? skyL : which == 1 ? waterL : which == 2 ? mistL : lowL;
+            float h = (which == 0 ? H * HORIZON + 14 : y1) - top;
+            Canvas lc = l.begin(c, x1 - x0, h, q / px), k = lc == null ? c : lc;
+            k.save();
+            if (lc != null) k.translate(-x0, -top);
+            s.setFloatUniform("uE", p.ga, H, (float) (time % 900), Math.min(2, which));
+            s.setFloatUniform("uM", MOON_X, MOON_Y * H, MOON_R * (1 + 0.16f * g.cold), HORIZON * H);
+            s.setFloatUniform("uD", g.cold, g.fog, which == 3 ? 1 : 0, 0);
+            s.setFloatUniform("uL", g.lampX, g.lampY, g.lamp, g.lampR);
+            s.setFloatUniform("uR", rip);
+            k.drawRect(x0, top, x1, top + h, marsh);
+            k.restore();
+            if (lc != null) l.end(c, x0, top);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "沼泽的着色器不可用，换成简单画法", e);
+            broken = true;
+            p.c = c;
+            return false;
+        }
+    }
+
+    private LinearGradient waterG;
+
+    /** 水面上随便哪儿冒个泡、落一滴露，荡开一圈；杜拉汉走在水上时换成马蹄踏出来的 */
+    private void ripples() {
+        if (vista.dullahan.ripples(rip)) return;
+        for (int i = 0; i < 3; i++) {
+            double t = time * 0.23 + i * 0.37;
+            int n = (int) Math.floor(t);
+            float u = (float) (t - n);
+            rip[i * 4] = 46 + 228 * rnd(n * 7 + i * 31 + 90);
+            rip[i * 4 + 1] = H * (0.80f + 0.15f * rnd(n * 5 + i * 17 + 700));
+            rip[i * 4 + 2] = 62 * u;
+            rip[i * 4 + 3] = 0.75f * (1 - u) * (1 - u) * sm(u / 0.05f);
+        }
+    }
+
+    // ---------- 贴图 ----------
+    private final Rect src = new Rect();
+    private final RectF dst = new RectF();
+    private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG), add = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    private void put(Bitmap b, int sx, int sy, int sw, int sh, float x, float y, float w, float h, float a, Paint q) {
+        if (b == null || a <= 0.004f) return;
+        src.set(sx, sy, sx + sw, sy + sh);
+        dst.set(x, y, x + w, y + h);
+        q.setAlpha(Pen.clamp255(a * p.ga));
+        p.c.drawBitmap(b, src, dst, q);
+    }
+
+    void back(View2 v, float camY, double clock) {
+        begin(v, camY, clock);
+        Canvas c = p.c;
+        DullahanArt g = vista.dullahan;
+        g.stage(vista.on(C.TH_SWAMP), H, clock, vista.rideT);
+        ripples();
+        float hz = HORIZON * H;
+        if (!pass(0, y0, 0.34f)) { // 旧系统：渐变的天已经由外面铺好，这里补一轮月亮
+            p.glowCircle(MOON_X, MOON_Y * H, 130, Grad.glow(0xf4fbd4), 0.55f);
+            p.circle(MOON_X, MOON_Y * H, MOON_R, 0xfff8fad8);
+        }
+        put(far, 0, 0, 465, 408, -34, hz + 3 - 332, 388, 340, 1 - 0.55f * g.cold, bmp);
+        if (!pass(1, hz - 2, 0.50f)) {
+            if (waterG == null) waterG = Grad.linear(0, 0, 0, 1, 0xff9cc4ac, 0xff3e6a70);
+            c.save();
+            c.translate(x0, hz);
+            c.scale(x1 - x0, y1 - hz);
+            p.rrShader(0, 0, 1, 1, 0, waterG, 1);
+            c.restore();
+        }
+        // 倒影：中景的树倒过来，压扁一点、淡淡的
+        c.save();
+        c.translate(0, MID * H);
+        c.scale(1, -0.42f);
+        put(mid, 0, 0, 698, 792, -34, -428, 388, 440, 0.20f, bmp);
+        c.restore();
+        g.draw(p, true, x0, y0, x1, y1, px); // 第一趟：从林子后面跑过去
+        put(mid, 0, 0, 698, 792, -34, MID * H - 428, 388, 440, 1, bmp);
+        light(495, 0, 427, 484, -34, MID * H - 428, 388, 440, 1.15f);
+        stones();
+        lilies(0);
+        // 他来的时候雾涨起来，在他身后；脚下只留薄薄一层
+        if (g.fog > 0.01f) {
+            float ga = p.ga;
+            p.ga = ga * g.fog * g.veil;
+            pass(2, hz - 74 - 120 * g.fog, 0.30f);
+            p.ga = ga;
+        }
+        g.draw(p, false, x0, y0, x1, y1, px);
+        // 近处的两棵
+        put(near, 0, 0, 387, 1540, -24, NEAR_L * H - 668, 176, 700, 1, bmp);
+        put(near, 395, 0, 585, 1540, 80, NEAR_R * H - 668, 266, 700, 1, bmp);
+        light(0, 0, 194, 770, -24, NEAR_L * H - 668, 176, 700, 1);
+        light(198, 0, 293, 770, 80, NEAR_R * H - 668, 266, 700, 1);
+        hollows();
+        beards();
+        shrooms();
+        lilies(1);
+        boolean ok;
+        float ga = p.ga;
+        p.ga = ga * (1 - g.fog);
+        ok = g.fog > 0.99f || pass(2, hz - 74 - 120 * g.fog, 0.30f);
+        p.ga = ga * g.fog;
+        if (g.fog > 0.01f) pass(3, hz + 60, 0.30f);
+        p.ga = ga;
+        if (!ok) {
+            for (int i = 0; i < 5; i++) {
+                float x = x0 - 80 + wrap(rnd(i + 30) * 480 + time * (4 + i), x1 - x0 + 160);
+                p.glowOval(x, hz + 10 + 34 * i, 120, 26, Grad.glow(0xe0f0d8), 0.34f);
+            }
+        }
+        wisps();
+        reeds(x0 + 4, 1);
+        reeds(x1 - 4, -1);
+    }
+
+    /** 被灯照亮的那一层（叠加） */
+    private void light(int sx, int sy, int sw, int sh, float x, float y, float w, float h, float k) {
+        float a = vista.dullahan.lamp * k;
+        if (a > 0.01f) put(lit, sx, sy, sw, sh, x, y, w, h, Math.min(1, a), add);
+    }
+
+    private static final int GLYPH = 0x8effd0;
+
+    private void stones() {
+        Canvas c = p.c;
+        DullahanArt g = vista.dullahan;
+        for (int i = 0; i < 3; i++) {
+            float[] q = STONES[i];
+            float s = q[2], x = q[0], y = q[1] * H, w = 90 * s, h = 120 * s;
+            // 倒影
+            c.save();
+            c.translate(0, y);
+            c.scale(1, -0.5f);
+            put(stone, i * 216, 0, 216, 288, x, -112 * s, w, h, 0.22f, bmp);
+            c.restore();
+            put(stone, i * 216, 0, 216, 288, x, y - 112 * s, w, h, 1, bmp);
+            light(495 + i * 99, 488, 99, 132, x, y - 112 * s, w, h, 0.9f);
+            // 刻纹：平时像在呼吸，三块依次亮；他来了就一起亮透
+            float breath = 0.5f + 0.5f * sin(time * 0.9 - i * 1.5), k = lerp(0.34f + 0.46f * breath * breath, 1, g.rune);
+            put(stone, i * 216, 288, 216, 288, x, y - 112 * s, w, h, k, glyph());
+            p.glowOval(x + w * 0.5f, y - 74 * s, 44 * s, 52 * s, Grad.glow(GLYPH), 0.30f * k);
+            p.glowOval(x + w * 0.5f, y + 5 * s, 40 * s, 6 * s, Grad.glow(GLYPH), 0.34f * k);
+        }
+    }
+
+    private Paint glyphP;
+
+    private Paint glyph() {
+        if (glyphP == null) {
+            glyphP = new Paint(Paint.FILTER_BITMAP_FLAG);
+            glyphP.setColorFilter(new PorterDuffColorFilter(0xffa8ffdc, PorterDuff.Mode.MULTIPLY));
+        }
+        return glyphP;
+    }
+
+    // ---------- 树洞里的眼睛 ----------
+    /** {x, y（相对那棵树的底）, 大小, 哪棵树, 错开的相位} */
+    private static final float[][] EYES = {{17, -142, 2.6f, 0, 0}, {290, -184, 2.1f, 1, 7.4f}, {304, -187, 1.9f, 1, 7.46f}};
+
+    private void hollows() {
+        DullahanArt g = vista.dullahan;
+        for (float[] e : EYES) {
+            double t = time + e[4];
+            float u = wrap(t, 14.8), open = sm((u - 1.2f) / 0.5f) * sm((6.4f - u) / 0.25f);
+            open *= 1 - sm((0.09f - Math.abs(u - 3.6f)) / 0.05f); // 眨一下
+            open = Math.max(open * (1 - g.cold), 0); // 他一来，全都闭上了
+            if (open <= 0.02f) continue;
+            float x = e[0], y = H * (e[3] == 0 ? NEAR_L : NEAR_R) + e[1], s = e[2], look = sin(Math.floor(t * 0.45) * 2.4) * 0.8f;
+            p.glowCircle(x, y, s * 5.5f, Grad.glow(0xf2ffa0), 0.62f * open);
+            p.ovalFill(x, y, s, s * 0.95f * open, 0xfff8ffc8);
+            p.ovalFill(x + look, y, s * 0.26f, s * 0.80f * open, 0xff1c2a24);
+        }
+    }
+
+    // ---------- 悬苔 ----------
+    /** {挂点 x, 挂点 y（相对那棵树的底）, 宽, 长, 哪一束, 哪棵树} */
+    private static final float[][] BEARDS = {
+            {60, -374, 30, 92, 0, 0}, {80, -362, 18, 50, 2, 0}, {58, -474, 20, 58, 1, 0}, {99, -455, 16, 44, 3, 0},
+            {256, -397, 34, 104, 1, 1}, {215, -381, 30, 96, 0, 1}, {182, -367, 24, 72, 3, 1}, {236, -389, 18, 56, 2, 1}, {222, -262, 20, 50, 2, 1}, {252, -266, 24, 60, 3, 1}, {186, -592, 26, 74, 0, 1}, {232, -548, 22, 66, 1, 1}, {150, -588, 18, 46, 2, 1}};
+    private static final int MR = 8;
+    private final float[] mv = new float[(MR + 1) * 4], mt = new float[(MR + 1) * 4];
+    private final short[] mi = new short[MR * 6];
+    private android.graphics.BitmapShader mossS;
+    private Bitmap mossOf;
+    private final Paint mossP = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    private void beards() {
+        Bitmap b = moss;
+        if (b == null) return;
+        if (mossOf != b) {
+            mossOf = b;
+            mossS = new android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+            mossP.setShader(mossS);
+            for (int i = 0, k = 0; i < MR; i++) {
+                int a = i * 2;
+                mi[k++] = (short) a;
+                mi[k++] = (short) (a + 1);
+                mi[k++] = (short) (a + 2);
+                mi[k++] = (short) (a + 1);
+                mi[k++] = (short) (a + 3);
+                mi[k++] = (short) (a + 2);
+            }
+        }
+        DullahanArt g = vista.dullahan;
+        mossP.setAlpha(Pen.clamp255(p.ga));
+        for (int n = 0; n < BEARDS.length; n++) {
+            float[] q = BEARDS[n];
+            float x = q[0], y = q[1] + H * (q[5] == 0 ? NEAR_L : NEAR_R), w = q[2], h = q[3], sx = 132 * q[4];
+            float gust = 0.6f + 0.4f * sin(time * 0.31 + x * 0.013) + 2.2f * g.wind;
+            for (int i = 0; i <= MR; i++) {
+                float u = i / (float) MR, sw = u * u * (0.5f * sin(time * 1.15 - u * 1.7 + n * 1.9) + 0.25f * sin(time * 2.3 - u * 3.1 + n)) * h * 0.11f * gust + g.wind * u * u * h * 0.30f * g.windDir;
+                int k = i * 4;
+                mv[k] = x - w / 2 + sw;
+                mv[k + 1] = y + h * u - Math.abs(sw) * 0.2f;
+                mv[k + 2] = x + w / 2 + sw;
+                mv[k + 3] = mv[k + 1];
+                mt[k] = sx + 1;
+                mt[k + 1] = 384 * u;
+                mt[k + 2] = sx + 131;
+                mt[k + 3] = mt[k + 1];
+            }
+            p.c.drawVertices(Canvas.VertexMode.TRIANGLES, mv.length, mv, 0, mt, 0, null, 0, mi, 0, mi.length, mossP);
+        }
+    }
+
+    // ---------- 水面和树根上发光的小东西 ----------
+    /** 睡莲：{x, y, 大小, 开花的颜色（0 = 只有叶子）, 前 / 后} */
+    private static final float[][] LILY = {{92, 0.792f, 8, 0, 0}, {108, 0.800f, 6, 1, 0}, {176, 0.812f, 7, 0, 0}, {252, 0.806f, 8, 2, 0},
+            {74, 0.908f, 15, 1, 1}, {106, 0.930f, 12, 0, 1}, {214, 0.916f, 14, 2, 1}, {186, 0.948f, 17, 0, 1}, {244, 0.962f, 13, 0, 1}, {40, 0.958f, 16, 0, 1}};
+
+    private void lilies(int layer) {
+        DullahanArt g = vista.dullahan;
+        for (int i = 0; i < LILY.length; i++) {
+            float[] q = LILY[i];
+            if (q[4] != layer) continue;
+            float s = q[2], bob = sin(time * 0.8 + i * 1.7) * 0.05f * s, x = q[0] + sin(time * 0.22 + i) * 1.5f, y = q[1] * H + bob;
+            p.ovalFill(x, y + s * 0.10f, s * 1.10f, s * 0.36f, 0x40102c30);
+            p.ovalFill(x, y, s, s * 0.32f, layer == 0 ? 0xff6fa28a : 0xff4c8a72);
+            p.ovalFill(x - s * 0.10f, y - s * 0.05f, s * 0.74f, s * 0.20f, layer == 0 ? 0xff86b89a : 0xff69a888);
+            p.line(x, y, x + s * 0.92f, y - s * 0.12f, layer == 0 ? 0xff7fb09a : 0xff3c705e, s * 0.10f);
+            if (q[3] == 0) continue;
+            int hue = q[3] == 1 ? 0xd9b8ff : 0xffe0b8;
+            float gl = 0.55f + 0.25f * sin(time * 1.1 + i * 2.1), fy = y - s * 0.34f;
+            p.glowCircle(x, fy, s * 2.3f, Grad.glow(hue), 0.55f * gl + 0.3f * g.rune);
+            Path f = p.begin();
+            for (int k = -2; k <= 2; k++) {
+                float a = k * 0.52f, ca = cos(a - Math.PI / 2), sa = sin(a - Math.PI / 2), l = s * (0.78f - 0.06f * Math.abs(k));
+                f.moveTo(x, fy + s * 0.22f);
+                f.quadTo(x + ca * l * 0.5f - sa * s * 0.22f, fy + s * 0.22f + sa * l * 0.5f + ca * s * 0.22f, x + ca * l, fy + s * 0.22f + sa * l);
+                f.quadTo(x + ca * l * 0.5f + sa * s * 0.22f, fy + s * 0.22f + sa * l * 0.5f - ca * s * 0.22f, x, fy + s * 0.22f);
+            }
+            p.fill(f, Pen.rgba(Pen.mixRgb(hue, 0xffffff, 0.45f), 0.95f));
+            p.circle(x, fy + s * 0.10f, s * 0.14f, 0xfffff4b0);
+        }
+    }
+
+    /** 树根上一丛丛发光的菇：{x, y（相对那棵树的底）, 高, 帽宽, 歪, 哪棵树} */
+    private static final float[][] SHROOM = {{6, -24, 15, 11, -2, 0}, {14, -19, 10, 8, 2, 0}, {-1, -17, 8, 6, -2, 0}, {33, -12, 8, 7, 1, 0},
+            {282, -20, 13, 11, -2, 1}, {291, -17, 9, 7, 2, 1}, {275, -14, 7, 6, -2, 1}, {306, -30, 11, 9, 1, 1}, {312, -25, 8, 7, 2, 1}};
+
+    private void shrooms() {
+        for (int i = 0; i < SHROOM.length; i++) {
+            float[] q = SHROOM[i];
+            float x = q[0], y = q[1] + H * (q[5] == 0 ? NEAR_L : NEAR_R), h = q[2], w = q[3], tx = x + q[4] + sin(time * 0.9 + i) * 0.35f, ty = y - h;
+            boolean lilac = (i % 3) == 1;
+            int hue = lilac ? 0xc9a6ff : 0x7cf6d8;
+            float k = 0.62f + 0.38f * sin(time * 1.3 + i * 0.9);
+            p.glowOval(tx, ty + w * 0.3f, w * 2.1f, w * 1.7f, Grad.glow(hue), 0.50f * k);
+            Path s = p.begin();
+            s.moveTo(x - w * 0.12f, y);
+            s.quadTo(x - w * 0.06f, y - h * 0.5f, tx - w * 0.10f, ty);
+            s.lineTo(tx + w * 0.10f, ty);
+            s.quadTo(x + w * 0.10f, y - h * 0.5f, x + w * 0.16f, y);
+            s.close();
+            p.fill(s, Pen.rgba(Pen.mixRgb(hue, 0xf4fff4, 0.62f), 0.92f));
+            Path cap = p.begin();
+            cap.moveTo(tx - w * 0.5f, ty + w * 0.16f);
+            cap.cubicTo(tx - w * 0.48f, ty - w * 0.44f, tx + w * 0.48f, ty - w * 0.44f, tx + w * 0.5f, ty + w * 0.16f);
+            cap.quadTo(tx, ty + w * 0.02f, tx - w * 0.5f, ty + w * 0.16f);
+            cap.close();
+            p.fill(cap, Pen.mixRgb(lilac ? 0x7a5cc0 : 0x2b9a90, 0xffffff, 0.16f * k) | 0xff000000);
+            p.ovalFill(tx - w * 0.14f, ty - w * 0.12f, w * 0.16f, w * 0.07f, Pen.rgba(0xffffff, 0.55f));
+            p.ovalFill(tx, ty + w * 0.08f, w * 0.36f, w * 0.06f, Pen.rgba(Pen.mixRgb(hue, 0xffffff, 0.5f), 0.55f + 0.4f * k));
+        }
+    }
+
+    /** 鬼火：贴着水面游荡，后面拖一小截焰尾，水里有它的影子；他来的时候全都朝他聚过去 */
+    private void wisps() {
+        DullahanArt g = vista.dullahan;
+        for (int i = 0; i < 6; i++) {
+            float dep = i / 5f, s = 0.55f + 0.6f * dep;
+            double t = time * (0.16 + 0.05 * rnd(i + 210));
+            float x = 160 + 150 * sin(t * TAU * 0.31 + i * 2.2) * (0.6f + 0.4f * rnd(i + 220)), y = H * (0.735f + 0.16f * dep) - 26 - 20 * s * (1 + sin(t * 5.1 + i * 1.3)) + 6 * sin(time * 1.9 + i);
+            float vx = cos(t * TAU * 0.31 + i * 2.2), on = 0.35f + 0.65f * sm(0.5f + 0.75f * sin(time * 0.37 + i * 1.9));
+            if (g.call > 0) {
+                float a = i * TAU / 6 + (float) time * 0.9f, R = 74 + 16 * sin(time * 1.3 + i);
+                x = lerp(x, g.lampX + R * cos(a), g.call);
+                y = lerp(y, g.lampY + R * 0.62f * sin(a), g.call);
+                on = lerp(on, 1, g.call);
+            }
+            float f = 0.85f + 0.15f * sin(time * 9 + i * 3), wy = H * (0.735f + 0.16f * dep) + 6;
+            int hue = (i & 1) == 0 ? 0xd8ff9c : 0x9cffd8;
+            p.glowOval(x, wy, 20 * s, 3.4f * s, Grad.glow(hue), 0.45f * on * (1 - g.call));
+            p.glowCircle(x, y, 24 * s * f, Grad.glow(hue), 0.60f * on);
+            for (int k = 1; k <= 4; k++) p.glowCircle(x - vx * k * 2.6f * s, y - k * 3.6f * s, (6.4f - 1.2f * k) * s, Grad.glow(hue), 0.55f * on * (1 - k * 0.2f));
+            p.circle(x, y, 2.5f * s * f, Pen.rgba(0xfbffe8, on));
+        }
+    }
+
+    /** 画面两个下角的芦苇和蒲棒 */
+    private void reeds(float x, int dir) {
+        float wind = vista.dullahan.wind * vista.dullahan.windDir;
+        for (int i = 0; i < 9; i++) {
+            float bx = x + dir * (i * 5.4f - 6), h = 54 + 58 * rnd(i + 330 + dir * 20), sw = sin(time * 0.95 + i * 0.7 + dir) * 4.5f + dir * (3 + i * 1.6f) + wind * 26, by = y1 + 4;
+            int col = Pen.mixRgb(0x24484a, 0x4f8468, rnd(i + 350));
+            Path q = p.begin();
+            q.moveTo(bx - 1.5f, by);
+            q.quadTo(bx - 0.6f, by - h * 0.55f, bx + sw, by - h);
+            q.quadTo(bx + 1.6f, by - h * 0.5f, bx + 1.9f, by);
+            q.close();
+            p.fill(q, 0xff000000 | col);
+            if (i % 3 == 1) { // 蒲棒
+                float tx = bx + sw * 0.86f, ty = by - h * 1.02f;
+                p.line(bx, by, tx, ty, 0xff000000 | col, 1.5f);
+                p.line(tx, ty, tx + sw * 0.06f, ty - 12, 0xff4a3b3e, 4.4f);
+                p.line(tx + sw * 0.06f, ty - 13, tx + sw * 0.08f, ty - 18, 0xff000000 | col, 0.9f);
+            }
+        }
+    }
+
+    /** 身前：几粒慢慢往上飘的孢子，偶尔一片很大很淡的雾从眼前过去 */
+    void front(View2 v, float camY, double clock) {
+        begin(v, camY, clock);
+        for (int i = 0; i < 12; i++) {
+            float x = x0 + rnd(i + 400) * (x1 - x0) + sin(time * (0.35 + 0.3 * rnd(i + 410)) + i) * 26;
+            float y = y0 + wrap(rnd(i + 420) * (H + 40) - time * (8 + 10 * rnd(i + 430)) - cam * 0.42, H + 40) - 20;
+            float a = 0.30f + 0.60f * Math.max(0, sin(time * (0.8 + rnd(i + 440)) + i * 1.7));
+            int hue = (i % 3) == 0 ? 0xd2b4ff : 0xb8ffd6;
+            p.glowCircle(x, y, 6.5f, Grad.glow(hue), 0.65f * a);
+            p.circle(x, y, 1.1f, Pen.rgba(0xfafff0, a));
+        }
+        float u = wrap(clock * 0.021, 1), fx = lerp(x1 + 190, x0 - 190, u);
+        p.glowOval(fx, y0 + H * 0.46f, 190, 58, Grad.glow(0xe2f2dc), 0.26f);
+        p.glowOval(fx + 90, y0 + H * 0.52f, 130, 34, Grad.glow(0xd8dcf0), 0.20f);
+    }
+
+    /** 水晶球里：月亮、枯树、水和一点鬼火 */
+    void orb(float t) {
+        p.circle(0.30f, -0.32f, 0.30f, 0xfff6fad0);
+        p.rectFill(-1, 0.34f, 2, 0.8f, 0xff3f7274);
+        p.ovalFill(0.30f, 0.52f, 0.30f, 0.05f, 0xb0f6fad0);
+        int k = 0xff2c4450;
+        p.line(-0.42f, 0.50f, -0.36f, -0.52f, k, 0.17f);
+        p.line(-0.37f, -0.20f, -0.02f, -0.46f, k, 0.09f);
+        p.line(-0.40f, -0.02f, -0.78f, -0.30f, k, 0.09f);
+        p.line(-0.05f, -0.44f, 0.10f, -0.34f, k, 0.06f);
+        float a = t * 1.6f;
+        p.circle(0.18f + 0.32f * cos(a), 0.20f + 0.10f * sin(a * 1.7), 0.09f, 0xffc8ffb0);
+        p.circle(0.18f + 0.32f * cos(a), 0.20f + 0.10f * sin(a * 1.7), 0.045f, 0xffffffff);
+    }
+}

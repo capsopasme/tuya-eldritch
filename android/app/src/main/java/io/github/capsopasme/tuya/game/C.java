@@ -68,7 +68,8 @@ public final class C {
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
     public static final int TH_RAIN = 9; // 雨天：江南烟雨，带雨声，章鱼换成鲇鱼怪
     public static final int TH_DESERT = 10; // 大漠：水墨长卷，一阵阵风沙（章鱼换成飞鼠）
-    public static final int THEMES = 11;
+    public static final int TH_SWAMP = 11; // 禁地沼泽：雾光、枯柏、界石，水面上飘着鬼火
+    public static final int THEMES = 12;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
@@ -91,10 +92,10 @@ public final class C {
     /** Boss 图是悬在半空的虫洞门，绕开了不进去的话，数到第几个再开一扇（太勤会挤掉普通场景的水晶球） */
     public static final int GATE_AGAIN = 5;
     /**
-     * 水晶球换到每张普通地图的份数（下标 = TH_*，两张 Boss 图不走这里）：一轮 15 份，雨天 / 大漠各 3 份、深海 / 深空各 2 份、其余各 1 份，
-     * 也就是 20% / 13.3% / 6.7%。洗牌袋按份数装，所以不是“碰运气”，每 15 次换图正好就是这个比例
+     * 水晶球换到每张普通地图的份数（下标 = TH_*，两张 Boss 图不走这里）：一轮 18 份，雨天 / 大漠 / 沼泽各 3 份、深海 / 深空各 2 份、其余各 1 份，
+     * 也就是 16.7% / 11.1% / 5.6%。洗牌袋按份数装，所以不是“碰运气”，每 18 次换图正好就是这个比例
      */
-    public static final int[] THEME_SHARE = {1, 1, 1, 2, 2, 1, 1, 0, 0, 3, 3};
+    public static final int[] THEME_SHARE = {1, 1, 1, 2, 2, 1, 1, 0, 0, 3, 3, 3};
 
     // 完美身法：踩中砖块正中心（中线两侧各 PERFECT_R 以内）记一次，攒满 PERFECT_NEED 次放一记【紫影三折】+ 无敌护盾
     public static final double PERFECT_R = 5;
@@ -126,6 +127,8 @@ public final class C {
     /** 擦过去最近的一瞬时间流速降到几成；连着擦 / Boss 战里浅一点，镜头也推得少一点（曲线见 Cine） */
     public static final double GRAZE_SLOW = 0.13, GRAZE_SLOW_LITE = 0.30, GRAZE_ZOOM = 0.27, GRAZE_ZOOM_LITE = 0.12;
 
+    /** 沼泽·月铃蟾：喉囊一鼓一收的周期；鼓到这个程度以上时踩下去，弹起的速度是平常踩怪的这么多倍 */
+    public static final double TOAD_T = 2.3, TOAD_READY = 0.85, TOAD_BIG = 1.5;
     // 各主题自己的小怪（顶掉紫团子，碰撞不变），踩掉以后各有一个小机制
     /** 雪原·冰晶雪怪：踩碎后贴着一道冰坡滑出去这么多秒，途中无敌 */
     public static final double ICE_T = 0.85;
@@ -234,7 +237,7 @@ public final class C {
     public static final double[] TRICK_TURNS = {1, 1};
     // 暗红血铠：与赤焰飞龙并列的顶级道具（约 8000 分）。化作暗红光遁，沿途一切化作墨粉：怪物、黑洞、平台
     public static final double BLOOD_V = 2400;
-    public static final double BLOOD_T = 7.7;
+    public static final double BLOOD_T = 8.0;
     public static final double BLOOD_VX = 1.6;
     public static final double BLOOD_ACCEL = 1.4;
     public static final double BLOOD_SHIELD_T = 2.4;
@@ -250,7 +253,10 @@ public final class C {
     public static final double BLOOD_BURST = 0.3;
     public static final double BLOOD_INTRO_REAL = BLOOD_BURST / BLOOD_SLOW; // 聚气阶段的真实秒数（震动 / 音效按它对齐）
     public static final double BLOOD_RELEASE = 0.4;
-    public static final double BLOOD_HOVER = BLOOD_BURST + 0.12; // 披甲后先悬停（聚气 + 墨爆），再冲出去
+    /** 墨爆之后血铠展开这么久（游戏秒，仍是慢动作，真实约 1.4 秒）：心核点亮 -> 血往外凝成刀羽 -> 双翼由内到外张开 -> 血袍垂落、血环描完 -> 一振 */
+    public static final double BLOOD_UNFOLD = 0.42;
+    public static final double BLOOD_OPEN_REAL = BLOOD_UNFOLD / BLOOD_SLOW;
+    public static final double BLOOD_HOVER = BLOOD_BURST + BLOOD_UNFOLD - 0.02; // 披甲后先悬停（聚气 + 墨爆 + 展开），再冲出去
     // 散去转场：飞行最后 BLOOD_OUT_T 秒（游戏时间）速度和时间一起降下来，雷爆在慢动作里放，结束后慢动作再持续 BLOOD_OUT_AFTER 真实秒
     public static final double BLOOD_RAMP = 1.5; // 最后这么多秒速度慢慢降下来
     public static final double BLOOD_OUT_SLOW = 0.3;
