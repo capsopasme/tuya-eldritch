@@ -213,8 +213,7 @@ public final class Scene {
         tmpMon.flash = 0;
         for (int tier = 0; tier < C.OCTO_TIERS; tier++) {
             tmpMon.tier = tier;
-            Art.monster(p, tmpMon, x, y, x, y - 50, false);
-            Art.monster(p, tmpMon, x, y, x, y - 50, true);
+            for (int form = 0; form < Hero.FORMS; form++) Art.monster(p, tmpMon, x, y, x, y - 50, form);
         }
         fireball(x, y, 0, -500);
         p.glowCircle(x, y, 30, Grad.glow(0xffffff), 1);
@@ -227,14 +226,16 @@ public final class Scene {
         Hero h = tmpHero;
         boolean u3 = hero.use3d;
         hero.use3d = false; // 3D 着色器自己的画笔不吃全局透明度，菜单里本来就一直在画，不用预热
-        int[] states = {Hero.WINGS, Hero.DARKWINGS, Hero.DRAGON, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS,
+        int[] states = {Hero.WINGS, Hero.DARKWINGS, Hero.DRAGON, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS,
                 Hero.JETPACK, Hero.PROPELLER, Hero.NORMAL};
         int octoSeen = 0;
         for (int st : states) {
             h.fake(x, y, 1, -400, 1, t);
             h.state = st;
-            h.loach = st == Hero.OCTOPUS && octoSeen >= C.OCTO_TIERS; // 前三个章鱼造型，后三个泥鳅造型
-            if (st == Hero.OCTOPUS) h.octoTier = octoSeen++ % C.OCTO_TIERS;
+            if (st == Hero.OCTOPUS) { // 三种造型（章鱼 / 鲇鱼 / 飞鼠）各三档轮着过一遍
+                h.octoForm = (octoSeen / C.OCTO_TIERS) % Hero.FORMS;
+                h.octoTier = octoSeen++ % C.OCTO_TIERS;
+            }
             h.stateT = 1;
             h.shield = st == Hero.NORMAL ? 1 : 0;
             h.shieldKind = Hero.SHIELD_OCTO;
@@ -1076,7 +1077,7 @@ public final class Scene {
         }
     }
 
-    private static final int[] OCTO_LINE = {0x2ab88c, 0x8a5cd8, 0x2ab8c4, 0xdff6ff, 0xfff0c0, 0xffd8d0}; // 后三个是泥鳅的
+    private static final int[] OCTO_LINE = {0x2ab88c, 0x8a5cd8, 0x2ab8c4, 0xdcd0ff, 0xfff0c0, 0xffd8d0, 0xa8742c, 0x6c58a8, 0xa83c24}; // 章鱼 / 鲇鱼 / 飞鼠
 
 
     void speedLines(Hero d, float x, float y, boolean night) {
@@ -1090,7 +1091,7 @@ public final class Scene {
         double t = clock * (dark ? 2100 : wings ? 1600 : octo ? 1400 : 1100);
         int n = dark ? 13 : wings ? 11 : octo ? 9 : 7;
         float span = wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
-        int col = cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[(d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier) + (d.loach ? 3 : 0)] : night ? 0xe8f0ff : 0x466e6e;
+        int col = cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[(d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier) + d.octoForm * 3] : night ? 0xe8f0ff : 0x466e6e;
         int na = 0, nb = 0, nc = 0;
         for (int i = 0; i < n; i++) {
             float lx = x + (i - (n - 1) / 2f) * span + (float) Math.sin(i * 12.9) * 4;
@@ -1761,12 +1762,12 @@ public final class Scene {
                 if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
                     float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
                     if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
-                    boolean loach = g.theme == C.TH_RAIN;
+                    int form = Hero.formFor(g.theme);
                     if (sweeping && !burning) { // 换场光波还没扫到的地方，仍是原来的样子
                         float ex = mx - (float) g.themeX, ey = (float) (my - cam - g.themeY);
-                        if (ex * ex + ey * ey > waveR * waveR) loach = g.themeFrom == C.TH_RAIN;
+                        if (ex * ex + ey * ey > waveR * waveR) form = Hero.formFor(g.themeFrom);
                     }
-                    Art.monster(p, m, mx, my, heroLookX, heroLookY, loach);
+                    Art.monster(p, m, mx, my, heroLookX, heroLookY, form);
                 }
             }
             for (int i = 0, n = g.debris.size(); i < n; i++) {

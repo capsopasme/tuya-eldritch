@@ -2,6 +2,7 @@ package io.github.capsopasme.tuya.app;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
+import io.github.capsopasme.tuya.game.DragonWing;
 
 /**
  * 离线合成全部音效（和旧版 WebAudio 的振荡器 + 包络 + 低通噪声一模一样的配方），启动时算成 PCM 交给 SoundPool。
@@ -788,29 +789,30 @@ final class Synth {
                 break;
             }
             case Snd.DRAGON_CHARGE: {
-                // 化龙·聚气（慢动作约 1 秒）：玻璃碎 -> 火焰被吸进来（气流越拉越高）+ 噼啪的火星越来越密 -> 低频嗡鸣和越来越急的心跳，
-                // 最后一小截全部往上拱，等着龙吼
+                // 化龙·聚气（慢动作约 1.6 秒）：玻璃碎 -> 身子左右越摆越快（每摆到一头“呼”一下加一记心跳）-> 抽搐（一串急促的咯咯震颤）
+                // -> 一道往上拉的尖啸，接龙吼
+                double total = C.DRAGON_INTRO_REAL, seize = total * C.DRAGON_SEIZE_AT, form = total * C.DRAGON_FORM_AT;
                 noise(0.1, 0.14, 6000, 0);
                 tone(SINE, 1600, 140, 0.2, 0.1, 0.02);
-                pad(55, 1.05, 0.15, 0, 0.95);
-                pad(82.41, 1.05, 0.1, 0.05, 0.95);
-                pad(110, 1.05, 0.06, 0.1, 0.95);
-                swell(1.0, 0.2, 180, 1900, 0.04, 0.92, 1.4);
-                swell(0.8, 0.08, 1800, 5400, 0.2, 0.92, 2);
-                for (int i = 0; i < 22; i++) {
-                    double u = i / 21.0;
-                    double t = 0.12 + 0.86 * (1 - Math.pow(1 - u, 1.8));
-                    noise(0.03, 0.08 + 0.16 * u, 5200, t);
-                    tone(SINE, 1200 + 1400 * u, 500, 0.03, 0.025 + 0.03 * u, t);
+                pad(55, total, 0.14, 0, total - 0.1);
+                pad(82.41, total, 0.09, 0.05, total - 0.1);
+                pad(110, total, 0.05, 0.1, total - 0.1);
+                swell(total - 0.08, 0.16, 180, 1900, 0.04, 0.94, 1.4);
+                for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
+                    double at = DragonWing.swayPeak(k);
+                    swell(0.16, 0.12 + 0.012 * k, 500 + 90 * k, 1500 + 260 * k, Math.max(0, at - 0.1), 0.6, 1.6);
+                    tone(SINE, 75 + 3 * k, 38, 0.14, 0.3 + 0.04 * k, at);
+                    noise(0.05, 0.12 + 0.014 * k, 340, at);
                 }
-                double[] beats = {0.08, 0.42, 0.75, 0.9, 0.96};
-                for (int i = 0; i < beats.length; i++) {
-                    double v = 0.4 + 0.08 * i;
-                    tone(SINE, 75, 38, 0.2, v, beats[i]);
-                    tone(SINE, 150, 70, 0.12, v * 0.5, beats[i]);
-                    noise(0.07, v * 0.45, 320, beats[i]);
+                int n = 14;
+                for (int i = 0; i < n; i++) {
+                    double at = seize + (form - seize) * i / n;
+                    noise(0.022, 0.16 + 0.012 * i, i % 2 == 0 ? 5200 : 2200, at);
+                    tone(SAW, (i % 2 == 0 ? 210 : 150) + 16 * i, 80, 0.03, 0.07 + 0.006 * i, at);
                 }
-                tone(SAW, 110, 440, 0.3, 0.1, 0.74);
+                tone(SAW, 110, 700, total - seize, 0.07, seize);
+                tone(SINE, 420, 2600, total - form + 0.06, 0.1, form - 0.04);
+                swell(total - form + 0.06, 0.14, 1800, 7000, form - 0.04, 0.9, 1.2);
                 reverb(0.24, 1.4);
                 edges(0.002, 0.08);
                 break;

@@ -66,8 +66,8 @@ public final class C {
     public static final int TH_PAPER = 0, TH_NIGHT = 1, TH_SNOW = 2, TH_SPACE = 3, TH_SEA = 4, TH_SAKURA = 5, TH_NEON = 6;
     public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
-    public static final int TH_RAIN = 9; // 雨天：江南烟雨，带雨声，章鱼换成泥鳅怪
-    public static final int TH_DESERT = 10; // 大漠：落日沙丘
+    public static final int TH_RAIN = 9; // 雨天：江南烟雨，带雨声，章鱼换成鲇鱼怪
+    public static final int TH_DESERT = 10; // 大漠：水墨长卷，一阵阵风沙（章鱼换成飞鼠）
     public static final int THEMES = 11;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
@@ -143,12 +143,15 @@ public final class C {
     public static final double CLOAK_ACCEL = 1.35;
     public static final double CLOAK_SHIELD_T = 2.0;
     public static final double DRAGON_V = 2350; // 变身飞龙：新的终极道具，比紫黑飞翼再快两成多、飞得久得多（约 8000 分）
-    public static final double DRAGON_T = 7.7;
+    public static final double DRAGON_T = 7.88; // 含开头 DRAGON_BURST 秒的聚气
     // 化龙转场（和血铠一样的“子弹时间”）：拿到药剂后 DRAGON_BURST 秒（游戏时间）是“聚气”——药瓶碎开、火焰被吸进身体、
-    // 小海星被烧得发烫，背后一道龙影越来越清晰、翅膀一点点展开；世界按 DRAGON_SLOW 倍速走（真实约 1 秒）。
+    // 小海星被烧得发烫，背后一道龙影越来越清晰、翅膀一点点展开；世界按 DRAGON_SLOW 倍速走（真实约 1.6 秒）。
     // 到点龙破身而出（龙吼 + 火环），DRAGON_RELEASE 秒里时间从慢动作渐渐恢复，然后冲出去
     public static final double DRAGON_SLOW = 0.3;
-    public static final double DRAGON_BURST = 0.3;
+    public static final double DRAGON_BURST = 0.48;
+    // 聚气分三段（按聚气进度 0..1）：左右摆动越来越快 -> 全身抽搐 -> 拉长化光、龙从里面冲出来
+    public static final double DRAGON_SEIZE_AT = 0.66, DRAGON_FORM_AT = 0.92;
+    public static final double DRAGON_SWAY_F0 = 1.6, DRAGON_SWAY_F1 = 9.5; // 摆动频率（次/真实秒）从慢到快
     public static final double DRAGON_INTRO_REAL = DRAGON_BURST / DRAGON_SLOW; // 聚气阶段的真实秒数（震动 / 音效按它对齐）
     public static final double DRAGON_RELEASE = 0.4;
     public static final double DRAGON_HOVER = DRAGON_BURST + 0.2; // 破身而出之后再悬停一小会儿，再冲出去

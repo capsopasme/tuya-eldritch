@@ -43,6 +43,26 @@ public final class DragonWing {
         return left >= 1 ? v : 3.2 + (v - 3.2) * Math.max(0, left);
     }
 
+    /** 化龙聚气时身体左右摆了几圈（u = 聚气进度 0..1）：频率一路加快，画面、龙影、音效、震动都按它对拍 */
+    public static double swayCycles(double u) {
+        double w = Math.max(0, Math.min(1, u / C.DRAGON_SEIZE_AT));
+        double T = C.DRAGON_INTRO_REAL * C.DRAGON_SEIZE_AT;
+        return T * (C.DRAGON_SWAY_F0 * w + (C.DRAGON_SWAY_F1 - C.DRAGON_SWAY_F0) * w * w * w / 3);
+    }
+
+    /** 第 k 次（从 0 起）摆到头是聚气开始后第几真实秒；摆动阶段里没有第 k 次时返回 -1 */
+    public static double swayPeak(int k) {
+        double want = 0.25 + 0.5 * k;
+        if (want > swayCycles(C.DRAGON_SEIZE_AT)) return -1;
+        double lo = 0, hi = C.DRAGON_SEIZE_AT;
+        for (int i = 0; i < 40; i++) {
+            double m = (lo + hi) / 2;
+            if (swayCycles(m) < want) lo = m;
+            else hi = m;
+        }
+        return lo * C.DRAGON_INTRO_REAL;
+    }
+
     /** 下压的力度 0..1（上提时为 0） */
     public static float power(float ph) {
         float d = flap(ph + 0.05f) - flap(ph - 0.05f);

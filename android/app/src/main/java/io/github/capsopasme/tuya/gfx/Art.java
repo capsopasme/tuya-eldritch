@@ -10,6 +10,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 
 import io.github.capsopasme.tuya.game.Entities;
+import io.github.capsopasme.tuya.game.Hero;
 import io.github.capsopasme.tuya.game.Entities.Item;
 import io.github.capsopasme.tuya.game.Entities.Monster;
 
@@ -785,8 +786,8 @@ final class Art {
     private static RadialGradient blobGrad, flyerGrad;
     private static LinearGradient ufoBeam, ufoBody;
 
-    /** loach = 这只章鱼怪此刻在雨天里，画成泥鳅怪（逻辑完全一样） */
-    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY, boolean loach) {
+    /** form = 章鱼怪此刻长什么样（Hero.FORM_*）：雨天是鲇鱼怪、大漠是飞鼠，逻辑完全一样 */
+    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY, int form) {
         staticPaths();
         Canvas c = p.c;
         c.save();
@@ -832,7 +833,8 @@ final class Art {
         } else if (m.kind == Entities.M_OCTO) {
             // 档位越低体型越小（碰撞盒在逻辑里同步缩放，m.scale = 1 是最大的珊瑚红一档）
             if (m.scale != 1) c.scale((float) m.scale, (float) m.scale);
-            if (loach) LoachArt.draw(p, m, mt, flash, lookX, lookY);
+            if (form == Hero.FORM_CATFISH && CatfishArt.ready()) CatfishArt.draw(p, m, mt, flash);
+            else if (form == Hero.FORM_JERBOA && JerboaArt.ready()) JerboaArt.draw(p, m, mt, flash);
             else octopus(p, m, mt, flash, lookX, lookY);
         } else {
             // UFO：光束先画

@@ -198,7 +198,7 @@ public final class Sim {
         double y0 = g.dd.y;
         Fly f = new Fly();
         double top = y0;
-        for (int i = 0; i < 120 * 10; i++) {
+        for (int i = 0; i < 120 * 12; i++) { // 飞龙的聚气是慢动作，整段要十来个真实秒
             g.update(DT, 0);
             g.nEvents = 0;
             if (f.st < 0 && g.dd.state != Hero.NORMAL) f.st = g.dd.state;
@@ -483,8 +483,8 @@ public final class Sim {
         g.holes.add(new Hole(80, 300, 28));
         g.debugGive(I_DRAGON);
         g.hitStop = 0; // 跳过涟漪的冲击定帧
-        // 化龙是慢动作转场：聚气约 1 真实秒，龙吼在破身而出的那一刻才炸
-        for (int i = 0; i < 120 * 3 / 2 && !(m1.dead && m2.dead); i++) g.update(DT, 0);
+        // 化龙是慢动作转场：聚气约 1.6 真实秒，龙吼在破身而出的那一刻才炸
+        for (int i = 0; i < 120 * (C.DRAGON_INTRO_REAL + 0.5) && !(m1.dead && m2.dead); i++) g.update(DT, 0);
         if (!m1.dead || !m2.dead || !g.holes.isEmpty()) fails.add("变身时的龙吼没有清掉屏幕里的怪物 / 黑洞");
         dragonTransitionTests(fails);
         // 飞行中：前方的怪物被身体和双翼撞碎；飞龙不再喷火
@@ -3322,8 +3322,8 @@ public final class Sim {
             if (g.dd.shieldKind != Hero.SHIELD_OCTO) fails.add("章鱼之力结束后应为海蓝护盾");
             if (!(g.dd.glide > 0 || g.dd.glideK > 0)) fails.add("章鱼之力结束后应进入慢落");
         }
-        // 雨天里踩到的是泥鳅怪：继承到的本事换泥鳅造型；别的场景还是章鱼。两者数值一样
-        for (int th : new int[]{C.TH_RAIN, C.TH_PAPER}) {
+        // 雨天里踩到的是鲇鱼怪、大漠里是飞鼠：继承到的本事换对应造型；别的场景还是章鱼。三者数值一样
+        for (int th : new int[]{C.TH_RAIN, C.TH_DESERT, C.TH_PAPER}) {
             Game lg = bare(53);
             lg.theme = lg.themeFrom = th;
             lg.dd.x = 160;
@@ -3337,8 +3337,9 @@ public final class Sim {
                 lg.update(DT, 0);
                 lg.nEvents = 0;
             }
-            if (lg.dd.state != Hero.OCTOPUS) fails.add("雨天 / 纸页踩章鱼怪应继承本事：" + th);
-            if (lg.dd.loach != (th == C.TH_RAIN)) fails.add("只有雨天里继承的是泥鳅造型：场景 " + th + " loach=" + lg.dd.loach);
+            int want = th == C.TH_RAIN ? Hero.FORM_CATFISH : th == C.TH_DESERT ? Hero.FORM_JERBOA : Hero.FORM_OCTO;
+            if (lg.dd.state != Hero.OCTOPUS) fails.add("雨天 / 大漠 / 纸页踩章鱼怪应继承本事：" + th);
+            if (lg.dd.octoForm != want) fails.add("继承的造型应跟场景走：场景 " + th + " form=" + lg.dd.octoForm);
         }
         System.out.printf(Locale.ROOT, "章鱼之力飞行高度：青绿 %.0f px（约 %.0f 分），紫 %.0f px（约 %.0f 分），珊瑚红 %.0f px（约 %.0f 分）%n",
                 heights[0], heights[0] / 2, heights[1], heights[1] / 2, heights[2], heights[2] / 2);

@@ -1871,22 +1871,26 @@ public final class Game {
     private static final int[] MOON_COLS = {0xffffff, 0xd8ecff, 0x9fc4ff, 0xc9b8ff};
     // 章鱼之力三档的特效配色：0 青绿 / 1 紫 / 2 珊瑚红（原来的海蓝 + 珊瑚红）
     private static final int[][] OCTO_INK_T = {{0x0c3a2c, 0x155a44, 0x2a4a1c}, {0x2a1450, 0x40206e, 0x5a2a7a}, {0x16294a, 0x1e4568, 0x4a1942},
-            {0x1c3a30, 0x35523a, 0x1e4054}, {0x4a3408, 0x6a4a10, 0x2a4454}, {0x4a1418, 0x702420, 0x1e4054}};
+            {0x2c1c50, 0x43307a, 0x1e4054}, {0x4a3408, 0x6a4a10, 0x2a4454}, {0x4a1418, 0x702420, 0x1e4054},
+            {0x5a3c1c, 0x7a5428, 0x3a2a1a}, {0x342c50, 0x4c4070, 0x2c2a3a}, {0x5a1e14, 0x7c3020, 0x3a2016}};
     private static final int[][] OCTO_COLS_T = {
             {0x7dffb8, 0x2fd4a0, 0xc8ffe2, 0xffffff, 0xf2ff8a},
             {0xc59bff, 0x8a5cf0, 0xe6d4ff, 0xffffff, 0xff9ee8},
             {0x5ef2e6, 0xff6b7a, 0xa8fff6, 0xffffff, 0xff9eb0},
-            {0xbfefff, 0xc8f08a, 0xe8fbff, 0xffffff, 0x8fd8f0},
+            {0xbfefff, 0xc0a8ff, 0xf0e8ff, 0xffffff, 0x8fd8f0},
             {0xbfefff, 0xffd84a, 0xfff2c0, 0xffffff, 0x8fd8f0},
-            {0xbfefff, 0xff8a70, 0xffe0d8, 0xffffff, 0x8fd8f0}};
-    private static final int[] OCTO_WAVE_A = {0x35d6a0, 0x9a6cf5, 0x46e6d8, 0x9fe0f4, 0x9fe0f4, 0x9fe0f4};
-    private static final int[] OCTO_WAVE_B = {0xd6ff6a, 0xff9ee8, 0xff6b7a, 0xc8f08a, 0xffd84a, 0xff8a70};
-    private static final int[] OCTO_GLOW = {0x7dffb8, 0xc59bff, 0x5ef2e6, 0xbfefa0, 0xffe27a, 0xffa890};
-    private static final int[] OCTO_FLASH = {0xd0ffe8, 0xe6d4ff, 0xc8fff6, 0xe8fbff, 0xfff6d0, 0xffe4dc};
+            {0xbfefff, 0xff8a70, 0xffe0d8, 0xffffff, 0x8fd8f0},
+            {0xffd98a, 0xc8862c, 0xfff0c8, 0xffffff, 0xa87040},
+            {0xc9b8ff, 0x8a74d0, 0xece4ff, 0xffffff, 0xc8a878},
+            {0xff9a80, 0xc8482c, 0xffd8c8, 0xffffff, 0xc89050}};
+    private static final int[] OCTO_WAVE_A = {0x35d6a0, 0x9a6cf5, 0x46e6d8, 0xa890f0, 0xffd86a, 0xff9a90, 0xc8862c, 0x7a64c0, 0xc8482c};
+    private static final int[] OCTO_WAVE_B = {0xd6ff6a, 0xff9ee8, 0xff6b7a, 0x8fd8f0, 0xfff0b0, 0xffd0c8, 0xf0c060, 0xb8a4ec, 0xf08058};
+    private static final int[] OCTO_GLOW = {0x7dffb8, 0xc59bff, 0x5ef2e6, 0xc0a8ff, 0xffd86a, 0xff9a90, 0xd89a3c, 0x9a84d8, 0xd85c3c};
+    private static final int[] OCTO_FLASH = {0xd0ffe8, 0xe6d4ff, 0xc8fff6, 0xeee4ff, 0xfff6d0, 0xffe4dc, 0xfff0cc, 0xeee8ff, 0xffe0d0};
 
-    /** 特效配色的下标：章鱼 0~2，泥鳅 3~5 */
+    /** 特效配色的下标：章鱼 0~2，鲇鱼 3~5，飞鼠 6~8 */
     private int octoLook() {
-        return dd.octoTier + (dd.loach ? C.OCTO_TIERS : 0);
+        return dd.octoTier + dd.octoForm * C.OCTO_TIERS;
     }
 
     private int[] octoInk() {
@@ -2238,26 +2242,25 @@ public final class Game {
         shake = Math.max(shake, 7);
     }
 
-    /** 喝下药剂：瓶子炸碎 -> 一圈火焰被吸进来 -> 0.2 秒后巨龙破火而出，龙吼震碎全屏怪物 */
     /**
-     * 化龙·聚气（慢动作约 1 真实秒）：药瓶在身上碎开（碎片和药水在慢放里缓缓飞散），四面八方的火焰先后不一地被吸进身体，
-     * 身子越烧越烫、三记越来越急的心跳光；背后的龙影由画面那边逐渐显形。到点由 dragonBurstFx 接上“破身而出”。
+     * 化龙·聚气（慢动作约 1.6 真实秒）：药瓶在身上碎开（碎片和药水在慢放里缓缓飞散），四面八方的火焰先后不一地被吸进身体，
+     * 身子左右越摆越快、摆到头一下闪一下，接着抽搐、化成光；背后的龙影由画面那边逐渐显形。到点由 dragonBurstFx 接上“破身而出”。
      */
     void dragonChargeFx(double x, double y) {
         double D = C.DRAGON_BURST;
-        burst(x, y, 12, 0, 0, TAU, 90, 260, 300, 1.4, 3, 5, 0.9, 1.3, 8, SH_SHARD, FXC13);
-        burst(x, y, 10, 0, 0, TAU, 70, 190, 240, 1.8, 3, 5, 0.6, 0.9, 8, SH_GOLD, FIRE_COLS);
-        for (int i = 0; i < 30; i++) {
-            double a = ((double) i / 30) * TAU + rnd() * 0.25;
+        burst(x, y, 12, 0, 0, TAU, 320, 620, 300, 1.4, 3, 5, 0.3, 0.45, 8, SH_SHARD, FXC13);
+        burst(x, y, 10, 0, 0, TAU, 260, 480, 240, 1.8, 3, 5, 0.25, 0.4, 8, SH_GOLD, FIRE_COLS);
+        for (int i = 0; i < 20; i++) {
+            double a = ((double) i / 20) * TAU + rnd() * 0.25;
             double r = 90 + rnd() * 90;
             double life = D * (0.4 + 0.5 * rnd());
             Fx f = newFx(Fx.PART);
             f.shape = i % 3 == 0 ? Fx.S_STAR : Fx.S_GOLD;
             f.x = x + Math.cos(a) * r;
             f.y = y + Math.sin(a) * r;
-            f.vx = (-Math.cos(a) * r) / life;
-            f.vy = (-Math.sin(a) * r) / life;
-            f.r = 3 + rnd() * 2.6;
+            f.vx = (-Math.cos(a) * (r - 34)) / life; // 停在身子外缘，别糊在主角身上
+            f.vy = (-Math.sin(a) * (r - 34)) / life;
+            f.r = 2.2 + rnd() * 1.8;
             f.rot = rnd() * TAU;
             f.vr = 8;
             f.col = FIRE_COLS[i % 4];
@@ -2266,26 +2269,25 @@ public final class Game {
             addFx(f);
         }
         glow(x, y, 80, 0xb07814, D + 0.05, 0);
-        // 火焰漩涡（和血铠的水墨漩涡同一套前后两层的画法，只是配色换成黑金 -> 古铜 -> 熔金 -> 白热）
-        for (int pass = 0; pass < 2; pass++) {
-            Fx v = newFx(pass == 0 ? Fx.VORT : Fx.VORTF);
-            v.x = x;
-            v.y = y;
-            v.R = 96;
-            v.n = 5;
-            v.flat = 0.94;
-            v.col = 1; // 非 0 = 火焰配色
-            v.a0 = vortexPhase;
-            v.spin = 3.2;
-            v.life = D + 0.04;
-            addFx(v);
-        }
+        // 火焰漩涡只留身后那一层，摆到最急、开始抽搐时正好收拢掉——别把身子的动作盖住
+        Fx v = newFx(Fx.VORT);
+        v.x = x;
+        v.y = y;
+        v.R = 82;
+        v.n = 4;
+        v.flat = 0.94;
+        v.col = 1; // 非 0 = 火焰配色
+        v.a0 = vortexPhase;
+        v.spin = 3.2;
+        v.life = D * C.DRAGON_SEIZE_AT + 0.04;
+        addFx(v);
         vortexPhase += 1.7;
-        // 三记心跳：每一下火光亮一圈，一次比一次亮
-        for (int i = 0; i < 3; i++) {
-            double at = D * (0.12 + 0.32 * i);
-            glow(x, y, 70 + 24 * i, i == 2 ? 0xffd866 : 0xd69a24, 0.2, at);
+        // 每摆到一头火光亮一下，越摆越密、越亮；化形那一下最亮
+        for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
+            double at = DragonWing.swayPeak(k) * C.DRAGON_SLOW;
+            glow(x + ((k & 1) == 0 ? 14 : -14), y, 46 + 6 * k, k > 5 ? 0xffd866 : 0xd69a24, 0.06, at);
         }
+        glow(x, y, 130, 0xffd866, D * (1 - C.DRAGON_FORM_AT) + 0.04, D * C.DRAGON_FORM_AT);
         flash = Math.max(flash, 0.12);
         flashCol = 0xd69a24;
     }
@@ -2298,13 +2300,13 @@ public final class Game {
         double u = clamp(d.stateT / C.DRAGON_BURST, 0, 1);
         outT = 0.05;
         double x = d.x, y = d.y - CENTER;
-        int n = 1 + (int) (u * 3);
+        int n = 1 + (int) (u * 2);
         for (int i = 0; i < n; i++) {
-            double a = rnd() * TAU, r = 60 + rnd() * 70, life = 0.1 + rnd() * 0.06;
-            part(rnd() < 0.3 ? Fx.S_STAR : Fx.S_GOLD, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * r / life, -Math.sin(a) * r / life,
-                    0, 0, 2.4 + rnd() * 2, 8, FIRE_COLS[(int) (rnd() * 4)], life);
+            double a = rnd() * TAU, r = 70 + rnd() * 70, life = 0.1 + rnd() * 0.06;
+            part(rnd() < 0.3 ? Fx.S_STAR : Fx.S_GOLD, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * (r - 34) / life, -Math.sin(a) * (r - 34) / life,
+                    0, 0, 1.6 + rnd() * 1.4, 8, FIRE_COLS[(int) (rnd() * 4)], life);
         }
-        shake = Math.max(shake, 1.5 + 4 * u * u);
+        shake = Math.max(shake, u < C.DRAGON_SEIZE_AT ? 0.6 + 3 * u * u : 5.5); // 抽搐起来整个画面跟着抖
     }
 
     /** 化龙·破身而出（聚气结束那一刻）：火环一圈圈炸开、龙吼、屏幕里的怪物全部震碎 */
@@ -3754,7 +3756,7 @@ public final class Game {
         Hero d = dd;
         d.state = OCTOPUS;
         d.octoTier = clampTier(tier);
-        d.loach = theme == C.TH_RAIN;
+        d.octoForm = Hero.formFor(theme);
         d.stateT = 0;
         d.vy = Math.min(d.vy, -450);
         d.glide = d.glideK = d.fallK = 0;

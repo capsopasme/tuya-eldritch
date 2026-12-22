@@ -285,13 +285,12 @@ final class CometArt {
                 : 0;
         if (fade <= 0.01f) return;
         dragon.sync(d);
-        float eo = dragon.eyeY() + (float) C.CENTER;
         float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V);
         int from = front ? 5 : 0, to = NL;
-        float vis = front ? 0.34f : 1f;
+        float vis = front ? 0.24f : 1f;
         for (int s = -1; s <= 1; s += 2) {
-            float ex0 = dragon.eyeX(s);
-            sample(g, active, hx + ex0, hy + dragon.eyeY(), (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, (active ? hx : (float) g.cometRawX) + ex0, g.cometXu[newest], eo);
+            float ex0 = dragon.eyeX(s), ey0 = dragon.eyeY(s);
+            sample(g, active, hx + ex0, hy + ey0, (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, (active ? hx : (float) g.cometRawX) + ex0, g.cometXu[newest], ey0 + (float) C.CENTER);
             if (np < 2) continue;
             smoothSpeed();
             for (int i = 0; i < np; i++) bout[i] = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
@@ -299,7 +298,7 @@ final class CometArt {
             paint(p.c, grads[2], from, to, fade * vis, W);
         }
         if (!front || !active) return;
-        // 瞳孔：和斗篷的彗星头一个路数——一团灼热的光
+        // 眼：一团收得很小的热光，里面一道细长的金色眼缝，前端朝吻尖收拢
         if (eyeGlow == null)
             eyeGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe6, 0xd8ffd45a, 0x60b07c14, 0x00604004}, new float[]{0, 0.16f, 0.48f, 1});
         float tw = 0.85f + 0.15f * (float) Math.sin(now * 17);
@@ -307,19 +306,35 @@ final class CometArt {
             float x = hx + pass * W;
             if (x < -40 || x > W + 40) continue;
             for (int s = -1; s <= 1; s += 2) {
-                float x0 = x + dragon.eyeX(s), y0 = hy + dragon.eyeY();
-                p.glowCircle(x0, y0, 19 * tw, eyeGlow, fade);
-                // 金色竖瞳：眼梢向外上挑，瞳孔一道黑缝——被它盯着的感觉
-                if (fade > 0.5f) {
-                    p.c.save();
-                    p.c.translate(x0, y0);
-                    p.c.rotate(s * -24);
-                    p.ovalFill(0, 0, 5.2f, 2.7f, 0xfffff0a8);
-                    p.ovalFill(0, 0, 1.0f, 2.5f, 0xff1c0e00);
-                    p.c.restore();
-                }
+                float x0 = x + dragon.eyeX(s), y0 = hy + dragon.eyeY(s);
+                p.glowCircle(x0, y0, 7.5f * tw, eyeGlow, 0.6f * fade);
+                if (fade > 0.5f) eyeSlit(x0, y0, dragon.eyeDeg(s), dragon.eyeLen(s) * 0.5f, s);
             }
         }
+    }
+
+    private final Path eyePath = new Path();
+
+    /** 眼缝：原点在中心、+x 指向吻尖、half = 半长；外缘（背着中缝那一侧）鼓得多，内缘平，看着是怒目 */
+    private void eyeSlit(float x, float y, float deg, float half, int s) {
+        Canvas c = p.c;
+        c.save();
+        c.translate(x, y);
+        c.rotate(deg);
+        float out = s * 3.0f, in = -s * 1.1f;
+        eyePath.rewind();
+        eyePath.moveTo(half, 0);
+        eyePath.quadTo(0.2f * half, out, -half, s * 0.5f);
+        eyePath.quadTo(-0.1f * half, in, half, 0);
+        eyePath.close();
+        p.stroke(eyePath, 0xd0120600, 1.7f); // 深色眼窝：把光嵌进鳞甲里，而不是浮在上面
+        p.fill(eyePath, 0xffffb428);
+        c.save();
+        c.scale(0.62f, 0.5f, 0, s * 0.5f);
+        p.fill(eyePath, 0xfffff6cc);
+        c.restore();
+        p.line(half + 0.6f, -s * 0.7f, -half * 0.9f, -s * 1.5f, 0xd0200a00, 1.0f); // 压下来的眉棱
+        c.restore();
     }
 
     /**
@@ -335,8 +350,8 @@ final class CometArt {
         float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V), ky = LAYERS_D[6][2], kx = LAYERS_D[6][1];
         for (int s = 0; s < 2; s++) {
             int side = s * 2 - 1;
-            float ex0 = dragon.eyeX(side);
-            sample(g, true, hx + ex0, hy + dragon.eyeY(), (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, hx + ex0, g.cometXu[g.cometNew], dragon.eyeY() + (float) C.CENTER);
+            float ex0 = dragon.eyeX(side), ey0 = dragon.eyeY(side);
+            sample(g, true, hx + ex0, hy + ey0, (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, hx + ex0, g.cometXu[g.cometNew], ey0 + (float) C.CENTER);
             if (np < 3) return;
             smoothSpeed();
             for (int i = 0; i < np; i++) {

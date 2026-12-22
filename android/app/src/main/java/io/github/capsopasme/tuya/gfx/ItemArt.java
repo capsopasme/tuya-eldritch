@@ -27,6 +27,10 @@ final class ItemArt {
     static volatile Bitmap slime;
     static volatile Bitmap[] slimeF;
     static volatile Bitmap slimeFace;
+    /** 雨天鲇鱼怪三档整图；大漠飞鼠三档 × {身体, 左耳, 右耳, 尾巴, 主角戴的左耳, 右耳} 和对应的毛色（眨眼用） */
+    static volatile Bitmap[] catfish;
+    static volatile Bitmap[][] jerboa;
+    static final int[] jerboaFur = {0xfffad4b0, 0xffd7c5f0, 0xffe98a73};
 
     private static boolean loading;
     private static volatile Resources resRef;
@@ -63,6 +67,30 @@ final class ItemArt {
         }, "item-art");
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();
+        // 鲇鱼和飞鼠单独一条线程，别排在飞龙那一大堆贴图后面
+        Thread m = new Thread(() -> {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inScaled = false;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            try {
+                int[] cid = {R.drawable.catfish0, R.drawable.catfish1, R.drawable.catfish2};
+                int[] jid = {R.drawable.jerboa0, R.drawable.jerboa1, R.drawable.jerboa2};
+                Bitmap[] cf = new Bitmap[3];
+                Bitmap[][] jb = new Bitmap[3][6];
+                for (int i = 0; i < 3; i++) {
+                    cf[i] = BitmapFactory.decodeResource(res, cid[i], o);
+                    Bitmap atlas = BitmapFactory.decodeResource(res, jid[i], o);
+                    int cw = atlas.getWidth() / 6;
+                    for (int k = 0; k < 6; k++) jb[i][k] = Bitmap.createBitmap(atlas, k * cw, 0, cw, atlas.getHeight());
+                }
+                catfish = cf;
+                jerboa = jb;
+            } catch (Throwable e) {
+                Log.w(TAG, "鲇鱼 / 飞鼠贴图解码失败", e);
+            }
+        }, "monster-art");
+        m.setPriority(Thread.MIN_PRIORITY);
+        m.start();
     }
 
     /** 深空之眼角膜倒影需要旧整图时才按需解码（省下 ~7 MB 启动与常驻内存） */

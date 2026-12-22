@@ -10,6 +10,7 @@ import android.util.Log;
 
 import io.github.capsopasme.tuya.game.C;
 import io.github.capsopasme.tuya.game.Snd;
+import io.github.capsopasme.tuya.game.DragonWing;
 
 /**
  * 震动：游戏逻辑只发音效事件（{@link Snd}），这里把它们翻译成手机的震动。
@@ -339,15 +340,17 @@ final class Haptics {
         }
     }
 
-    /** 化龙聚气（慢动作约 1 真实秒）：越来越急的心跳般的震动，渐强；到点由 {@link Snd#DRAGON} 的重锤接上 */
+    /** 化龙聚气（慢动作约 1.6 真实秒）：跟着身子每摆到一头震一下、越来越密越重，抽搐时一串碎震；到点由 {@link Snd#DRAGON} 的重锤接上 */
     private static Cue dragonCharge() {
-        int[] t = {80, 420, 750, 900, 960};
-        int[] a = {70, 105, 145, 185, 220};
         Pat p = new Pat();
-        for (int i = 0; i < t.length; i++) {
-            p.pauseUntil(t[i]);
-            p.add(22, a[i]).add(46, 0).add(18, a[i] * 3 / 4);
+        for (int k = 0; DragonWing.swayPeak(k) >= 0; k++) {
+            p.pauseUntil(Math.round(DragonWing.swayPeak(k) * 1000));
+            p.add(k < 5 ? 22 : 16, Math.min(210, 70 + 18 * k));
         }
+        long from = Math.round(C.DRAGON_INTRO_REAL * C.DRAGON_SEIZE_AT * 1000), to = Math.round(C.DRAGON_INTRO_REAL * C.DRAGON_FORM_AT * 1000);
+        p.pauseUntil(from);
+        for (long at = from, i = 0; at + 26 <= to; at += 30, i++) p.pauseUntil(at).add(18, (i & 1) == 0 ? 230 : 130);
+        p.pauseUntil(to).add((int) Math.max(20, Math.round(C.DRAGON_INTRO_REAL * 1000) - to - 20), 90);
         return new Cue(4, 0, NONE, p.build());
     }
 

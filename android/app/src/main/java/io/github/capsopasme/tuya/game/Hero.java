@@ -49,8 +49,14 @@ public final class Hero {
     public int glideCol = GL_GOLD;
     /** 章鱼之力的档位（0 青绿 / 1 紫 / 2 珊瑚红），决定速度、时长和颜色 */
     public int octoTier = 2;
-    /** 这次的“章鱼之力”是在雨天里踩泥鳅怪得来的：只换造型和配色，数值一样 */
-    public boolean loach;
+    /** “章鱼之力”此刻是哪一种造型：雨天踩鲇鱼怪、大漠踩飞鼠得来的只换造型和配色，数值一样 */
+    public static final int FORM_OCTO = 0, FORM_CATFISH = 1, FORM_JERBOA = 2, FORMS = 3;
+    public int octoForm;
+
+    /** 这个场景里的章鱼怪长什么样（踩到它继承到的本事也跟着换） */
+    public static int formFor(int theme) {
+        return theme == C.TH_RAIN ? FORM_CATFISH : theme == C.TH_DESERT ? FORM_JERBOA : FORM_OCTO;
+    }
     public double sx, sy, tx, ty, t;
     /** 体操动作：种类 / 起跳后的秒数 / 团身程度（0 展开 → 1 抱成一团）/ 张开程度（0 自然 → 1 大字亮相）/ 翻腾方向 */
     public int trick = TRICK_NONE;
@@ -100,7 +106,7 @@ public final class Hero {
         axis = glide = glideK = fallK = 0;
         glideCol = GL_GOLD;
         octoTier = 2;
-        loach = false;
+        octoForm = FORM_OCTO;
         sx = sy = tx = ty = t = 0;
         trick = TRICK_NONE;
         trickT = tuck = flare = blinkPts = 0;
@@ -122,7 +128,7 @@ public final class Hero {
         look = o.look; armPose = o.armPose; stretch = o.stretch; spin = o.spin; scale = o.scale; appear = o.appear; warp = o.warp;
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;
         roll = o.roll; rollV = o.rollV; spinDir = o.spinDir; axis = o.axis; glide = o.glide;
-        glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; loach = o.loach; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;
+        glideK = o.glideK; fallK = o.fallK; glideCol = o.glideCol; octoTier = o.octoTier; octoForm = o.octoForm; sx = o.sx; sy = o.sy; tx = o.tx; ty = o.ty; t = o.t;
         trick = o.trick; trickT = o.trickT; tuck = o.tuck; flare = o.flare; blinkPts = o.blinkPts; blinkWhite = o.blinkWhite;
         swim = o.swim; swimPh = o.swimPh;
         dino = o.dino; dinoHappy = o.dinoHappy; dinoT = o.dinoT; dinoSq = o.dinoSq; dinoSqV = o.dinoSqV; dinoBelly = o.dinoBelly; dinoBellyV = o.dinoBellyV;

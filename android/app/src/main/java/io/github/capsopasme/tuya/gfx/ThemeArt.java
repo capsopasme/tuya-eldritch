@@ -92,10 +92,10 @@ final class ThemeArt {
     }
 
     /** 顶栏底色 / 下沿线（分数是深色字，所以顶栏都保持浅色） */
-    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee, 0xd4bff0da, 0xd4c4e0e6, 0xd8ffe2bc};
-    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88, 0xd91f8a68, 0xd93a7484, 0xd9b4603c};
+    static final int[] HUD_BAR = {0xa8bee1e8, 0xd8aab4ec, 0xc8d8ecfa, 0xd8bcaef0, 0xd0a8e6e2, 0xd0ffd6e6, 0xd8ecbcf4, 0xd4ccd6ee, 0xd4bff0da, 0xd4c4e0e6, 0xe0efe2c2};
+    static final int[] HUD_EDGE = {0xd95f96a5, 0xd95a62b0, 0xd96a90c0, 0xd97a5cc0, 0xd9308a94, 0xd9d07a9c, 0xd9a840b8, 0xd9485c88, 0xd91f8a68, 0xd93a7484, 0xd94a3a28};
     /** 场景的强调色：光波、标题、水晶球光晕 */
-    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248, 0x5dffb0, 0x8fe0e8, 0xffb860};
+    static final int[] ACCENT = {0x8fe35a, 0xffe27a, 0xa8dcff, 0xc79bff, 0x5ff0dc, 0xff8ab8, 0xff4fd8, 0xff9248, 0x5dffb0, 0x8fe0e8, 0xe0704a};
 
     // ---------- 通用小工具 ----------
     private static float wrap(double v, double span) {
@@ -475,7 +475,7 @@ final class ThemeArt {
         if (skyG != null) return;
         skyG = new LinearGradient[C.THEMES];
         skyG[C.TH_RAIN] = Grad.linear(0, 0, 0, 1, new int[]{0xff33455c, 0xff54708a, 0xff8fabb4, 0xff7d9ea4}, new float[]{0, 0.42f, 0.78f, 1});
-        skyG[C.TH_DESERT] = Grad.linear(0, 0, 0, 1, new int[]{0xff37285c, 0xff8a4068, 0xffdc6c56, 0xffffc078, 0xffffd898}, new float[]{0, 0.27f, 0.52f, 0.73f, 1});
+        skyG[C.TH_DESERT] = Grad.linear(0, 0, 0, 1, new int[]{0xffdcc79c, 0xfff0e3c4, 0xfff6ecd2, 0xffeedcb6}, new float[]{0, 0.3f, 0.62f, 1}); // 宣纸底色
         skyG[C.TH_NIGHT] = Grad.linear(0, 0, 0, 1, new int[]{0xff0e1234, 0xff222864, 0xff4c4a8e}, new float[]{0, 0.55f, 1});
         skyG[C.TH_JADE] = Grad.linear(0, 0, 0, 1, new int[]{0xff04201f, 0xff0b4a40, 0xff177a5c, 0xff0b3a30}, new float[]{0, 0.34f, 0.7f, 1});
         skyG[C.TH_SNOW] = Grad.linear(0, 0, 0, 1, new int[]{0xff5f7cb8, 0xff94b0dc, 0xffcfdef0}, new float[]{0, 0.5f, 1});
@@ -1677,7 +1677,7 @@ final class ThemeArt {
                 c.restore();
             } else if (th == C.TH_SEA && (i % 2) == 0) p.circleStroke(x, y, s * 0.7f, Pen.rgba(0xe8fffa, a), 1.3f);
             else if (th == C.TH_RAIN && (i % 3) != 0) p.ovalFill(x, y, s * 0.32f, s * 0.8f, Pen.rgba(0xdff6ff, a));
-            else if (th == C.TH_DESERT && (i % 3) != 0) p.circle(x, y, s * 0.34f, Pen.rgba(0xffd48a, a));
+            else if (th == C.TH_DESERT && (i % 3) != 0) p.circle(x, y, s * 0.34f, Pen.rgba(0x8a5a28, a));
             else shape(star4, x, y, s, s, 0, Pen.rgba(col, a));
         }
     }
@@ -1714,9 +1714,9 @@ final class ThemeArt {
             { // 雨天（湿漉漉的青苔、水色、湿木头、油纸白）
                     {0xffbcea9c, 0xff4a9460, 0xff173c2c}, {0xffb4ecfa, 0xff3a8cb4, 0xff0e3c58},
                     {0xffcca078, 0xff76492e, 0xff341e10}, {0xfffffaee, 0xffe2d8c6, 0xff6c5c4c}},
-            { // 大漠（沙岩，颜色含义不变：绿 = 绿洲青苔顶、蓝 = 青金石、棕 = 风化红岩、白 = 流沙）
-                    {0xffcfe888, 0xff7c9a38, 0xff3a4610}, {0xff94dcf0, 0xff2a7cb8, 0xff123a62},
-                    {0xffe09868, 0xff8c4228, 0xff42160c}, {0xfffff6dc, 0xfff0d498, 0xff94683a}},
+            { // 大漠（国画颜料、焦墨勾边，颜色含义不变：绿 = 石绿、蓝 = 石青、棕 = 赭石、白 = 留白的宣纸）
+                    {0xffaed2a4, 0xff4c8a6c, 0xff1e2a20}, {0xffa4c6da, 0xff3a6890, 0xff162030},
+                    {0xffd09a66, 0xff86522e, 0xff2a180c}, {0xfffffaec, 0xffe4d6b4, 0xff3a2e20}},
     };
 
     static void platShape(Pen p, int th, int type, float w, float h) {
@@ -1874,24 +1874,24 @@ final class ThemeArt {
                 }
                 break;
             }
-            case C.TH_DESERT: { // 沙岩上刻一排回纹
-                int cut = Pen.rgba(line, 0.62f);
+            case C.TH_DESERT: { // 一笔焦墨压在顶上，几点苔、几道皴，底下挂一滴墨
+                Path ink = p.begin();
+                ink.moveTo(2, 3.4f);
+                ink.cubicTo(w * 0.2f, -1.6f, w * 0.55f, 1.4f, w - 3, 0.6f);
+                ink.cubicTo(w * 0.62f, 3.2f, w * 0.28f, 3.0f, 2, 3.4f);
+                ink.close();
+                p.fill(ink, Pen.rgba(line, 0.82f));
+                int dry = Pen.rgba(line, 0.42f);
                 for (int i = 0; i < 4; i++) {
-                    float x = w / 2 - 22 + i * 11.6f, y = h * 0.42f;
-                    Path key = p.begin();
-                    key.moveTo(x, y + 6);
-                    key.lineTo(x, y);
-                    key.lineTo(x + 8, y);
-                    key.lineTo(x + 8, y + 6);
-                    key.lineTo(x + 3, y + 6);
-                    key.lineTo(x + 3, y + 3);
-                    key.lineTo(x + 5.4f, y + 3);
-                    p.stroke(key, cut, 1);
+                    float x = w * (0.16f + 0.22f * i), y = h * 0.52f + (i & 1) * 2.2f;
+                    p.line(x, y, x + 5.5f, y + 2.8f, dry, 1.1f);
+                    p.line(x + 3.4f, y - 0.6f, x + 7.2f, y + 1.4f, dry, 0.6f);
                 }
-                p.circle(6, h * 0.6f, 0.9f, cut);
-                p.circle(w - 6, h * 0.45f, 0.9f, cut);
-                p.line(w * 0.14f, h + 2, w * 0.14f, h + 5.5f, 0x99ffdca0, 1);
-                p.circle(w * 0.8f, h + 3.6f, 1, 0xb4ffdca0);
+                p.circle(5.5f, h * 0.62f, 1.3f, Pen.rgba(line, 0.7f));
+                p.circle(8.6f, h * 0.76f, 0.7f, Pen.rgba(line, 0.6f));
+                p.circle(w - 7, h * 0.4f, 1.1f, Pen.rgba(line, 0.65f));
+                p.line(w * 0.8f, h, w * 0.8f, h + 3.4f, Pen.rgba(line, 0.75f), 1.2f);
+                p.circle(w * 0.8f, h + 4.4f, 1.2f, Pen.rgba(line, 0.75f));
                 break;
             }
             case C.TH_NEON: // 中间一道发光的刻度

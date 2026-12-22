@@ -29,8 +29,15 @@ final class DragonArt {
     /** 屏幕边缘跨屏绘制边距（翼展约 320，抬翼时透视放大） */
     static final float EDGE = 192f;
 
-    /** 瞳孔位置（右眼，相对角色原点；尾迹在 CometArt.drawEyes） */
-    private static final float EYE_X = 46 * DragonWing.S, EYE_Y = (150 - DragonWing.CY) * DragonWing.S;
+    /**
+     * 两只眼在龙首贴图上的位置：俯视看下去是两道细长的眼缝，前端朝吻尖收拢（离中缝近），后端朝角根散开。
+     * {离中缝的像素数, 贴图 y（= 原画 y - SP_Y）}
+     */
+    private static final float[] EYE_FRONT = {17.5f, 115}, EYE_BACK = {26.5f, 138};
+    private static final float EYE_Y = (140 - DragonWing.CY) * DragonWing.S;
+    /** 每只眼的前后两端（相对角色原点，已含转头、侧倾、身体起伏和出场缩放）：下标 0 = 左眼，1 = 右眼 */
+    private final float[] eyeFx = new float[2], eyeFy = new float[2], eyeBx = new float[2], eyeBy = new float[2];
+    private final float[] pt = new float[2];
 
     // ---------- 龙脊网格 ----------
     /** dragon_spine 贴图在原画里的左上角 */
@@ -67,6 +74,8 @@ final class DragonArt {
     private float lastT = Float.NaN, lastSt = Float.NaN;
     private double lastVx = Double.NaN;
     private float cBank, cAlpha, cK, cBob, cPh, cPower, cOpen = 1f, cCool, cSpeed;
+    /** 化龙时龙影跟着主角一起拧：幅度、相位、整条身子的横移和偏转 */
+    private float cThrash, cThrashPh, cSwX, cSwR;
     /** 三级跟随：头 → 腰 → 尾，一级比一级慢，转向时整条身子像鞭子一样甩过去 */
     private float q1, q2, q3;
 
@@ -181,15 +190,34 @@ final class DragonArt {
         }
         float burst = (float) C.DRAGON_BURST;
         float alphaK = 1f, k;
+        cThrash = cSwX = cSwR = 0;
+        float seize = (float) C.DRAGON_SEIZE_AT;
         if (st < burst) {
+            float gu = st / burst;
+            if (gu < seize) {
+                float w = gu / seize;
+                cThrash = 0.2f + 0.8f * w;
+                cThrashPh = (float) (DragonWing.swayCycles(gu) % 1.0) * Art.TAU;
+                cSwX = (float) Math.sin(cThrashPh) * 11 * w;
+                cSwR = (float) Math.sin(cThrashPh) * 0.11f * w;
+            } else { // 抽搐：龙影也跟着一下一下地抖
+                float q = (float) Math.floor(d.t * 100);
+                cThrash = 1.15f;
+                cThrashPh = Bolt.hash(q, 7.3f) * Art.TAU;
+                cSwX = (Bolt.hash(q, 1.1f) - 0.5f) * 18;
+                cSwR = (Bolt.hash(q, 3.3f) - 0.5f) * 0.30f;
+            }
             // 聚气：背后一道龙影越来越清晰，双翼从收拢缓缓举起
             float u = st / burst, e = u * u * (3f - 2f * u);
             float q = clamp((u - 0.05f) / 0.95f, 0f, 1f);
-            alphaK = 0.95f * q * (2f - q);
-            cOpen = 0.10f + 0.62f * e;
+            alphaK = 0.60f * q * (2f - q); // 聚气时只是一道影子，让前面的小海星看得清
+            cOpen = 0.10f + 0.62f * e + 0.08f * cThrash * (float) Math.sin(cThrashPh * 2);
             k = lerp(0.42f, 0.94f, e);
         } else {
             float ps = st - burst;
+            // 破身而出后身子还带着刚才的劲甩几下，慢慢稳住
+            cThrash = clamp(1f - ps / 0.42f, 0f, 1f);
+            cThrashPh = ps * 9f * Art.TAU;
             cOpen = lerp(0.72f, 1f, clamp(ps / 0.18f, 0f, 1f));
             k = ps < 0.34f ? Math.max(0.05f, easeOutBack(ps / 0.34f)) : 1f;
         }
@@ -213,6 +241,33 @@ final class DragonArt {
             DragonWing.solve(-1, cPh - 0.34f, cOpen, cBank, gL, null);
         }
         buildSpine(t);
+        placeEyes();
+    }
+
+    /** 龙脊网格上贴图像素 (sx, sy) 这一点现在在哪（双线性插值），再套上 draw() 里的那套变换 */
+    private void onSpine(float sx, float sy, float[] out) {
+        float fr = clamp(sy / SP_H * SR, 0, SR - 0.001f), fk = clamp(sx / SP_W * SC, 0, SC - 0.001f);
+        int r = (int) fr, k = (int) fk;
+        float v = fr - r, u = fk - k;
+        int a = (r * (SC + 1) + k) * 2, b = a + 2, c = a + (SC + 1) * 2, e = c + 2;
+        float px = lerp(lerp(spine[a], spine[b], u), lerp(spine[c], spine[e], u), v);
+        float py = lerp(lerp(spine[a + 1], spine[b + 1], u), lerp(spine[c + 1], spine[e + 1], u), v);
+        float ang = cBank * 0.15f + cSwR, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang), K = cK * DragonWing.BIG;
+        float rx = px * cs - (py + 8) * sn, ry = px * sn + (py + 8) * cs - 8;
+        out[0] = cSwX + rx * K;
+        out[1] = (ry + 24) * K - 24 + cBob;
+    }
+
+    private void placeEyes() {
+        for (int i = 0; i < 2; i++) {
+            float s = i == 0 ? -1 : 1;
+            onSpine(161 + s * EYE_FRONT[0], EYE_FRONT[1], pt);
+            eyeFx[i] = pt[0];
+            eyeFy[i] = pt[1];
+            onSpine(161 + s * EYE_BACK[0], EYE_BACK[1], pt);
+            eyeBx[i] = pt[0];
+            eyeBy[i] = pt[1];
+        }
     }
 
     /**
@@ -221,6 +276,7 @@ final class DragonArt {
      */
     private float tailAngle(float u, float t, float follow) {
         float a = (float) Math.sin(t * 6.1f - u * 4.6f) * (0.14f + 0.60f * u) + (float) Math.sin(t * 3.3f + 1.7f - u * 2.1f) * 0.17f * u;
+        if (cThrash > 0) a += cThrash * (0.25f + 0.85f * u) * (float) Math.sin(cThrashPh - u * 2.8f);
         float beat = t / 2.3f + 0.35f, w = beat - (float) Math.floor(beat);
         if (w < 0.34f) {
             float x = (u - (w / 0.34f * 1.45f - 0.18f)) / 0.18f;
@@ -295,9 +351,9 @@ final class DragonArt {
         float a = clamp(ga0 * cAlpha, 0f, 1f);
         p.ga = a;
         c.save();
-        c.translate(x, y + cBob);
+        c.translate(x + cSwX, y + cBob);
         c.scale(cK * DragonWing.BIG, cK * DragonWing.BIG, 0, -24);
-        c.rotate(deg(cBank * 0.15f), 0, -8);
+        c.rotate(deg(cBank * 0.15f + cSwR), 0, -8);
 
         // 1. 投在背景上的龙影：看得出翼形，边缘微微化开；抬翼时远、压翼时贴近，拍一下影子就扑一下
         float h = 1f + 0.34f * DragonWing.flap(cPh), sa = a * 0.56f * clamp(1f - 1.6f * cCool, 0f, 1f);
@@ -348,14 +404,26 @@ final class DragonArt {
         return (neckY - EYE_Y) * (cBank * 0.20f + 0.018f * (float) Math.sin(lastT * 2.6f));
     }
 
-    /** 瞳孔相对角色原点的位置（含转头、侧倾、身体起伏和出场缩放） */
+    /** 眼缝中心相对角色原点的位置（s = -1 左眼，1 右眼） */
     float eyeX(int s) {
-        float x = s * EYE_X + headDx(), ang = cBank * 0.15f;
-        return (x * (float) Math.cos(ang) - (EYE_Y + 8) * (float) Math.sin(ang)) * cK * DragonWing.BIG;
+        int i = s < 0 ? 0 : 1;
+        return (eyeFx[i] + eyeBx[i]) * 0.5f;
     }
 
-    float eyeY() {
-        return cBob + (EYE_Y + 24) * cK * DragonWing.BIG - 24;
+    float eyeY(int s) {
+        int i = s < 0 ? 0 : 1;
+        return (eyeFy[i] + eyeBy[i]) * 0.5f;
+    }
+
+    /** 眼缝的朝向（角度，从后端指向吻尖）和长度 */
+    float eyeDeg(int s) {
+        int i = s < 0 ? 0 : 1;
+        return (float) Math.toDegrees(Math.atan2(eyeFy[i] - eyeBy[i], eyeFx[i] - eyeBx[i]));
+    }
+
+    float eyeLen(int s) {
+        int i = s < 0 ? 0 : 1;
+        return (float) Math.hypot(eyeFx[i] - eyeBx[i], eyeFy[i] - eyeBy[i]);
     }
 
     /** 平滑过的飞行速度（相对 {@link C#DRAGON_V}） */
