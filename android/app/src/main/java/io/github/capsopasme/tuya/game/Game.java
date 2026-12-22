@@ -3842,6 +3842,20 @@ public final class Game {
         startFlight(type);
     }
 
+    /** 测试用：直接换到深海，站稳后很快开演深渊来客（之后照常隔一阵再来） */
+    public void debugAbyss() {
+        changeTheme(dd.x, dd.y - CENTER, C.TH_SEA);
+        // 开局那一段已经摆好的水晶球先收掉：场上有球时彩蛋不开演
+        for (int i = 0; i < platforms.size(); i++) {
+            Platform p = platforms.get(i);
+            if (p.item != null && p.item.type == I_ORB && !p.item.used) {
+                itemPool.add(p.item);
+                p.item = null;
+            }
+        }
+        gazeCd = 1.5;
+    }
+
     /** 调试 / CI / 测试用：直接进岩浆末世 */
     public void debugLava() {
         changeTheme(dd.x, dd.y - CENTER, C.TH_LAVA);

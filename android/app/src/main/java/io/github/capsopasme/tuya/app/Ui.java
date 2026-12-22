@@ -20,7 +20,7 @@ final class Ui {
     static final int MENU = 0, PLAY = 1, PAUSE = 2, OVER = 3, SCORES = 4, SETTINGS = 5;
     // 按钮
     static final int B_PLAY = 1, B_SCORES = 2, B_SETTINGS = 3, B_RESUME = 4, B_MENU = 5, B_AGAIN = 6, B_BACK = 7,
-            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16, B_DEER = 17, B_DRAGON = 18, B_BLOOD = 19;
+            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16, B_DEER = 17, B_DRAGON = 18, B_BLOOD = 19, B_ABYSS = 20;
     static final String[] SENS_LABEL = {"低", "中", "高"};
 
     static final class Btn {
@@ -33,7 +33,7 @@ final class Ui {
     int screen = MENU;
     double t, dt, tIn = 1;
     int pressed;
-    final Btn[] buttons = new Btn[14];
+    final Btn[] buttons = new Btn[16];
     int nButtons;
     final float[] springX = new float[24], springV = new float[24];
     /** 设备有没有振动马达（没有就在设置里显示“不支持”） */
@@ -80,7 +80,7 @@ final class Ui {
         return Math.min(base, (float) Math.floor((H - H * setY(H) - tail) / SET_N));
     }
 
-    /** 设置页的行数（内测版多两行测试入口："直达邪神 / 神木 / 灵鹿" 和 "直达飞龙 / 血铠"） */
+    /** 设置页的行数（内测版多两行测试入口："直达邪神 / 神木 / 灵鹿" 和 "直达飞龙 / 血铠 / 深渊"） */
     static final int SET_N = C.BOSS_BETA ? 9 : 7;
 
     /** 切换界面：所有进场动画从头开始。quiet = 不要进场动画 */
@@ -157,9 +157,10 @@ final class Ui {
                 btn(B_DEER, "直达灵鹿", y0 + R * 7, 92, bh, false, true);
                 buttons[nButtons - 1].x += 98;
                 btn(B_DRAGON, "直达飞龙", y0 + R * 8, 92, bh, false, true);
-                buttons[nButtons - 1].x -= 49;
+                buttons[nButtons - 1].x -= 98;
                 btn(B_BLOOD, "直达血铠", y0 + R * 8, 92, bh, false, true);
-                buttons[nButtons - 1].x += 49;
+                btn(B_ABYSS, "直达深渊", y0 + R * 8, 92, bh, false, true);
+                buttons[nButtons - 1].x += 98;
             }
             btn(B_BACK, "返回", y0 + R * (SET_N - 1) + R + 4, 140, bh < 42 ? 38 : 42, false, false);
         }

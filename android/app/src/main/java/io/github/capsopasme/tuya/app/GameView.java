@@ -288,6 +288,9 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case Ui.B_DRAGON:
                 game.debugGive(Entities.I_DRAGON);
                 break;
+            case Ui.B_ABYSS:
+                game.debugAbyss();
+                break;
             default:
                 game.debugGive(Entities.I_BLOOD);
                 break;
@@ -338,6 +341,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case Ui.B_DEER:
             case Ui.B_DRAGON:
             case Ui.B_BLOOD:
+            case Ui.B_ABYSS:
                 startTest(id);
                 break;
             case Ui.B_SCORES:
