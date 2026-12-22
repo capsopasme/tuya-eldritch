@@ -14,6 +14,8 @@ public final class DragonWing {
 
     /** 原画像素 -> 游戏单位；原画里龙脊的 x、角色原点的 y */
     public static final float S = 0.260f, CX = 697f, CY = 517f;
+    /** 画出来的整体放大倍数（压迫感）：龙身、瞳光和翅尖火星都跟着它，碰撞判定与它无关 */
+    public static final float BIG = 1.09f;
     /** dragon_wing 贴图：在原画里从 (0, TEX_Y) 开始 */
     public static final int TEX_W = 656, TEX_H = 704, TEX_Y = 150;
     /** 网格：列 0 = 翼尖（贴图左边），列 COLS = 翼根 */

@@ -632,7 +632,7 @@ final class Art {
         }
     }
 
-    /** 变身药剂：圆肚烧瓶里翻滚着赤红的岩浆药水，里面一只金色的竖瞳龙眼，外面一圈金色符文环和火苗 */
+    /** 变身药剂：圆肚烧瓶里翻滚着黑金色的龙血，里面一只金色的竖瞳龙眼，外面一圈金色符文环和金焰 */
     static void potionItem(Pen p, float x, float y, float t) {
         staticPaths();
         Canvas c = p.c;
@@ -641,7 +641,7 @@ final class Art {
         c.translate(x, y - 21 + bob);
         float pulse = 0.72f + 0.28f * (float) Math.sin(t * 4.5f);
         if (potionAura == null)
-            potionAura = Grad.radial(0, 0, 40, new int[]{0xd9ff7a2a, 0x66ff3a10, 0x00ff3a10}, new float[]{0.05f, 0.5f, 1});
+            potionAura = Grad.radial(0, 0, 40, new int[]{0xd9e8ac30, 0x668a5c0a, 0x008a5c0a}, new float[]{0.05f, 0.5f, 1});
         p.circleShader(0, 2, 40, potionAura, pulse);
         // 金色符文环（静态 Path 旋转，零 DashPathEffect 开销）
         c.save();
@@ -660,7 +660,7 @@ final class Art {
             f.quadTo(px - 2.6f, py - 3, px, py - 5 - 3 * k);
             f.quadTo(px + 2.6f, py - 3, px + 2.6f, py + 2);
             f.close();
-            p.fill(f, Pen.rgba(0xff8a2a, 0.65f + 0.35f * k));
+            p.fill(f, Pen.rgba(0xe0a224, 0.65f + 0.35f * k));
             p.circle(px, py, 1.3f, 0xfffff2b0);
         }
         // 瓶子
@@ -684,12 +684,12 @@ final class Art {
         lq.lineTo(-R, R + 4);
         lq.close();
         if (potionLiquid == null)
-            potionLiquid = Grad.linear(0, -2, 0, 14, new int[]{0xffff8a2a, 0xffe8283a, 0xff7a0a24}, null);
+            potionLiquid = Grad.linear(0, -2, 0, 14, new int[]{0xff9a6e14, 0xff3a2806, 0xff0e0a04}, null);
         p.fillShader(lq, potionLiquid, 1);
         // 龙眼
         float blink = (t % 3.2f) < 0.12f ? 0.15f : 1;
         p.ovalFill(0, 5, 5.6f, 3.4f * blink, 0xffffd04a);
-        p.ovalFill(0, 5, 1.2f, 3f * blink, 0xff2a0408);
+        p.ovalFill(0, 5, 1.2f, 3f * blink, 0xff1c0e00);
         p.circle(-1.8f, 4, 0.8f, 0xccffffff);
         // 气泡往上冒
         for (int i = 0; i < 4; i++) {
@@ -707,7 +707,7 @@ final class Art {
             float u = ((t * 0.8f + i * 0.33f) % 1);
             float ex = x + (float) Math.sin(t * 3 + i * 2.1f) * (3 + u * 6);
             float ey = y - 21 + bob - 25 - u * 18;
-            p.circle(ex, ey, 1.6f * (1 - u) + 0.4f, Pen.rgba(i == 1 ? 0xfff2b0 : 0xffa03a, 1 - u));
+            p.circle(ex, ey, 1.6f * (1 - u) + 0.4f, Pen.rgba(i == 1 ? 0xfff2b0 : 0xf0b83a, 1 - u));
         }
     }
 
@@ -785,7 +785,8 @@ final class Art {
     private static RadialGradient blobGrad, flyerGrad;
     private static LinearGradient ufoBeam, ufoBody;
 
-    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY) {
+    /** loach = 这只章鱼怪此刻在雨天里，画成泥鳅怪（逻辑完全一样） */
+    static void monster(Pen p, Monster m, float x, float y, float heroX, float heroY, boolean loach) {
         staticPaths();
         Canvas c = p.c;
         c.save();
@@ -831,7 +832,8 @@ final class Art {
         } else if (m.kind == Entities.M_OCTO) {
             // 档位越低体型越小（碰撞盒在逻辑里同步缩放，m.scale = 1 是最大的珊瑚红一档）
             if (m.scale != 1) c.scale((float) m.scale, (float) m.scale);
-            octopus(p, m, mt, flash, lookX, lookY);
+            if (loach) LoachArt.draw(p, m, mt, flash, lookX, lookY);
+            else octopus(p, m, mt, flash, lookX, lookY);
         } else {
             // UFO：光束先画
             if (!m.dead) {
@@ -1111,7 +1113,7 @@ final class Art {
     }
 
     /** 章鱼的大眼睛：海蓝虹膜 + 黑瞳 + 两颗高光；open < 1 时上下眼皮合拢 */
-    private static void octoEye(Pen p, float x, float y, float r, float lx, float ly, float open, boolean dead) {
+    static void octoEye(Pen p, float x, float y, float r, float lx, float ly, float open, boolean dead) {
         Canvas c = p.c;
         if (dead) {
             // 被打死：×× 眼

@@ -530,7 +530,78 @@ final class Synth {
     }
 
     /** 合成一个音效，返回 16 位 PCM */
+    /** 雨声循环的长度（秒）。首尾相接，SoundPool 直接单曲循环 */
+    static final int RAIN_SEC = 8;
+
+    /**
+     * 舒缓的雨声（白噪声）：细雨的沙沙（削掉刺耳高频）+ 远处低低的雨幕 + 密而轻的雨点 + 偶尔一两滴落进水里的“叮咚”。
+     * 多生成 1 秒，把尾巴等功率叠回开头；雨点和起伏都按循环长度取周期，所以接缝处听不出来。
+     * 不走 render 后面的裁尾 / 淡出（那会让每一圈都断一下）。
+     */
+    private short[] rainLoop() {
+        int n = RAIN_SEC * SR, x = SR;
+        float[] a = new float[n + x];
+        long s = 0x1F123BB5A7C3E9D1L;
+        double lp1 = 0, lp2 = 0, hpX = 0, hpY = 0, brown = 0, body = 0;
+        double kHi = 1 - Math.exp(-2 * Math.PI * 2700 / SR), kLo = 1 - Math.exp(-2 * Math.PI * 650 / SR);
+        double hp = Math.exp(-2 * Math.PI * 320 / SR);
+        for (int i = 0; i < n + x; i++) {
+            s ^= s << 13;
+            s ^= s >>> 7;
+            s ^= s << 17;
+            double w = ((s >>> 11) * 0x1.0p-53) * 2 - 1;
+            lp1 += (w - lp1) * kHi;
+            lp2 += (lp1 - lp2) * kHi;
+            hpY = hp * (hpY + lp2 - hpX);
+            hpX = lp2;
+            brown = brown * 0.995 + w * 0.06;
+            body += (brown - body) * kLo;
+            a[i] = (float) (hpY * 0.62 + body * 0.2);
+        }
+        float[] out = new float[n];
+        for (int i = 0; i < n; i++) {
+            if (i < x) {
+                double u = (double) i / x;
+                out[i] = (float) (a[i] * Math.sin(u * Math.PI / 2) + a[n + i] * Math.cos(u * Math.PI / 2));
+            } else out[i] = a[i];
+        }
+        // 两个整数周期的慢起伏：雨势一阵大一阵小
+        for (int i = 0; i < n; i++) {
+            double t = 2 * Math.PI * i / n;
+            out[i] *= (float) (1 + 0.11 * Math.sin(t) + 0.07 * Math.sin(3 * t + 1.7));
+        }
+        java.util.Random r = new java.util.Random(20261222L);
+        // 打在叶子和石板上的细密雨点
+        for (int k = 0; k < 70 * RAIN_SEC; k++) {
+            int at = r.nextInt(n);
+            double f = 1200 + r.nextDouble() * 2400, amp = 0.02 + 0.09 * Math.pow(r.nextDouble(), 3), tau = 0.0012 + r.nextDouble() * 0.0025;
+            int len = (int) (tau * 6 * SR);
+            for (int i = 0; i < len; i++) {
+                double t = (double) i / SR;
+                out[(at + i) % n] += (float) (Math.sin(2 * Math.PI * f * t) * Math.exp(-t / tau) * amp * Math.min(1, i / 12.0));
+            }
+        }
+        // 落进水洼里的水滴：音高往上一翘
+        for (int k = 0; k < 2 * RAIN_SEC; k++) {
+            int at = (int) ((k + r.nextDouble()) * n / (2 * RAIN_SEC));
+            double f = 620 + r.nextDouble() * 700, amp = 0.035 + r.nextDouble() * 0.06, tau = 0.018 + r.nextDouble() * 0.022, phase = 0;
+            int len = (int) (tau * 6 * SR);
+            for (int i = 0; i < len; i++) {
+                double t = (double) i / SR;
+                phase += 2 * Math.PI * f * (1 + 0.55 * Math.min(1, t / (tau * 2))) / SR;
+                out[(at + i) % n] += (float) (Math.sin(phase) * Math.exp(-t / tau) * amp * Math.min(1, i / 60.0));
+            }
+        }
+        double sq = 0;
+        for (int i = 0; i < n; i++) sq += (double) out[i] * out[i];
+        double gain = 0.085 / Math.max(1e-9, Math.sqrt(sq / n));
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) pcm[i] = (short) Math.round(softClip(out[i] * gain) * 32767);
+        return pcm;
+    }
+
     short[] render(int id) {
+        if (id == Snd.RAIN) return rainLoop();
         bufLen = SR / 2;
         if (buf.length < bufLen) buf = new float[bufLen];
         else java.util.Arrays.fill(buf, 0, bufLen, 0f);

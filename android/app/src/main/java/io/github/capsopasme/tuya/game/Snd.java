@@ -50,6 +50,7 @@ public final class Snd {
             BOING = 76, // Q 弹的一撞
             DEER = 77, // 灵鹿长鸣
             BOSS_REWIND = 78, // 旧日支配者二阶段：烟雾倒流时的悬疑片倒放小提琴（涨上去、在睁眼那一刻咔地切断）
-            BOSS_LAUGH2 = 79; // 旧日支配者二阶段正式登场：低沉、从容、神秘的轻笑
-    public static final int COUNT = 80;
+            BOSS_LAUGH2 = 79, // 旧日支配者二阶段正式登场：低沉、从容、神秘的轻笑
+            RAIN = 80; // 雨天场景的雨声：一段首尾相接的循环（只由界面层播放，不走游戏事件）
+    public static final int COUNT = 81;
 }

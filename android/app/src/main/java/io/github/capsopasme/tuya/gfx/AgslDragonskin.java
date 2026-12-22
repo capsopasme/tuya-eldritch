@@ -6,8 +6,9 @@ final class AgslDragonskin {
     }
 
     static final String SRC = """
-// 赤焰飞龙·实时材质：造型取自用户原画（uTex），但光、火、辉光全部现算，不是贴上去的图。
+// 暗金飞龙·实时材质：造型取自用户原画（uTex），但光、火、辉光全部现算，不是贴上去的图。
 //   uAux：RG = 法线，B = 到轮廓的有向距离；uGlow：熔岩外溢的辉光。
+//   原画是赤红熔岩，这里按明暗整条映成暗金（gild）：甲片黑金、裂缝熔金。
 //   黑曜石甲片受主光照亮，高光随拍翼 / 侧倾扫过；裂缝是自发光；胸腔的火从里往外照；
 //   火焰不在贴图里——拿距离场被气流往后扯出火舌，沿着整条后缘烧，并反过来把轮廓照亮。
 uniform shader uTex;
@@ -36,6 +37,16 @@ float vn(float2 p) {
              mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
 }
 
+// 明暗 -> 暗金：黑铁 -> 古铜 -> 暗金 -> 熔金 -> 淡金。吃的是原来赤红配色的 r/g，所以结构一点不丢
+float3 gild(float3 c) {
+  float t = clamp(c.r * 0.40 + c.g * 0.60, 0.0, 1.1);
+  float3 g = mix(float3(0.018, 0.014, 0.012), float3(0.082, 0.058, 0.028), smoothstep(0.02, 0.26, t));
+  g = mix(g, float3(0.235, 0.160, 0.052), smoothstep(0.26, 0.50, t));
+  g = mix(g, float3(0.480, 0.335, 0.090), smoothstep(0.50, 0.72, t));
+  g = mix(g, float3(0.730, 0.535, 0.160), smoothstep(0.72, 0.92, t));
+  return mix(g, float3(0.960, 0.820, 0.430), smoothstep(0.92, 1.08, t));
+}
+
 half4 main(float2 fc) {
   float3 ax = float3(uAux.eval(fc * 0.5).rgb);
   float sd = ax.b * 2.0 - 1.0;
@@ -56,8 +67,8 @@ half4 main(float2 fc) {
     float i = smoothstep(-0.18, 0.14, s2) * smoothstep(0.24, 0.74, n2 * 0.5 + n3 * 0.5);
     fa = clamp(o * 0.74 + i * 0.5, 0.0, 1.0) * live;
     float heat = clamp(o * 0.42 + i * 0.72, 0.0, 1.0);
-    fire = mix(float3(0.62, 0.03, 0.01), float3(1.0, 0.33, 0.03), smoothstep(0.15, 0.60, heat));
-    fire = mix(fire, float3(1.0, 0.86, 0.42), smoothstep(0.66, 1.05, heat)) * fa;
+    fire = mix(float3(0.30, 0.17, 0.02), float3(0.86, 0.60, 0.12), smoothstep(0.15, 0.60, heat));
+    fire = mix(fire, float3(1.0, 0.93, 0.62), smoothstep(0.66, 1.05, heat)) * fa;
   }
 
   // ---- 本体 ----
@@ -90,7 +101,10 @@ half4 main(float2 fc) {
     float pulse = 0.5 + 0.5 * sin(dl * 0.022 - uT * 6.5 + flow * 5.0);
     float3 lava = rgb * (0.62 + 0.55 * pulse + 0.45 * uPower);
     lava = mix(lava, lava * float3(1.0, 0.62, 0.42), (1.0 - pulse) * 0.75);
-    col = mix(mat, lava, hot) * a;
+    float3 body = gild(mix(mat, lava, hot));
+    // 金属光泽：高光叠在映色之后，甲片边缘才有冷硬的反光
+    body += float3(1.0, 0.86, 0.52) * (sp * 0.34 + sp2 * 0.10) * (1.0 - hot);
+    col = min(body, float3(1.0)) * a;
     a = float(c.a);
   }
   // 火在后，本体在前
@@ -105,18 +119,20 @@ half4 main(float2 fc) {
     float keep = 1.0 - smoothstep(-0.02, 0.17, d);
     float line = exp(-d * d * 900.0);
     float near = exp(-max(-d, 0.0) * 9.0) * (1.0 - smoothstep(0.0, 0.05, d));
-    col += col * float3(1.0, 0.55, 0.25) * near * 1.1;       // 前沿逼近时被烤亮
+    col += col * float3(1.0, 0.80, 0.34) * near * 1.1;       // 前沿逼近时被烤亮
     float veil = keep * keep;
-    col = mix(float3(1.0, 0.40, 0.08) * A * 0.75, col, smoothstep(0.0, 1.0, keep)) * veil;
-    col += float3(1.0, 0.74, 0.34) * line * A * 0.9;
+    col = mix(float3(0.82, 0.58, 0.12) * A * 0.75, col, smoothstep(0.0, 1.0, keep)) * veil;
+    col += float3(1.0, 0.90, 0.55) * line * A * 0.9;
     A *= veil;
     live *= keep;
   }
   // 辉光：一半加色一半覆盖，浅色纸页上也看得见
   float gk = (0.55 + 0.25 * n + 0.75 * uPower) * live;
-  gl *= gk;
-  float ga = clamp(max(gl.r, gl.g) * 0.50, 0.0, 0.6);
-  col = col + gl * float3(0.95, 0.62, 0.45) * (1.0 - 0.45 * A);
+  // 外溢的辉光同样转成金色
+  float lum = max(gl.r, gl.g) * gk;
+  gl = lum * float3(0.58, 0.39, 0.09);
+  float ga = clamp(lum * 0.38, 0.0, 0.48);
+  col = col + gl * (1.0 - 0.45 * A);
   A = A + ga * (1.0 - A);
   return half4(half3(min(col, float3(1.0)) * uAlpha), half(A * uAlpha));
 }

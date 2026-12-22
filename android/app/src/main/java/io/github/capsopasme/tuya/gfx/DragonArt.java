@@ -6,6 +6,7 @@ import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RuntimeShader;
@@ -15,10 +16,13 @@ import io.github.capsopasme.tuya.game.DragonWing;
 import io.github.capsopasme.tuya.game.Hero;
 
 /**
- * 赤焰飞龙：用户原画（俯视的熔岩黑曜巨龙）+ 真 3D 扇翼 + 双瞳尾迹。
+ * 暗金飞龙：用户原画（俯视的熔岩黑曜巨龙）+ 真 3D 扇翼 + 双瞳尾迹。
  * <p>
- * 原画只提供造型和颜色，质感全部实时：法线打光、熔岩自发光、从轮廓烧出来的火、外溢辉光（dragonskin.agsl）。
- * 从下往上：柔影 → 熔岩余晖 → 下压残像 → 双翼（{@link DragonWing} 的 3D 网格）→ 龙首 / 躯干 / 尾（圆柱起伏的 3D 网格，带惯性甩尾）。
+ * 原画只提供造型和明暗，颜色与质感全部实时：整条映成黑金、法线打光、熔金裂纹、从轮廓烧出来的金焰、外溢辉光（dragonskin.agsl）。
+ * 从下往上：柔影 → 黑金威压 → 下压残像 → 双翼（{@link DragonWing} 的 3D 网格）→ 龙首 / 躯干 / 尾（圆柱起伏的 3D 网格）。
+ * <p>
+ * 尾巴：原画里那道画死的弯先拉直，再按“中轴线”重新摆——每一节只定朝向、一节接一节积分出位置，长度不变，
+ * 所以能真正地弯、甩、回钩：胯到尾尖的行波 + 周期性的一记甩鞭 + 尾尖的钩 + 转向时的惯性。
  * 双瞳尾迹沿真实轨迹弯曲，在 {@link CometArt#drawEyes}。
  */
 final class DragonArt {
@@ -30,10 +34,19 @@ final class DragonArt {
 
     // ---------- 龙脊网格 ----------
     /** dragon_spine 贴图在原画里的左上角 */
-    private static final int SP_X = 536, SP_Y = 14, SP_W = 324, SP_H = 1152, SP_TAIL = 1090;
-    private static final int SC = 14, SR = 32;
+    private static final int SP_Y = 14, SP_W = 324, SP_H = 1152, SP_TAIL = 1090;
+    private static final int SC = 14, SR = 56;
     private final float[] spine = new float[(SC + 1) * (SR + 1) * 2];
     private final float neckY = (240 - DragonWing.CY) * DragonWing.S, hipY = (500 - DragonWing.CY) * DragonWing.S;
+    /** 贴图里尾巴画出来的中轴线（贴图像素：y, x）。拉直就靠它：胯（y≈486）以上就是龙脊正中 161 */
+    private static final float[][] TAIL_AXIS = {{486, 161}, {576, 161}, {608, 159}, {640, 154}, {672, 147}, {704, 141}, {736, 134},
+            {768, 137}, {800, 146}, {832, 160}, {864, 181}, {896, 207}, {928, 230}, {960, 246}, {992, 260}, {1024, 263},
+            {1056, 252}, {1088, 241}, {1152, 222}};
+    /** 尾巴比原画拉长一点 */
+    private static final float TAIL_LONG = 1.14f;
+    /** 每一行网格：贴图中轴的 x、原画里这一段的倾斜（余弦）、从胯沿尾巴量过来的长度（游戏单位，胯以上为 0） */
+    private final float[] axisX = new float[SR + 1], axisCos = new float[SR + 1], tailS = new float[SR + 1];
+    private float tailLen;
 
     private final float[] wR = new float[DragonWing.VERTS * 2], wL = new float[DragonWing.VERTS * 2];
     private final float[] gR = new float[DragonWing.VERTS * 2], gL = new float[DragonWing.VERTS * 2];
@@ -46,7 +59,7 @@ final class DragonArt {
     private boolean init;
     private RadialGradient aura, coreGlow;
     private static final float HEART_Y = (330 - DragonWing.CY) * DragonWing.S;
-    private static final int[] MOTE_COLS = {0xff5a14, 0xff9a30, 0xffe6a0};
+    private static final int[] MOTE_COLS = {0xc88a1c, 0xf2c14a, 0xfff0b8};
     private final Motes motesR = new Motes(90, DragonWing.COLS, DragonWing.ROWS), motesL = new Motes(90, DragonWing.COLS, DragonWing.ROWS), motesS = new Motes(80, SC, SR);
     private final Rect clipR = new Rect();
 
@@ -59,7 +72,34 @@ final class DragonArt {
 
     DragonArt(Pen p) {
         this.p = p;
-        java.util.Arrays.fill(ember, 0xffc04020);
+        java.util.Arrays.fill(ember, 0xffc09030);
+        measureTail();
+    }
+
+    private static float axisAt(float y) {
+        if (y <= TAIL_AXIS[0][0]) return TAIL_AXIS[0][1];
+        for (int i = 1; i < TAIL_AXIS.length; i++) {
+            float[] a = TAIL_AXIS[i - 1], b = TAIL_AXIS[i];
+            if (y <= b[0]) return lerp(a[1], b[1], (y - a[0]) / (b[0] - a[0]));
+        }
+        return TAIL_AXIS[TAIL_AXIS.length - 1][1];
+    }
+
+    private void measureTail() {
+        float hipT = TAIL_AXIS[0][0], s = 0, prevY = hipT, prevX = TAIL_AXIS[0][1];
+        for (int r = 0; r <= SR; r++) {
+            float y = (float) SP_H * r / SR;
+            axisX[r] = axisAt(y);
+            float slope = (axisAt(y + 12) - axisAt(y - 12)) / 24f;
+            axisCos[r] = 1f / (float) Math.sqrt(1f + slope * slope);
+            if (y > hipT) {
+                s += (float) Math.hypot(axisX[r] - prevX, y - prevY);
+                prevX = axisX[r];
+                prevY = y;
+            }
+            tailS[r] = s * DragonWing.S * TAIL_LONG;
+        }
+        tailLen = tailS[SR] * (SP_TAIL - hipT) / (SP_H - hipT);
     }
 
     void prewarm() {
@@ -71,6 +111,14 @@ final class DragonArt {
         init = true;
         wingFx = SpriteFx.create(AgslDragonskin.SRC, DragonWing.COLS, DragonWing.ROWS, DragonWing.TEX_W, DragonWing.TEX_H);
         spineFx = SpriteFx.create(AgslDragonskin.SRC, SC, SR, SP_W, SP_H);
+        // 不走着色器的几处（下压残像、老系统兜底）直接画原画：用颜色矩阵压成同一套暗金
+        ColorMatrixColorFilter gold = new ColorMatrixColorFilter(new float[]{
+                0.40f, 0.62f, 0, 0, 0,
+                0.29f, 0.45f, 0, 0, 0,
+                0.10f, 0.15f, 0, 0, 0,
+                0, 0, 0, 1, 0});
+        wingFx.plainFilter(gold);
+        spineFx.plainFilter(gold);
     }
 
     /** 菜单阶段预热：编译着色器、把贴图传上 GPU */
@@ -102,11 +150,11 @@ final class DragonArt {
         shade(lum, colL);
     }
 
-    /** 亮度 -> 顶点色：暗处偏暗红而不是发灰 */
+    /** 亮度 -> 顶点色：暗处偏暖而不是发灰 */
     private static void shade(float[] l, int[] col) {
         for (int i = 0; i < l.length; i++) {
             float v = l[i];
-            int r = (int) (255 * Math.min(1f, v * 1.06f)), g = (int) (255 * v * (0.86f + 0.14f * v)), b = (int) (255 * v * (0.90f + 0.10f * v));
+            int r = (int) (255 * Math.min(1f, v * 1.04f)), g = (int) (255 * v * (0.92f + 0.08f * v)), b = (int) (255 * v * (0.82f + 0.18f * v));
             col[i] = 0xff000000 | r << 16 | g << 8 | b;
         }
     }
@@ -168,33 +216,63 @@ final class DragonArt {
     }
 
     /**
-     * 龙脊：头先转、腰跟着、尾巴最后甩过去；尾巴另有一道从胯往尾尖走的行波。
-     * 扇翼的力也传到身上——下压时肩背顶起、尾巴压低，透视上前大后小，反过来再翘起来。
+     * 尾巴某一处（u：0 = 胯，1 = 尾尖）此刻朝哪边偏（弧度，0 = 垂直向下，正 = 偏右）。
+     * 行波从胯传到尾尖、越往后摆得越开；每隔两秒多一记甩鞭，一个鼓包从根部窜到尖上，左右交替；尾尖自己再勾一下。
+     */
+    private float tailAngle(float u, float t, float follow) {
+        float a = (float) Math.sin(t * 6.1f - u * 4.6f) * (0.14f + 0.60f * u) + (float) Math.sin(t * 3.3f + 1.7f - u * 2.1f) * 0.17f * u;
+        float beat = t / 2.3f + 0.35f, w = beat - (float) Math.floor(beat);
+        if (w < 0.34f) {
+            float x = (u - (w / 0.34f * 1.45f - 0.18f)) / 0.18f;
+            a += (((int) Math.floor(beat) & 1) == 0 ? 1.05f : -1.05f) * (float) Math.exp(-x * x);
+        }
+        float tip = clamp((u - 0.66f) / 0.34f, 0f, 1f);
+        a += tip * tip * (3f - 2f * tip) * 0.95f * (float) Math.sin(t * 3.05f + 0.8f);
+        a += -(cBank - follow) * (0.30f + 0.80f * u) - follow * 0.24f * u; // 转向：尾巴慢半拍，甩到外侧
+        float root = clamp(u / 0.2f, 0f, 1f);
+        return clamp(a, -1.45f, 1.45f) * root * root * (3f - 2f * root);
+    }
+
+    /**
+     * 龙脊：头先转、腰跟着、尾巴最后甩过去。胯以上按行错位；胯以下沿着 {@link #tailAngle} 积分出中轴线，
+     * 每一行垂直于中轴摆放。扇翼的力也传到身上——下压时肩背顶起、尾巴压低，透视上前大后小，反过来再翘起来。
      */
     private void buildSpine(float t) {
-        float yEnd = (SP_Y + SP_TAIL - DragonWing.CY) * DragonWing.S;
         int n = 0;
+        float cx = 0, cy = hipY, prevS = 0;
+        float ws = t % 600f;
         for (int r = 0; r <= SR; r++) {
             float y0 = (SP_Y + (float) SP_H * r / SR - DragonWing.CY) * DragonWing.S;
-            float u = clamp((y0 - hipY) / (yEnd - hipY), 0f, 1f);
-            float u15 = u * (float) Math.sqrt(u);
-            float ph = t * 5.2f - u * 3.4f;
+            float u = clamp(tailS[r] / tailLen, 0f, 1f);
             float follow = u < 0.5f ? lerp(q1, q2, u * 2f) : lerp(q2, q3, u * 2f - 1f);
-            float dx = (float) Math.sin(ph) * 14.5f * u15 + (cBank - follow) * -86f * u - follow * 18f * u15;
-            float slope = (float) -Math.cos(ph) * 3.4f * 14.5f * u15 / (yEnd - hipY);
-            if (y0 < neckY) dx += (neckY - y0) * (cBank * 0.20f + 0.018f * (float) Math.sin(t * 2.6f)); // 颈：往飞的方向探
-            float z = 15f * DragonWing.flap(cPh - 0.55f - 2.0f * u) * (0.20f + 0.8f * u) * cOpen;
+            float z = 17f * DragonWing.flap(cPh - 0.55f - 2.4f * u) * (0.20f + 0.8f * u) * cOpen;
             float roll = (cBank * 0.75f + (cBank - follow) * 0.8f) * (1f - 0.35f * u);
             float cr = (float) Math.cos(roll), sr = (float) Math.sin(roll);
             float girth = y0 < neckY ? 14.5f : lerp(23.5f, 8f, u); // 身体是圆的：侧倾时脊背滚向一侧，不是整张纸歪过去
+            float dx = 0, baseY = y0, nx = 1, ny = 0;
+            if (tailS[r] > 0) {
+                float ds = tailS[r] - prevS, um = clamp((prevS + ds * 0.5f) / tailLen, 0f, 1f);
+                float mid = um < 0.5f ? lerp(q1, q2, um * 2f) : lerp(q2, q3, um * 2f - 1f);
+                float th = tailAngle(um, ws, mid);
+                cx += (float) Math.sin(th) * ds;
+                cy += (float) Math.cos(th) * ds;
+                prevS = tailS[r];
+                float here = tailAngle(u, ws, follow);
+                nx = (float) Math.cos(here);
+                ny = (float) -Math.sin(here);
+                dx = cx;
+                baseY = cy;
+            } else if (y0 < neckY) {
+                dx = (neckY - y0) * (cBank * 0.20f + 0.018f * (float) Math.sin(t * 2.6f)); // 颈：往飞的方向探
+            }
             for (int k = 0; k <= SC; k++) {
-                float x0 = (SP_X + (float) SP_W * k / SC - DragonWing.CX) * DragonWing.S;
+                float x0 = ((float) SP_W * k / SC - axisX[r]) * DragonWing.S * axisCos[r];
                 float e = clamp(1f - (x0 / (girth * 1.5f)) * (x0 / (girth * 1.5f)), 0f, 1f);
                 float dome = girth * 0.62f * (float) Math.sqrt(e);
                 float rx = x0 * cr + dome * sr, rz = z + dome * cr - x0 * sr;
                 float per = 400f / (400f - rz);
-                spine[n++] = rx * per + dx;
-                spine[n++] = y0 - rz * 0.45f + girth * 0.28f - x0 * slope;
+                spine[n++] = rx * per * nx + dx;
+                spine[n++] = baseY + rx * per * ny - rz * 0.45f + girth * 0.28f;
             }
         }
     }
@@ -218,23 +296,23 @@ final class DragonArt {
         p.ga = a;
         c.save();
         c.translate(x, y + cBob);
-        if (cK != 1f) c.scale(cK, cK, 0, -24);
+        c.scale(cK * DragonWing.BIG, cK * DragonWing.BIG, 0, -24);
         c.rotate(deg(cBank * 0.15f), 0, -8);
 
         // 1. 投在背景上的龙影：看得出翼形，边缘微微化开；抬翼时远、压翼时贴近，拍一下影子就扑一下
-        float h = 1f + 0.34f * DragonWing.flap(cPh), sa = a * 0.40f * clamp(1f - 1.6f * cCool, 0f, 1f);
+        float h = 1f + 0.34f * DragonWing.flap(cPh), sa = a * 0.56f * clamp(1f - 1.6f * cCool, 0f, 1f);
         c.save();
-        c.translate(22 * h, 58 * h);
-        c.scale(1.04f, 1.04f);
+        c.translate(26 * h, 70 * h);
+        c.scale(1.12f, 1.12f);
         wingFx.drawShade(c, ItemArt.wingShade, wR, sa);
         wingFx.drawShade(c, ItemArt.wingShade, wL, sa);
         spineFx.drawShade(c, ItemArt.spineShade, spine, sa);
         c.restore();
 
-        // 2. 熔岩余晖
+        // 2. 黑金威压：中心一团金光，外面一圈沉下去的黑，下压时鼓起来
         if (aura == null)
-            aura = Grad.radial(0, 0, 1, new int[]{0x70ff7a1e, 0x40ff3814, 0x14d8120c, 0x00d8120c}, new float[]{0, 0.36f, 0.72f, 1});
-        p.glowCircle(0, -38, 124 + 38 * cPower, aura, (0.70f + 0.30f * cPower) * (1f - 0.6f * cCool));
+            aura = Grad.radial(0, 0, 1, new int[]{0x66ffcf66, 0x3cb07c1c, 0x4a1a1004, 0x001a1004}, new float[]{0, 0.34f, 0.66f, 1});
+        p.glowCircle(0, -38, 148 + 44 * cPower, aura, (0.72f + 0.28f * cPower) * (1f - 0.6f * cCool));
 
         // 3. 下压残像 + 双翼
         if (cPower > 0.12f) {
@@ -256,7 +334,7 @@ final class DragonArt {
             motesL.draw(p, ItemArt.wingAux, wL, cCool, hx, hy, 175f, MOTE_COLS, 1f);
             motesS.draw(p, ItemArt.spineAux, spine, cCool, hx, hy, 190f, MOTE_COLS, 1f);
             if (coreGlow == null)
-                coreGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe8, 0xe8ffd070, 0x78ff7a1e, 0x20e8380c, 0x00e8380c}, new float[]{0, 0.10f, 0.32f, 0.66f, 1});
+                coreGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe8, 0xe8ffdc80, 0x78d8a02c, 0x207a5208, 0x007a5208}, new float[]{0, 0.10f, 0.32f, 0.66f, 1});
             float in = cCool * cCool * (3f - 2f * cCool), pinch = clamp((cCool - 0.86f) / 0.14f, 0f, 1f);
             p.ga = ga0;
             p.glowCircle(hx, hy, (26f + 74f * in) * (1f - 0.62f * pinch * pinch), coreGlow, 0.25f + 0.75f * in);
@@ -273,11 +351,11 @@ final class DragonArt {
     /** 瞳孔相对角色原点的位置（含转头、侧倾、身体起伏和出场缩放） */
     float eyeX(int s) {
         float x = s * EYE_X + headDx(), ang = cBank * 0.15f;
-        return (x * (float) Math.cos(ang) - (EYE_Y + 8) * (float) Math.sin(ang)) * cK;
+        return (x * (float) Math.cos(ang) - (EYE_Y + 8) * (float) Math.sin(ang)) * cK * DragonWing.BIG;
     }
 
     float eyeY() {
-        return cBob + (EYE_Y + 24) * cK - 24;
+        return cBob + (EYE_Y + 24) * cK * DragonWing.BIG - 24;
     }
 
     /** 平滑过的飞行速度（相对 {@link C#DRAGON_V}） */

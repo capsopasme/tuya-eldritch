@@ -66,13 +66,17 @@ public final class C {
     public static final int TH_PAPER = 0, TH_NIGHT = 1, TH_SNOW = 2, TH_SPACE = 3, TH_SEA = 4, TH_SAKURA = 5, TH_NEON = 6;
     public static final int TH_LAVA = 7; // 岩浆末世：带专属规则的一关（见 Boss）
     public static final int TH_JADE = 8; // 翡翠风暴 · 神木：带专属道具和玩法的一关（见 Jade）
-    public static final int THEMES = 9;
+    public static final int TH_RAIN = 9; // 雨天：江南烟雨，带雨声，章鱼换成泥鳅怪
+    public static final int TH_DESERT = 10; // 大漠：落日沙丘
+    public static final int THEMES = 11;
     public static final double THEME_T = 1.45; // 涟漪 / 光波扫过全屏的时间（真实秒）
     public static final double THEME_TITLE_T = 2.3; // 换场后到这个时间之前不接下一次换场
     public static final double THEME_SLOW = 0.4; // 换场一开始的慢动作流速
     public static final double THEME_SLOW_T = 0.7;
     public static final double LAVA_ENTER_T = 1.75; // 进入岩浆末世：JOJO 时停慢动作窗口（真实秒）
     public static final double LAVA_PEEK_T = 2.6; // 进入岩浆末世时旧日支配者短暂窥探叠层时长
+    // 进末世 / 神木的水墨入场（真实秒）：被吸进洞的最后 INK_COVER 秒墨从洞口漫开 → 满屏是墨停 INK_HOLD 秒 → 到 INK_T 秒化开散尽
+    public static final double INK_COVER = 0.45, INK_HOLD = 0.36, INK_T = 1.4;
     // 水晶球按分数间隔出现（不靠概率，保证经常见得到）
     public static final double ORB_FIRST_MIN = 200, ORB_FIRST_MAX = 450;
     public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;

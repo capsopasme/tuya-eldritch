@@ -142,6 +142,7 @@ public final class Scene {
 
     private int warmLeft = 2;
     private final WarpArt warpArt = new WarpArt();
+    private final InkGateArt inkGate = new InkGateArt();
     private final io.github.capsopasme.tuya.game.Warp warmWarp = new io.github.capsopasme.tuya.game.Warp();
 
     /**
@@ -164,8 +165,9 @@ public final class Scene {
         warmWarp.y = y;
         for (int k = 0; k < 2; k++) {
             warmWarp.kind = k;
-            warpArt.draw(c, warmWarp, t, 1.2f / 255, null);
+            warpArt.draw(c, warmWarp, t, 1.2f / 255);
         }
+        inkGate.warm(p, v, warmWarp, themes);
         Art.wingItem(p, false, x, y, t);
         Art.wingItem(p, true, x, y, t);
         Art.lifeItem(p, x, y, t);
@@ -211,7 +213,8 @@ public final class Scene {
         tmpMon.flash = 0;
         for (int tier = 0; tier < C.OCTO_TIERS; tier++) {
             tmpMon.tier = tier;
-            Art.monster(p, tmpMon, x, y, x, y - 50);
+            Art.monster(p, tmpMon, x, y, x, y - 50, false);
+            Art.monster(p, tmpMon, x, y, x, y - 50, true);
         }
         fireball(x, y, 0, -500);
         p.glowCircle(x, y, 30, Grad.glow(0xffffff), 1);
@@ -224,12 +227,14 @@ public final class Scene {
         Hero h = tmpHero;
         boolean u3 = hero.use3d;
         hero.use3d = false; // 3D 着色器自己的画笔不吃全局透明度，菜单里本来就一直在画，不用预热
-        int[] states = {Hero.WINGS, Hero.DARKWINGS, Hero.DRAGON, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.JETPACK, Hero.PROPELLER, Hero.NORMAL};
+        int[] states = {Hero.WINGS, Hero.DARKWINGS, Hero.DRAGON, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS,
+                Hero.JETPACK, Hero.PROPELLER, Hero.NORMAL};
         int octoSeen = 0;
         for (int st : states) {
             h.fake(x, y, 1, -400, 1, t);
             h.state = st;
-            if (st == Hero.OCTOPUS) h.octoTier = octoSeen++;
+            h.loach = st == Hero.OCTOPUS && octoSeen >= C.OCTO_TIERS; // 前三个章鱼造型，后三个泥鳅造型
+            if (st == Hero.OCTOPUS) h.octoTier = octoSeen++ % C.OCTO_TIERS;
             h.stateT = 1;
             h.shield = st == Hero.NORMAL ? 1 : 0;
             h.shieldKind = Hero.SHIELD_OCTO;
@@ -804,6 +809,9 @@ public final class Scene {
                         boolean shard = f.shape == Fx.S_SHARD;
                         sprites.shape(c, kind, fx, fy, sz / Sprites.SH_R, deg((float) f.rot),
                                 p.mul(shard ? Pen.rgba(f.col, 0.8f) : 0xff000000 | f.col, 1), p.mul(shard ? 0xcc2d2d26 : INK, 1));
+                    } else if (f.shape == Fx.S_GOLD) {
+                        // 飞龙的金焰火星：淡金 -> 熔金 -> 古铜
+                        p.circle(fx, fy, sz * 1.1f, al > 0.66f ? 0xfffff2b8 : al > 0.33f ? 0xfff0b83a : 0xff9a6c18);
                     } else if (f.shape == Fx.S_FIRE) {
                         p.circle(fx, fy, sz * 1.1f, al > 0.66f ? 0xffffdf4d : al > 0.33f ? 0xffff9f2e : 0xffff6a3d);
                     } else {
@@ -1068,7 +1076,8 @@ public final class Scene {
         }
     }
 
-    private static final int[] OCTO_LINE = {0x2ab88c, 0x8a5cd8, 0x2ab8c4};
+    private static final int[] OCTO_LINE = {0x2ab88c, 0x8a5cd8, 0x2ab8c4, 0xdff6ff, 0xfff0c0, 0xffd8d0}; // 后三个是泥鳅的
+
 
     void speedLines(Hero d, float x, float y, boolean night) {
         float k = clamp(((float) -d.vy - 650) / 450, 0, 1);
@@ -1081,7 +1090,7 @@ public final class Scene {
         double t = clock * (dark ? 2100 : wings ? 1600 : octo ? 1400 : 1100);
         int n = dark ? 13 : wings ? 11 : octo ? 9 : 7;
         float span = wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
-        int col = cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : night ? 0xe8f0ff : 0x466e6e;
+        int col = cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[(d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier) + (d.loach ? 3 : 0)] : night ? 0xe8f0ff : 0x466e6e;
         int na = 0, nb = 0, nc = 0;
         for (int i = 0; i < n; i++) {
             float lx = x + (i - (n - 1) / 2f) * span + (float) Math.sin(i * 12.9) * 4;
@@ -1471,9 +1480,9 @@ public final class Scene {
                 : k * (0.75f + 0.25f * (float) Math.sin(clock * 9));
         float w = blood ? 40 : 34;
         if (heatL == null) {
-            heatL = Grad.linear(0, 0, 1, 0, 0x99ff4a1e, 0x00ff4a1e);
-            heatR = Grad.linear(0, 0, -1, 0, 0x99ff4a1e, 0x00ff4a1e);
-            heatB = Grad.linear(0, 0, 0, -1, 0x80ff6a1e, 0x00ff6a1e);
+            heatL = Grad.linear(0, 0, 1, 0, new int[]{0xb0b47c14, 0x50302004, 0x00302004}, new float[]{0, 0.45f, 1});
+            heatR = Grad.linear(0, 0, -1, 0, new int[]{0xb0b47c14, 0x50302004, 0x00302004}, new float[]{0, 0.45f, 1});
+            heatB = Grad.linear(0, 0, 0, -1, 0x90c89220, 0x00c89220);
             bloodL = Grad.linear(0, 0, 1, 0, new int[]{0xb3300610, 0x55700a1c, 0x00700a1c}, new float[]{0, 0.35f, 1});
             bloodR = Grad.linear(0, 0, -1, 0, new int[]{0xb3300610, 0x55700a1c, 0x00700a1c}, new float[]{0, 0.35f, 1});
             bloodB = Grad.linear(0, 0, 0, -1, 0x99300610, 0x00700a1c);
@@ -1499,6 +1508,23 @@ public final class Scene {
         c.translate(0, v.y1);
         c.scale(1, 60);
         c.drawRect(v.x0, -1, v.x1, 0, p.shade);
+        c.restore();
+    }
+
+    private RadialGradient dragonDusk;
+
+    /** 飞龙的威压：龙一现身天色就沉下来，只有它周身是亮的（画在世界坐标里、尾迹和龙身下面） */
+    private void dragonVeil(Canvas c, float hx, float hy, float cam, float st) {
+        float k = clamp(st / 0.55f, 0, 1) * clamp((float) (C.DRAGON_T - st) / 0.9f, 0, 1);
+        if (k <= 0) return;
+        if (dragonDusk == null)
+            dragonDusk = Grad.radial(0, 0, 1, new int[]{0x14100a02, 0x45100a02, 0x8c0a0601}, new float[]{0.12f, 0.5f, 1});
+        float R = Math.max(v.W, v.H) * 0.62f;
+        pen.setShade(dragonDusk, Pen.clamp255(k));
+        c.save();
+        c.translate(hx, hy);
+        c.scale(R, R);
+        c.drawRect((v.x0 - hx) / R, (cam + v.y0 - hy) / R, (v.x1 - hx) / R, (cam + v.y1 - hy) / R, pen.shade);
         c.restore();
     }
 
@@ -1735,7 +1761,12 @@ public final class Scene {
                 if (!m.gone && m.y > top - 40 && m.y < bot + 40) {
                     float mx = ix(m.px, m.x, a), my = ix(m.py, m.y, a);
                     if (!m.dead && ThemeArt.dark(g.theme)) p.glowCircle(mx, my, 40, Grad.glow(0xfff0d8), 0.34f);
-                    Art.monster(p, m, mx, my, heroLookX, heroLookY);
+                    boolean loach = g.theme == C.TH_RAIN;
+                    if (sweeping && !burning) { // 换场光波还没扫到的地方，仍是原来的样子
+                        float ex = mx - (float) g.themeX, ey = (float) (my - cam - g.themeY);
+                        if (ex * ex + ey * ey > waveR * waveR) loach = g.themeFrom == C.TH_RAIN;
+                    }
+                    Art.monster(p, m, mx, my, heroLookX, heroLookY, loach);
                 }
             }
             for (int i = 0, n = g.debris.size(); i < n; i++) {
@@ -1799,6 +1830,7 @@ public final class Scene {
         bossArt.under(g, v.H, (float) clock);
         c.restore();
         speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
+        if (d.state == Hero.DRAGON) dragonVeil(c, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, cam, (float) d.stateT);
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
         boolean eyes = g.cometKind == 2; // 飞龙的双瞳尾迹：雾和墨压在龙身下面，亮芯盖在上面，分两次画
@@ -1810,8 +1842,13 @@ public final class Scene {
         }
         if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
             c.save();
-            c.translate(0, g.warp.dest >= 0 ? (float) g.camY : cam); // 门钉在世界里：y 是按物理步的镜头换算的
-            warpArt.draw(c, g.warp, (float) clock, 1, themes);
+            if (g.warp.dest >= 0) { // Boss 门钉在世界里：y 是按物理步的镜头换算的
+                c.translate(0, (float) g.camY);
+                inkGate.gate(p, g.warp, (float) clock, themes);
+            } else {
+                c.translate(0, cam);
+                warpArt.draw(c, g.warp, (float) clock, 1);
+            }
             c.restore();
         }
         if (hero.skin == HeroArt.SKIN_SLIME || !frozen) {
@@ -1838,9 +1875,9 @@ public final class Scene {
         else if (d.state == Hero.BLOOD) heat(c, (float) d.stateT, (float) (C.BLOOD_T - d.stateT), true);
         dragonCine = d.state == Hero.DRAGON || (g.slowAfter > 0 && g.slowAfterT == C.DRAGON_OUT_AFTER && d.state != Hero.BLOOD);
         vignette(c, cineK(g, d));
-        eldritch.drawZaWarudo(pen, g, v, (float) clock);
         bossArt.lavaPeek(g, v.H, (float) clock);
         eldritch.drawImpactFrame(pen, g, v, (float) clock);
+        inkGate.transition(p, g, v, (float) clock); // 水墨入场：盖住上面所有演出，化开后才看得见
         if (!frozen && g.flash > 0.004) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashCol, clamp((float) g.flash, 0, 1)));
         if (waves.needRings(c, g)) waves.rings(p, g);
         letterbox(c);

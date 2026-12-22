@@ -845,7 +845,7 @@ public final class Sim {
         return g.boss.phase == phase;
     }
 
-    /** Boss 图的虫洞门：不碰就没事、错过会滑走、擦过不算、停进洞芯才进去，飞行中不收人 */
+    /** Boss 图的虫洞门：不碰就没事、错过会滑走、从边上擦过不算、身体中心穿过正中心（快慢都行）才进去，飞行中不收人 */
     static void gateTests(List<String> fails) {
         for (int dest : new int[]{C.TH_LAVA, C.TH_JADE}) {
             Game g = bare(311 + dest);
@@ -861,27 +861,23 @@ public final class Sim {
                 g.nEvents = 0;
             }
             if (!w.isGate() || g.gates != 0 || g.theme != C.TH_PAPER) fails.add("绕开虫洞门时不应该进 Boss 图");
-            // 高速擦过
-            d.x = w.x;
-            d.y = g.camY + w.y + C.CENTER + 80;
-            d.vy = -1100;
-            for (int i = 0; i < 24; i++) {
-                d.x = w.x;
-                g.update(DT, 0);
-                g.nEvents = 0;
+            // 从洞口边上高速穿过（偏出正中心一点，还在画出来的洞口里）
+            for (int side = -1; side <= 1; side += 2) {
+                gateDash(g, w.x + side * (Warp.GATE_HIT + 3), 1100);
+                if (w.sucking() || g.gates > 0) fails.add("从虫洞门边上擦过不应被吸进去");
             }
-            if (w.sucking() || g.gates > 0) fails.add("高速擦过虫洞门不应被吸进去");
-            // 停进洞芯
+            // 正中心：高速穿过就进
+            gateDash(g, w.x, 1100);
+            if (!w.sucking()) fails.add("高速从虫洞门正中心穿过应当进门");
             for (int i = 0; i < 240 && g.gates == 0; i++) {
-                if (!w.sucking()) {
-                    d.x = w.x;
-                    d.y = g.camY + w.y + C.CENTER;
-                    d.vy = 0;
-                }
                 g.update(DT, 0);
                 g.nEvents = 0;
             }
-            if (g.gates != 1 || g.theme != dest) fails.add("停进虫洞门应当进入 Boss 图：" + g.theme + " / " + dest);
+            if (g.gates != 1 || g.theme != dest) fails.add("穿过虫洞门正中心应当进入 Boss 图：" + g.theme + " / " + dest);
+            if (g.inkT > C.INK_HOLD + 0.05 || g.inkKind != dest) fails.add("进门应当走水墨入场：" + g.inkT);
+            double y0 = d.y;
+            g.update(DT, 0);
+            if (d.y != y0) fails.add("满屏是墨的时候世界应当定住");
             for (int i = 0; i < 240; i++) {
                 d.y = g.camY + 320;
                 d.vy = -50;
@@ -890,6 +886,7 @@ public final class Sim {
                 g.nEvents = 0;
             }
             if (d.warp != 0 || Math.abs(d.scale - 1) > 1e-9) fails.add("进门以后主角应恢复原样：" + d.warp + "," + d.scale);
+            if (g.inkT < C.INK_T) fails.add("水墨入场应当散尽");
         }
         // 起飞：门收起来，落地以后再开；换到别的图，门也没了
         Game g = bare(313);
@@ -908,6 +905,20 @@ public final class Sim {
         g.warp.wy = g.camY + g.H + 200;
         g.update(DT, 0);
         if (g.warp.on) fails.add("滑出屏幕的虫洞门应该消失");
+    }
+
+    /** 主角从门下方沿 x 这条竖线以 speed 冲过门心的高度 */
+    private static void gateDash(Game g, double x, double speed) {
+        Hero d = g.dd;
+        Warp w = g.warp;
+        d.x = x;
+        d.y = w.wy + C.CENTER + 80;
+        d.vy = -speed;
+        for (int i = 0; i < 24 && !w.sucking(); i++) {
+            d.x = x;
+            g.update(DT, 0);
+            g.nEvents = 0;
+        }
     }
 
     /** 岩浆末世：进关清场、恐龙、Boss 的生命周期、四种招式、处决、结算 */
@@ -1474,6 +1485,8 @@ public final class Sim {
         g.chill = chill;
         g.jumpToJade();
         g.hitStop = 0;
+        g.inkT = 99; // 不演水墨入场，按光波换场走：这些测试量的是进图之后，时间线保持不变
+        g.themeT = 0;
         return g;
     }
 
@@ -2668,7 +2681,7 @@ public final class Sim {
         if (!(r0 < 60 && g.themeRadius() > Math.hypot(C.W, g.H))) fails.add("光波应从一点扩到全屏");
         if (!(slowest < 0.6 && g.timeScale > 0.99)) fails.add("换场应短暂慢动作后恢复：" + slowest + " -> " + g.timeScale);
 
-        // 连开两轮：每一轮六个别的场景都见得到，且从不“换成自己”
+        // 连开两轮：每一轮八个别的场景都见得到，且从不“换成自己”
         g = bare(93);
         boolean[] seen = new boolean[C.THEMES];
         int last = g.theme;
@@ -2679,10 +2692,10 @@ public final class Sim {
             if (g.theme == last) fails.add("水晶球换成了当前场景");
             last = g.theme;
             seen[last] = true;
-            if (i == 5) {
+            if (i == 7) {
                 int n = 0;
                 for (boolean b : seen) if (b) n++;
-                if (n != 6) fails.add("前 6 次应该正好把 6 个新场景都看一遍，实际 " + n);
+                if (n != 8) fails.add("前 8 次应该正好把 8 个新场景都看一遍，实际 " + n);
             }
         }
         for (int t = 0; t < C.THEMES; t++) if (t != C.TH_LAVA && t != C.TH_JADE && !seen[t]) fails.add("有场景换不出来：" + t);
@@ -3308,6 +3321,24 @@ public final class Sim {
             if (!(h >= lo[tier] && h <= hi[tier])) fails.add("章鱼之力（档位 " + tier + "）应飞行 " + (lo[tier] / 2) + "~" + (hi[tier] / 2) + " 分，实际 " + (h / 2) + " 分");
             if (g.dd.shieldKind != Hero.SHIELD_OCTO) fails.add("章鱼之力结束后应为海蓝护盾");
             if (!(g.dd.glide > 0 || g.dd.glideK > 0)) fails.add("章鱼之力结束后应进入慢落");
+        }
+        // 雨天里踩到的是泥鳅怪：继承到的本事换泥鳅造型；别的场景还是章鱼。两者数值一样
+        for (int th : new int[]{C.TH_RAIN, C.TH_PAPER}) {
+            Game lg = bare(53);
+            lg.theme = lg.themeFrom = th;
+            lg.dd.x = 160;
+            lg.dd.y = lg.dd.prevY = 360;
+            lg.dd.vy = 260;
+            Monster lm = lg.makeMonster(M_OCTO, 160, 400);
+            lm.vx = 0;
+            lm.t = 0;
+            lg.monsters.add(lm);
+            for (int i = 0; i < 60 && lg.dd.state != Hero.OCTOPUS; i++) {
+                lg.update(DT, 0);
+                lg.nEvents = 0;
+            }
+            if (lg.dd.state != Hero.OCTOPUS) fails.add("雨天 / 纸页踩章鱼怪应继承本事：" + th);
+            if (lg.dd.loach != (th == C.TH_RAIN)) fails.add("只有雨天里继承的是泥鳅造型：场景 " + th + " loach=" + lg.dd.loach);
         }
         System.out.printf(Locale.ROOT, "章鱼之力飞行高度：青绿 %.0f px（约 %.0f 分），紫 %.0f px（约 %.0f 分），珊瑚红 %.0f px（约 %.0f 分）%n",
                 heights[0], heights[0] / 2, heights[1], heights[1] / 2, heights[2], heights[2] / 2);

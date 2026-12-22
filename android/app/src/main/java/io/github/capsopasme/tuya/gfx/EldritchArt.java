@@ -8,7 +8,6 @@ import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
@@ -58,12 +57,9 @@ public final class EldritchArt {
     // 预分配 Sumi-e 复用路径与批量线段缓冲（零 GC）
     private static final Path sBody = new Path(), sGlow = new Path(), sInk = new Path();
     private final Paint shaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint zaDiffPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] impThinLines = new float[22 * 4];
     private final float[] impAccLines = new float[22 * 4];
-    private final float[] zaTickLines = new float[36 * 4];
-    private final float[] zaRayLines = new float[28 * 4];
-    private Object auraShader, beamShader, inkShader, zaShader, peekEyeShader;
+    private Object auraShader, beamShader, inkShader, peekEyeShader;
     private boolean agslReady;
     private final RadialGradient focusDarkGrad = new RadialGradient(
             0f, 0f, 1f,
@@ -112,23 +108,6 @@ public final class EldritchArt {
             + "  float3 outC = mix(shroud, eyeC, eyeMask);\n"
             + "  float outA = clamp(max(voidA * 0.96, eyeMask) * uAlpha, 0.0, 1.0);\n"
             + "  return half4(outC * outA, outA);\n"
-            + "}\n";
-
-    private static final String ZA_AGSL =
-            "uniform float2 uCenter; uniform float uRad; uniform float uEdgeW; uniform float uTime; uniform float uFade; uniform float uExpand;\n"
-            + "half4 main(float2 p) {\n"
-            + "  float2 d = p - uCenter;\n"
-            + "  float dist = length(d);\n"
-            + "  float a = atan(d.y, d.x);\n"
-            + "  float wobble = sin(a * 9.0 + uTime * 7.0) * 6.0 + cos(a * 15.0 - uTime * 5.0) * 3.5;\n"
-            + "  float r = dist + wobble * (1.0 - 0.55 * uFade);\n"
-            + "  float inside = 1.0 - smoothstep(uRad - uEdgeW, uRad + 3.0, r);\n"
-            + "  float rim = exp(-pow((r - uRad) / max(10.0, uEdgeW * 0.55), 2.0));\n"
-            + "  float band = 0.5 + 0.5 * sin(dist * 0.048 - uExpand * 12.0 + sin(a * 5.0));\n"
-            + "  float3 solar = mix(float3(0.95, 0.88, 0.72), float3(0.76, 0.92, 1.00), band * 0.5 + rim * 0.5);\n"
-            + "  solar = mix(solar, float3(1.0, 0.82, 0.28), rim * 0.65);\n"
-            + "  float m = clamp((inside * 0.92 + rim * 0.95) * uFade, 0.0, 1.0);\n"
-            + "  return half4(solar * m, m);\n"
             + "}\n";
 
     private static final String AURA_AGSL =
@@ -234,26 +213,17 @@ public final class EldritchArt {
         });
         cfHitWhite = new PorterDuffColorFilter(0xbbffffff, PorterDuff.Mode.SRC_ATOP);
         cfBurnDark = new PorterDuffColorFilter(0x88140604, PorterDuff.Mode.SRC_ATOP);
-
-        if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                zaDiffPaint.setBlendMode(BlendMode.DIFFERENCE);
-            } catch (Throwable ignored) {
-            }
-        }
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 auraShader = new RuntimeShader(AURA_AGSL);
                 inkShader = new RuntimeShader(INK_PAPER_AGSL);
                 beamShader = new RuntimeShader(BEAM_AGSL);
-                zaShader = new RuntimeShader(ZA_AGSL);
                 peekEyeShader = new RuntimeShader(PEEK_EYE_AGSL);
                 agslReady = true;
             } catch (Throwable ignored) {
                 auraShader = null;
                 inkShader = null;
                 beamShader = null;
-                zaShader = null;
                 peekEyeShader = null;
                 agslReady = false;
             }
@@ -578,150 +548,6 @@ public final class EldritchArt {
         p.glowCircle(cx, cy, v.H * 0.52f, Grad.glow(accent & 0xffffff), 0.35f);
         p.rectFill(v.x0, v.y0, v.x1 - v.x0, 56, 0xaa08060b);
         p.rectFill(v.x0, v.y1 - 56, v.x1 - v.x0, 56, 0xaa08060b);
-        p.ga = ga0;
-    }
-
-    /**
-     * 进入【岩浆末世】JOJO 时停特效（ZA WARUDO）：
-     * 0.00~0.24s：音爆色相负片冲击波由主角骤然扩开，吞没全屏；
-     * 0.24~0.72s：0.06x 绝对时停冻结态 + 高对比太阳化反色 + 时钟巨轮指针锁死；
-     * 0.72~1.75s：“时间开始流动”反色坍缩弹回，放射速度线炸散。
-     */
-    void drawZaWarudo(Pen p, Game g, View2 v, float clock) {
-        if (g.theme != C.TH_LAVA || g.lavaEnterT >= C.LAVA_ENTER_T) return;
-        float t = (float) g.lavaEnterT;
-        float cx = clamp((float) g.themeX, 40f, v.W - 40f);
-        float cy = clamp((float) g.themeY, 60f, v.H - 60f);
-        float maxR = (float) Pen.hyp(v.W, v.H) + 80f;
-
-        float rad, invFade, edgeW, expand;
-        if (t < 0.24f) {
-            float u = t / 0.24f;
-            expand = 1f - (1f - u) * (1f - u) * (1f - u);
-            rad = Math.max(18f, maxR * expand);
-            invFade = clamp(0.45f + 0.55f * u, 0f, 1f);
-            edgeW = 54f;
-        } else if (t < 0.72f) {
-            float hu = (t - 0.24f) / 0.48f;
-            expand = 1f;
-            rad = maxR + 90f;
-            invFade = 0.88f - 0.14f * hu;
-            edgeW = 68f;
-        } else {
-            float ru = clamp((t - 0.72f) / ((float) C.LAVA_ENTER_T - 0.72f), 0f, 1f);
-            expand = 1f - ru;
-            rad = maxR * (1f - ru * ru * 0.85f);
-            invFade = clamp((1f - ru * 1.18f) * 0.78f, 0f, 1f);
-            edgeW = 46f;
-        }
-
-        // 1. 色相负片 / 太阳化时空罩（API 33+ AGSL + BlendMode.DIFFERENCE 零读取回读开销）
-        if (invFade > 0.01f) {
-            if (agslReady && Build.VERSION.SDK_INT >= 33 && zaShader != null) {
-                try {
-                    RuntimeShader sh = (RuntimeShader) zaShader;
-                    sh.setFloatUniform("uCenter", cx, cy);
-                    sh.setFloatUniform("uRad", rad);
-                    sh.setFloatUniform("uEdgeW", edgeW);
-                    sh.setFloatUniform("uTime", clock);
-                    sh.setFloatUniform("uFade", invFade);
-                    sh.setFloatUniform("uExpand", expand);
-                    zaDiffPaint.setShader(sh);
-                    p.c.drawRect(v.x0, v.y0, v.x1, v.y1, zaDiffPaint);
-                } catch (Throwable ignored) {
-                    drawZaFallback(p, v, cx, cy, rad, invFade, t);
-                }
-            } else {
-                drawZaFallback(p, v, cx, cy, rad, invFade, t);
-            }
-        }
-
-        // 2. 冲击波边界金青霓虹双环
-        float ga0 = p.ga;
-        if (rad < maxR * 0.96f) {
-            float rimA = t < 0.30f ? clamp(1f - t / 0.30f * 0.35f, 0f, 1f) : clamp((1f - (t - 0.72f) / 0.95f) * 0.75f, 0f, 1f);
-            if (rimA > 0.03f) {
-                p.ga = ga0 * rimA;
-                p.circleStroke(cx, cy, rad, 0xffffde58, 7.5f);
-                p.circleStroke(cx, cy, Math.max(4f, rad - 10f), 0xff4ceeff, 4.2f);
-                p.glowCircle(cx, cy, Math.min(rad + 40f, 220f), Grad.glow(0xffe060), 0.38f);
-            }
-        }
-
-        // 3. JOJO 命运齿轮时钟法阵（狂转 -> 绝对锁死 -> 弹跳恢复）
-        float dialA = t < 0.14f ? t / 0.14f : t < 0.78f ? 1f : clamp(1f - (t - 0.78f) / 0.62f, 0f, 1f);
-        if (dialA > 0.02f) {
-            p.ga = ga0 * dialA * 0.9f;
-            float baseR = 114f * (t < 0.24f ? (0.45f + 0.55f * expand) : t > 0.72f ? (1f + 0.28f * clamp((t - 0.72f) / 0.6f, 0f, 1f)) : 1f);
-            // 指针角度：0..0.18 急速旋转 -> 0.18..0.68 彻底钉死 + 微颤 -> 0.68 后挣脱推进
-            float handA;
-            if (t < 0.18f) {
-                handA = -1.57f + t * 22f;
-            } else if (t < 0.68f) {
-                float lockJitter = t < 0.26f ? (float) Math.sin((t - 0.18f) * 110f) * 0.055f : 0f;
-                handA = -1.57f + 0.18f * 22f + lockJitter;
-            } else {
-                float r2 = t - 0.68f;
-                handA = -1.57f + 0.18f * 22f + r2 * r2 * 9f;
-            }
-            float ringRot = (t < 0.18f) ? t * 3.8f : (t < 0.68f ? 0.18f * 3.8f : 0.18f * 3.8f - (t - 0.68f) * 2.2f);
-
-            p.circleStroke(cx, cy, baseR, 0xffffe066, 3.6f);
-            p.circleStroke(cx, cy, baseR * 0.84f, 0x9970f4ff, 2.0f);
-            p.circleStroke(cx, cy, baseR * 0.44f, 0x88ffe066, 1.6f);
-
-            int nMaj = 0, nMin = 0;
-            for (int i = 0; i < 36; i++) {
-                float a = ringRot + i * TAU / 36f;
-                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                boolean maj = (i % 3) == 0;
-                float rIn = baseR * (maj ? 0.75f : 0.86f);
-                float rOut = baseR * (maj ? 1.03f : 0.96f);
-                if (maj) {
-                    zaTickLines[nMaj++] = cx + ca * rIn;
-                    zaTickLines[nMaj++] = cy + sa * rIn;
-                    zaTickLines[nMaj++] = cx + ca * rOut;
-                    zaTickLines[nMaj++] = cy + sa * rOut;
-                } else {
-                    zaRayLines[nMin++] = cx + ca * rIn;
-                    zaRayLines[nMin++] = cy + sa * rIn;
-                    zaRayLines[nMin++] = cx + ca * rOut;
-                    zaRayLines[nMin++] = cy + sa * rOut;
-                }
-            }
-            p.lines(zaTickLines, nMaj, 0xffffea7a, 3.4f);
-            p.lines(zaRayLines, nMin, 0xcc68f0ff, 1.6f);
-
-            // 时针与秒针
-            float mc = (float) Math.cos(handA), ms = (float) Math.sin(handA);
-            float hc = (float) Math.cos(handA * 0.25f - 1.1f), hs = (float) Math.sin(handA * 0.25f - 1.1f);
-            p.line(cx - hc * 12f, cy - hs * 12f, cx + hc * (baseR * 0.56f), cy + hs * (baseR * 0.56f), 0xffffb840, 5.2f);
-            p.line(cx - mc * 18f, cy - ms * 18f, cx + mc * (baseR * 0.88f), cy + ms * (baseR * 0.88f), 0xffffffff, 3.0f);
-            p.circleInk(cx, cy, 6.2f, 0xffffe670, 2.0f);
-
-            // 放射时空裂纹专注线（单次 p.lines 批量绘制）
-            int nRay = 0;
-            for (int i = 0; i < 24; i++) {
-                float a = i * TAU / 24f + 0.08f * (i % 3);
-                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                float r0 = baseR * (1.14f + (i % 4) * 0.22f);
-                float r1 = maxR * 0.82f;
-                zaRayLines[nRay++] = cx + ca * r0;
-                zaRayLines[nRay++] = cy + sa * r0;
-                zaRayLines[nRay++] = cx + ca * r1;
-                zaRayLines[nRay++] = cy + sa * r1;
-            }
-            p.lines(zaRayLines, nRay, t < 0.68f ? 0x66fff0a0 : 0x5570f4ff, 1.8f);
-        }
-        p.ga = ga0;
-    }
-
-    private void drawZaFallback(Pen p, View2 v, float cx, float cy, float rad, float invFade, float t) {
-        float ga0 = p.ga;
-        p.ga = ga0 * invFade;
-        // 兼容层：深紫负片压暗 + 金青日蚀光晕
-        p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, 0x55120826);
-        p.glowCircle(cx, cy, Math.min(rad, v.H * 0.65f), Grad.glow(t < 0.72f ? 0x3b68ff : 0xffcc44), 0.42f);
         p.ga = ga0;
     }
 

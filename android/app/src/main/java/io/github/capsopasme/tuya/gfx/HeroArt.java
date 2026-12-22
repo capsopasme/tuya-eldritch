@@ -375,10 +375,10 @@ public final class HeroArt {
 
     // ---------- 静态路径与渐变缓存 ----------
     private RadialGradient wingGlowGold, wingGlowDark;
-    private final RadialGradient[] octoGlowT = new RadialGradient[3], octoCrownGradT = new RadialGradient[3], octoJetT = new RadialGradient[3];
+    private final RadialGradient[] octoGlowT = new RadialGradient[6], octoCrownGradT = new RadialGradient[3], octoJetT = new RadialGradient[6]; // 3~5 = 泥鳅
     private final RadialGradient[] shieldGrad = new RadialGradient[9];
-    private static final int[] SHIELD_EDGE = {0x73ffe278, 0x73a050ff, 0x80ff6e96, 0x80ff6a2a, 0x80a8d0ff, 0x8046e6d8, 0x8c9a0c20, 0x8c7df9ff, 0xa6b4bee6};
-    private static final int[] SHIELD_DASH = {0xe6f0be32, 0xf2be82ff, 0xf2ff7aa0, 0xf2ffb04a, 0xf2e8f4ff, 0xf27ef7ee, 0xf2d02a44, 0xf2d8ffff, 0xffffffff};
+    private static final int[] SHIELD_EDGE = {0x73ffe278, 0x73a050ff, 0x80ff6e96, 0x9c7a5410, 0x80a8d0ff, 0x8046e6d8, 0x8c9a0c20, 0x8c7df9ff, 0xa6b4bee6};
+    private static final int[] SHIELD_DASH = {0xe6f0be32, 0xf2be82ff, 0xf2ff7aa0, 0xf2ffcc4a, 0xf2e8f4ff, 0xf27ef7ee, 0xf2d02a44, 0xf2d8ffff, 0xffffffff};
     private static Path darkWingRing, darkWingTicks, shieldDashPath, octoCapPath, propCapPath, deadStarPath, octoJetPath;
     private final Matrix bodyGradMat = new Matrix();
 
@@ -443,27 +443,34 @@ public final class HeroArt {
         float t = (float) d.t;
         float open = clamp((float) d.stateT / 0.22f, 0, 1);
         float r = 60 * (0.6f + 0.4f * open);
-        if (octoGlowT[tr] == null) {
-            int ga = Art.pal(Art.P_GLOW), gb = Art.pal(Art.P_AURA);
-            octoGlowT[tr] = Grad.radial(0, 0, 1, new int[]{0x8c000000 | ga, 0x40000000 | gb, gb & 0xffffff}, new float[]{0, 0.52f, 1});
-        }
-        p.glowCircle(0, g.by + 8, r, octoGlowT[tr], 1);
+        int look = tr + (d.loach ? 3 : 0);
+        int ga = d.loach ? LoachArt.PAL[tr][5] : Art.pal(Art.P_GLOW), gb = d.loach ? 0x4ab0d8 : Art.pal(Art.P_AURA);
+        if (octoGlowT[look] == null)
+            octoGlowT[look] = Grad.radial(0, 0, 1, new int[]{0x8c000000 | ga, 0x40000000 | gb, gb & 0xffffff}, new float[]{0, 0.52f, 1});
+        p.glowCircle(0, g.by + 8, r, octoGlowT[look], 1);
 
         float ph = octoPhase(d);
         float pk = octoStroke(ph);
         // 向下喷射的水流：收拢的一瞬间最长最亮
         float jetLen = (30 + 46 * pk) * open;
         float jw = (9 + 5 * pk) * open;
-        if (octoJetT[tr] == null) octoJetT[tr] = Grad.radial(0, 0, 1, new int[]{0xb3000000 | Art.OCTO_JET_HI[tr], 0x66000000 | Art.pal(Art.P_GLOW), Art.pal(Art.P_GLOW)}, new float[]{0, 0.5f, 1});
+        if (octoJetT[look] == null) {
+            int hi = d.loach ? 0xf0fcff : Art.OCTO_JET_HI[tr], mid = d.loach ? 0x8fd8f0 : ga;
+            octoJetT[look] = Grad.radial(0, 0, 1, new int[]{0xb3000000 | hi, 0x66000000 | mid, mid}, new float[]{0, 0.5f, 1});
+        }
         float jy = g.by + 14;
         if (jw > 0.01f && jetLen > 0.01f) {
             c.save();
             c.translate(0, jy);
             c.scale(jw * 2.2f, jetLen);
-            p.fillShader(octoJetPath, octoJetT[tr], 0.55f + 0.45f * pk);
+            p.fillShader(octoJetPath, octoJetT[look], 0.55f + 0.45f * pk);
             c.restore();
         }
 
+        if (d.loach) {
+            LoachArt.swirl(p, tr, t, g.by, 0.3f + 0.7f * open, pk, false);
+            return;
+        }
         float lenK = 0.3f + 0.7f * open;
         float slow = left < 0.8f ? clamp(left / 0.8f, 0, 1) : 1;
         Art.armLag = clamp((float) d.vx / 320f, -1, 1) * 0.42f; // 左右移动时触手被水流拖着往反方向甩
@@ -497,6 +504,10 @@ public final class HeroArt {
         float pk = octoStroke(octoPhase(d));
         float flap = (pk - 0.5f) * 0.6f; // 耳鳍跟着划水节奏扇
         float k = Math.max(0.05f, open);
+        if (d.loach) {
+            loachFront(d, g, tr, t, open, pk, k);
+            return;
+        }
         c.save();
         c.translate(hx, hy);
         c.scale(k, k);
@@ -552,6 +563,28 @@ public final class HeroArt {
             p.circleStroke(bx, by, br, Pen.rgba(0xffffff, 0.85f * depth), 1.3f);
         }
         c.restore();
+    }
+
+    /** 泥鳅版的前景：荷叶帽、绕身的水珠、转到身前的半圈小泥鳅 */
+    private void loachFront(Hero d, Geom g, int tr, float t, float open, float pk, float k) {
+        Canvas c = p.c;
+        c.save();
+        c.translate(g.top[0], g.top[1] - 2);
+        c.scale(k, k);
+        LoachArt.hat(p, tr, t);
+        c.restore();
+        c.save();
+        c.translate(0, g.by);
+        for (int i = 0; i < 3; i++) {
+            float a = t * 4.4f + (i * TAU) / 3;
+            float depth = 0.5f + 0.5f * (float) Math.sin(a);
+            float bx = (float) Math.cos(a) * 34, by = -6 + (float) Math.sin(a) * 10;
+            float br = (1.8f + 1.6f * depth) * open;
+            p.circle(bx, by, br, Pen.rgba(0xbfefff, 0.75f * depth + 0.15f));
+            p.circle(bx - br * 0.3f, by - br * 0.3f, br * 0.34f, 0xffffffff);
+        }
+        c.restore();
+        LoachArt.swirl(p, tr, t, g.by, 0.3f + 0.7f * open, pk, true);
     }
 
     void wings(Hero d, Geom g, boolean dark) {
@@ -1149,9 +1182,9 @@ public final class HeroArt {
     // ---------- 化龙·聚气：被火烧得发烫 ----------
     private RadialGradient heatHalo, heatTint;
 
-    /** 身后的一团热浪：橙红的光晕随心跳鼓起来 */
+    /** 身后的一团热浪：暗金的光晕随心跳鼓起来 */
     void heatBack(Hero d, Geom g, float pu) {
-        if (heatHalo == null) heatHalo = Grad.radial(0, 0, 1, new int[]{0xddffa640, 0x88ff5a1e, 0x28e02a10, 0x00e02a10}, new float[]{0.2f, 0.5f, 0.82f, 1});
+        if (heatHalo == null) heatHalo = Grad.radial(0, 0, 1, new int[]{0xddffd060, 0x88c8881a, 0x40241804, 0x00241804}, new float[]{0.2f, 0.5f, 0.82f, 1});
         float beat = Math.max(0, (float) Math.sin(pu * 3 * TAU));
         float r = (30 + 52 * pu + 10 * beat * beat) * (0.92f + 0.08f * Bolt.hash((float) Math.floor(d.t * 40), 3.3f));
         float ga0 = p.ga;
@@ -1160,12 +1193,12 @@ public final class HeroArt {
         p.ga = ga0;
     }
 
-    /** 身体被烧红：从心口往外一圈圈烧成橙红，熔金的裂纹顺着手臂爬到指尖，临近爆发时整个烧到发白 */
+    /** 身体被龙气灌满：从心口往外一圈圈染成黑金，熔金的裂纹顺着手臂爬到指尖，临近爆发时整个烧到发白 */
     void heatFront(Hero d, Geom g, float pu) {
         Canvas c = p.c;
         float by = g.by;
         float flick = 0.7f + 0.3f * Bolt.hash((float) Math.floor(d.t * 30), 9.1f);
-        if (heatTint == null) heatTint = Grad.radial(0, 0, 1, new int[]{0xf0fff4c8, 0xe6ffa83a, 0xb8ff4a1a, 0x00ff4a1a}, new float[]{0, 0.4f, 0.8f, 1});
+        if (heatTint == null) heatTint = Grad.radial(0, 0, 1, new int[]{0xf0fff4c8, 0xe6e8ac2e, 0xc8503604, 0x00503604}, new float[]{0, 0.4f, 0.8f, 1});
         float spread = clamp((pu - 0.05f) / 0.8f, 0, 1);
         float R = 6 + 48 * (1 - (1 - spread) * (1 - spread));
         bodyShape(possClip, g, 0.8f, 4);
@@ -1181,12 +1214,12 @@ public final class HeroArt {
             if (prog > 0) vein(possPath, 0, by, tx * 0.96f, by + (ty - by) * 0.96f, i * 3.7f + 1, prog);
         }
         if (!possPath.isEmpty()) {
-            p.stroke(possPath, Pen.rgba(0xff5a14, 0.5f), 5f);
-            p.stroke(possPath, Pen.rgba(0xffc23a, 0.6f + 0.4f * flick), 2.2f);
+            p.stroke(possPath, Pen.rgba(0x6a4406, 0.6f), 5f);
+            p.stroke(possPath, Pen.rgba(0xffcf4a, 0.6f + 0.4f * flick), 2.2f);
             p.stroke(possPath, Pen.rgba(0xfff6d0, 0.7f + 0.3f * flick), 0.9f);
         }
         // 临近爆发：整个身子烧到发白
-        p.fill(possClip, Pen.rgba(0xff6a1e, 0.62f * spread));
+        p.fill(possClip, Pen.rgba(0xd8981e, 0.62f * spread));
         float white = clamp((pu - 0.78f) / 0.22f, 0, 1);
         if (white > 0) p.fill(possClip, Pen.rgba(0xfff2c8, 0.7f * white * white));
         c.restore();

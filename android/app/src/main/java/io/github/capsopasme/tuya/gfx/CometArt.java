@@ -97,14 +97,14 @@ final class CometArt {
             {2.9f, 0.0f, 0.55f, 0.78f, -0.3f, 0, 0},
     };
     private static final int[][] COLS_D = {
-            {0x00ff3a0a, 0x0eff3a0a, 0x09e02a06, 0x00c01c04},
-            {0x00ff4a0c, 0x1cff4a0c, 0x10ee340a, 0x00c01c04},
-            {0x00d8200a, 0x40e02c0a, 0x24c81e08, 0x00901004},
-            {0x40e8340a, 0x86f0440c, 0x48d02606, 0x00901004},
-            {0x00ffb040, 0xccffb040, 0x66ff6a18, 0x00e0400c},
-            {0x60ff7414, 0xa8ff7414, 0x5cff4a0c, 0x00d02406},
-            {0xe0ffb428, 0xffffb428, 0xb0ff7a18, 0x00e8400c},
-            {0xffffffff, 0xfffff6d8, 0xd8ffdc78, 0x00ff9a28},
+            {0x003a2806, 0x183a2806, 0x102a1c04, 0x001c1202},
+            {0x004a3408, 0x2a4a3408, 0x18342406, 0x00201604},
+            {0x00604008, 0x58604008, 0x30482e06, 0x00241804},
+            {0x40a87010, 0x86b87c14, 0x48845808, 0x00402804},
+            {0x00f0b838, 0xccf0b838, 0x66c08818, 0x00805808},
+            {0x60d89c1c, 0xa8d89c1c, 0x5cb07a12, 0x00704a06},
+            {0xe0ffcc44, 0xffffcc44, 0xb0e0a020, 0x00a06c0c},
+            {0xffffffff, 0xfffff6d8, 0xd8ffe490, 0x00e0b040},
     };
     /** 每一种尾迹的波动频率（沿尾迹 / 随时间） */
     private static final float[] WOB_A = {13, 34, 12}, WOB_T = {5, 21, 6.5f};
@@ -301,14 +301,23 @@ final class CometArt {
         if (!front || !active) return;
         // 瞳孔：和斗篷的彗星头一个路数——一团灼热的光
         if (eyeGlow == null)
-            eyeGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe6, 0xd8ffc85a, 0x60ff5a14, 0x00ff3a08}, new float[]{0, 0.16f, 0.48f, 1});
+            eyeGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe6, 0xd8ffd45a, 0x60b07c14, 0x00604004}, new float[]{0, 0.16f, 0.48f, 1});
         float tw = 0.85f + 0.15f * (float) Math.sin(now * 17);
         for (int pass = -1; pass <= 1; pass++) {
             float x = hx + pass * W;
             if (x < -40 || x > W + 40) continue;
             for (int s = -1; s <= 1; s += 2) {
                 float x0 = x + dragon.eyeX(s), y0 = hy + dragon.eyeY();
-                p.glowCircle(x0, y0, 17 * tw, eyeGlow, fade);
+                p.glowCircle(x0, y0, 19 * tw, eyeGlow, fade);
+                // 金色竖瞳：眼梢向外上挑，瞳孔一道黑缝——被它盯着的感觉
+                if (fade > 0.5f) {
+                    p.c.save();
+                    p.c.translate(x0, y0);
+                    p.c.rotate(s * -24);
+                    p.ovalFill(0, 0, 5.2f, 2.7f, 0xfffff0a8);
+                    p.ovalFill(0, 0, 1.0f, 2.5f, 0xff1c0e00);
+                    p.c.restore();
+                }
             }
         }
     }

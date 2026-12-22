@@ -179,6 +179,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     private void goScreen(int s, boolean quiet) {
         ui.go(s, quiet);
+        if (s != Ui.PLAY) sfx.stopRain();
         syncSensor();
         poke();
     }
@@ -255,7 +256,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         game.best = store.best;
         newBest = false;
         game.clearShots();
-        testRun = false;
+        testId = 0;
         tilt.snap();
         shownScore = 0;
         syncClock();
@@ -263,25 +264,33 @@ final class GameView extends View implements Choreographer.FrameCallback {
         goScreen(Ui.PLAY, false);
     }
 
-    /** 这一局是从"直达邪神 / 直达神木 / 直达灵鹿"进来的 */
-    private boolean testRun;
-    /** 测试局"再玩一次"时回到哪一个 */
-    private boolean testJade, testDeer;
+    /** 这一局是从哪个"直达"测试按钮进来的（0 = 正常开局）；"再玩一次"回到同一个 */
+    private int testId;
 
-    private void startJadeTest(boolean deer) {
+    private void startTest(int id) {
         startGame();
-        testRun = true;
-        testJade = true;
-        testDeer = deer;
-        if (deer) game.jumpToDeer();
-        else game.jumpToJade();
-    }
-
-    private void startBossTest() {
-        startGame();
-        testRun = true;
-        testJade = false;
-        game.jumpToBoss();
+        testId = id;
+        if (id == Ui.B_DRAGON || id == Ui.B_BLOOD) { // 站到画面中段再变身，转场不会贴着屏幕底边
+            game.dd.y = game.dd.prevY = game.camY + game.H * 0.6;
+            game.dd.vy = -300;
+        }
+        switch (id) {
+            case Ui.B_BOSS:
+                game.jumpToBoss();
+                break;
+            case Ui.B_JADE:
+                game.jumpToJade();
+                break;
+            case Ui.B_DEER:
+                game.jumpToDeer();
+                break;
+            case Ui.B_DRAGON:
+                game.debugGive(Entities.I_DRAGON);
+                break;
+            default:
+                game.debugGive(Entities.I_BLOOD);
+                break;
+        }
     }
 
     void pause() {
@@ -306,7 +315,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     void finishGame() {
         int score = game.score;
-        newBest = !testRun && store.addScore(score); // 直达 Boss 的测试局不上榜
+        newBest = testId == 0 && store.addScore(score); // 从"直达"进来的测试局不上榜
         game.best = store.best;
         game.clearShots();
         goScreen(Ui.OVER, false);
@@ -320,18 +329,15 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 startGame();
                 break;
             case Ui.B_AGAIN:
-                if (testRun && testJade) startJadeTest(testDeer);
-                else if (testRun) startBossTest();
+                if (testId != 0) startTest(testId);
                 else startGame();
                 break;
-            case Ui.B_JADE:
-                startJadeTest(false);
-                break;
-            case Ui.B_DEER:
-                startJadeTest(true);
-                break;
             case Ui.B_BOSS:
-                startBossTest();
+            case Ui.B_JADE:
+            case Ui.B_DEER:
+            case Ui.B_DRAGON:
+            case Ui.B_BLOOD:
+                startTest(id);
                 break;
             case Ui.B_SCORES:
                 goScreen(Ui.SCORES, false);
@@ -477,6 +483,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             }
             hap.end();
             game.nEvents = 0;
+            sfx.rain(game.theme == C.TH_RAIN && game.phase == Game.PLAY, dt);
             double d = game.score - shownScore;
             shownScore = Math.abs(d) < 0.5 ? game.score : shownScore + d * (1 - Math.exp(-dt * 16));
             if (game.phase == Game.OVER) {
@@ -938,9 +945,12 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "sea":
             case "sakura":
             case "neon":
+            case "rain":
+            case "desert":
                 fastForward(6);
                 game.theme = game.themeFrom = s.equals("night") ? C.TH_NIGHT : s.equals("snow") ? C.TH_SNOW : s.equals("space") ? C.TH_SPACE
-                        : s.equals("sea") ? C.TH_SEA : s.equals("sakura") ? C.TH_SAKURA : C.TH_NEON;
+                        : s.equals("sea") ? C.TH_SEA : s.equals("sakura") ? C.TH_SAKURA
+                        : s.equals("rain") ? C.TH_RAIN : s.equals("desert") ? C.TH_DESERT : C.TH_NEON;
                 break;
             case "lava":
                 // 岩浆末世刚进关：恐龙蛋在眼前，Boss 还没来

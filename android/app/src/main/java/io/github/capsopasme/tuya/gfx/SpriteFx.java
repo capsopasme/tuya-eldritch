@@ -3,6 +3,7 @@ package io.github.capsopasme.tuya.gfx;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
@@ -162,6 +163,11 @@ final class SpriteFx {
         }
         plain.setAlpha(Pen.clamp255(alpha));
         c.drawVertices(Canvas.VertexMode.TRIANGLES, mesh.length, mesh, 0, texs, 0, colors, 0, idx, 0, idx.length, plain);
+    }
+
+    /** 给不走着色器的 {@link #drawPlain} 整体换色（只影响这一个实例） */
+    void plainFilter(ColorFilter f) {
+        plain.setColorFilter(f);
     }
 
     /** colors：每个顶点一个颜色，乘在结果上（打光用），可为 null */

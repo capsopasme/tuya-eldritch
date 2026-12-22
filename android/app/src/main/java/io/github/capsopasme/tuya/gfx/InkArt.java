@@ -159,6 +159,48 @@ final class InkArt {
         c.restore();
     }
 
+    // ---------------------------------------------------------------- 单笔禅圆 / 螺旋墨笔（虫洞门用）
+
+    /** 以原点为圆心的一笔禅圆：从 a0 起笔走 span 弧度，留着缺口；三层墨叠出浓淡，外侧带几丝飞白 */
+    static void enso(Pen p, float r, float hw, float a0, float span, float seed, int col, float al) {
+        if (al <= 0.01f) return;
+        L1.rewind();
+        L2.rewind();
+        L3.rewind();
+        ringStroke(r, hw, a0, span, seed);
+        p.fill(L1, Pen.rgba(col, 0.5f * al));
+        p.fill(L2, Pen.rgba(col, 0.6f * al));
+        p.fill(L3, Pen.rgba(col, 0.85f * al));
+        Path d = DRY;
+        d.rewind();
+        for (int k = 0; k < 4; k++) {
+            float from = a0 + span * (0.12f + 0.23f * k);
+            float rr = r + hw * (k % 2 == 0 ? 1.2f : -1.15f) + 0.6f * k;
+            for (int j = 0; j <= 6; j++) {
+                float a = from + span * 0.03f * j;
+                float px = (float) Math.cos(a) * rr, py = (float) Math.sin(a) * rr;
+                if (j == 0) d.moveTo(px, py);
+                else d.lineTo(px, py);
+            }
+        }
+        p.stroke(d, Pen.rgba(col, 0.6f * al), 0.9f);
+    }
+
+    /** 以原点为中心的 n 条螺旋墨笔：内端半径 r0 细、外端半径 r1 粗，每条扫过 sweep 弧度 */
+    static void spiral(Pen p, int n, float r0, float r1, float th0, float sweep, float hw, int col, float al, boolean dry) {
+        if (al <= 0.01f) return;
+        L1.rewind();
+        L2.rewind();
+        L3.rewind();
+        DRY.rewind();
+        buildArm(r0, r1, th0, sweep, hw);
+        emitArms(n, true, dry);
+        p.fill(L1, Pen.rgba(col, 0.2f * al));
+        p.fill(L2, Pen.rgba(col, 0.3f * al));
+        p.fill(L3, Pen.rgba(col, 0.55f * al));
+        if (dry) p.stroke(DRY, Pen.rgba(col, 0.5f * al), 0.9f);
+    }
+
     // ---------------------------------------------------------------- 圆形漩涡
 
     /** 先算一条参考螺旋笔触放到 (PX, PY, NX, NY, HW)，之后旋转复用成 n 条 */
@@ -241,11 +283,11 @@ final class InkArt {
         float rot = (float) f.a0 + (float) f.spin * t * (1 + 1.6f * u);
         if (fade <= 0.01f || s <= 0.02f) return;
         float Rs = R * s;
-        // 配色：墨（血铠）或火（化龙，f.col != 0）。火焰版没有黑墨，一层层是 暗红 -> 橙 -> 金 -> 白热
+        // 配色：墨（血铠）或金焰（化龙，f.col != 0）。化龙版一层层是 黑金 -> 古铜 -> 熔金 -> 白热
         boolean fire = f.col != 0;
-        int w0 = fire ? 0x7a1400 : 0x16020a, w1 = fire ? 0xc0380a : 0x3a0610, w2 = fire ? 0xff6a1e : 0x6a0a16;
-        int a1c = fire ? 0xd0380a : 0x3a0610, a2c = fire ? 0xff5a14 : 0x2a0510, a3c = fire ? 0xff8a2a : 0x16020a;
-        int f1 = fire ? 0xff4a14 : 0x16020a, f2 = fire ? 0xff8a2a : 0x16020a, f3 = fire ? 0xffd04a : 0x16020a;
+        int w0 = fire ? 0x1c1204 : 0x16020a, w1 = fire ? 0x7a5008 : 0x3a0610, w2 = fire ? 0xd99a22 : 0x6a0a16;
+        int a1c = fire ? 0x5a3c08 : 0x3a0610, a2c = fire ? 0xb8801a : 0x2a0510, a3c = fire ? 0xe8b23a : 0x16020a;
+        int f1 = fire ? 0x3a2804 : 0x16020a, f2 = fire ? 0xc88e1e : 0x16020a, f3 = fire ? 0xffd860 : 0x16020a;
         float aw = fire ? 1.35f : 1;
         Canvas c = p.c;
         c.save();
@@ -288,7 +330,7 @@ final class InkArt {
             p.fill(L1, Pen.rgba(f1, 0.3f * aw * fade));
             p.fill(L2, Pen.rgba(f2, 0.4f * aw * fade));
             p.fill(L3, Pen.rgba(f3, 0.62f * fade));
-            p.stroke(DRY, Pen.rgba(fire ? 0xffc23a : 0x16020a, 0.55f * fade), 1.1f);
+            p.stroke(DRY, Pen.rgba(fire ? 0xf0c04a : 0x16020a, 0.55f * fade), 1.1f);
             // ⑤ 点睛的朱红细笔：三条，盘在浓墨外侧
             L1.rewind();
             L3.rewind();
@@ -301,7 +343,7 @@ final class InkArt {
                 float q = frac(k * 0.37f + 0.1f);
                 float a = rot * (1.5f + (k % 3) * 0.3f) * ((k & 1) == 0 ? 1 : -1) + k * 2.399f;
                 float r = Rs * (0.3f + 0.85f * q);
-                p.circle((float) Math.cos(a) * r, (float) Math.sin(a) * r, (0.9f + (k % 3) * 0.8f) * Math.max(0.4f, s), Pen.rgba(fire ? (k % 3 == 0 ? 0xfff2a0 : 0xff7a1e) : (k % 5 == 0 ? 0x8a1424 : 0x16020a), 0.8f * fade));
+                p.circle((float) Math.cos(a) * r, (float) Math.sin(a) * r, (0.9f + (k % 3) * 0.8f) * Math.max(0.4f, s), Pen.rgba(fire ? (k % 3 == 0 ? 0xfff2b8 : 0xd8981e) : (k % 5 == 0 ? 0x8a1424 : 0x16020a), 0.8f * fade));
             }
         }
         c.restore();

@@ -18,7 +18,7 @@ public final class Fx {
             SPLAT = 23, // 水墨泼溅：(x, y) 中心，R = 飞溅半径，n = 主墨滴数，ph = 种子，col = 墨色
             SEAL = 24; // 法阵闪现：(x, y) 中心，r = 半径，vr = 扩散速度，spin = 转速，col = 主色，col2 = 副色
     // 粒子形状
-    public static final int S_DOT = 0, S_STAR = 1, S_FIRE = 2, S_HEART = 3, S_LEAF = 4, S_SHARD = 5;
+    public static final int S_DOT = 0, S_STAR = 1, S_FIRE = 2, S_HEART = 3, S_LEAF = 4, S_SHARD = 5, S_GOLD = 6;
 
     public int k;
     public double x, y, vx, vy, r, life, max, delay;
