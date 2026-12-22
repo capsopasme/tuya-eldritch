@@ -1848,7 +1848,7 @@ final class ThemeArt {
     private static LinearGradient goldG;
 
     /** 悬浮的水晶球：金色底座托着一个小世界，里面就是吃到以后会变成的场景；(x, y) 是平台顶边 */
-    void orbItem(float x, float y, int th, float t) {
+    private void orbGrads() {
         build();
         if (orbG == null) {
             orbG = new RadialGradient[C.THEMES];
@@ -1859,6 +1859,25 @@ final class ThemeArt {
             for (int i = 0; i < C.THEMES; i++) orbG[i] = Grad.radial(0, 0.35f, 1.35f, col[i], new float[]{0, 0.5f, 1});
             goldG = Grad.linear(0, -6, 0, 2, 0xffffe28a, 0xffc8861e);
         }
+    }
+
+    /** 虫洞门的洞芯：以原点为心、r 为半径的一小片“那边” */
+    void gateWorld(float r, int th, float t, float ga) {
+        orbGrads();
+        Canvas c = p.c;
+        float ga0 = p.ga;
+        p.ga = ga;
+        c.save();
+        c.scale(r, r);
+        p.fillShader(unitCircle, orbG[th], 1);
+        c.clipPath(unitCircle);
+        orbScene(th, t);
+        c.restore();
+        p.ga = ga0;
+    }
+
+    void orbItem(float x, float y, int th, float t) {
+        orbGrads();
         Canvas c = p.c;
         float bob = (float) Math.sin(t * 2.4f + x * 0.05f) * 2.4f;
         float cy = y - 19 + bob;

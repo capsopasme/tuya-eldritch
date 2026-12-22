@@ -126,7 +126,7 @@ public final class Game {
     // 倒霉蘑菇：生效的 C.DOOM_T 秒内，落脚的平台踩一下就碎。doomLeftT = 剩余秒数，doomT = HUD 动画计时
     public boolean doom;
     public double doomLeftT, doomT = 99;
-    double breathCd, roarCd, zapCd, stopCd, novaT, smashCd, outT;
+    double zapCd, stopCd, novaT, smashCd, outT;
     /** 血遁转场：当前的时间流速（1 = 正常，< 1 = 慢动作）；slowAfter = 散去后还剩多少真实秒的慢动作；bloodOut = 散去转场已开始 */
     /** 全屏涟漪（画面用）：最多同时三圈。rippleT = 已经过去的真实秒数；圆心是屏幕坐标 */
     public static final int RIPPLES = 3;
@@ -185,6 +185,8 @@ public final class Game {
     public final Warp warp = new Warp();
     /** 这一局开过几个虫洞、穿过了几次 */
     public int warpOpens, warps;
+    /** 开出过几扇 Boss 门、进去过几次（测试用） */
+    public int gateOpens, gates;
     /** 血遁连击：这一次血遁劈碎了多少东西；comboT = 上一次加连击后的秒数（HUD 动画用） */
     public int combo;
     public double comboT = 99;
@@ -283,7 +285,7 @@ public final class Game {
         cometN = 0;
         cometNew = -1;
         cometKind = 0;
-        breathCd = roarCd = zapCd = 0;
+        zapCd = 0;
         chestT = 99;
         hitStop = stopCd = novaT = smashCd = outT = 0;
         timeScale = 1;
@@ -325,6 +327,7 @@ public final class Game {
         meteorReward = false;
         meteorAfterBurn = false;
         warp.reset();
+        gateOpens = gates = 0;
         warps = warpOpens = 0;
         dd.warp = 0;
         clearLavaSkills();
@@ -566,17 +569,17 @@ public final class Game {
             if (type == P_NORMAL || type == P_MOVING) jade.stock(this, p);
             jade.row(this, y);
         } else if (gazeT < 0 && !flying(dd.state) && (type == P_NORMAL || type == P_MOVING) && sc >= nextOrbAt) {
-            // 幻境水晶球：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；非网格图时定期穿插返回网格图的球）
+            // 幻境水晶球（轮到末世 / 神木时是一扇虫洞门）：按分数间隔放在主路线上（凝视彩蛋演出期间、飞行期间都不刷新；非网格图时定期穿插返回网格图的球）
             nextOrbAt = sc + rand(C.ORB_GAP_MIN, C.ORB_GAP_MAX);
-            p.item = newItem(I_ORB, 0);
             orbSinceLava++;
             orbSinceJade++;
             int orbArg;
             if (orbSinceLava >= (lavaSeen ? C.LAVA_EVERY : C.LAVA_FIRST)) {
                 orbArg = C.TH_LAVA;
+                orbSinceLava -= C.GATE_AGAIN; // 门可以绕开：没进去就过几个球再开一扇（进了末世才清零）
             } else if (orbSinceJade >= (jadeSeen ? C.JADE_EVERY : C.JADE_FIRST)) {
                 orbArg = C.TH_JADE;
-                orbSinceJade -= 3; // 错过了也不要紧：隔两个别的球再给一次（进了神木才清零）
+                orbSinceJade -= C.GATE_AGAIN; // 同上（进了神木才清零）
             } else if (theme != C.TH_PAPER && ++orbSincePaper >= C.PAPER_EVERY) {
                 orbArg = C.TH_PAPER;
                 orbSincePaper = 0;
@@ -584,7 +587,14 @@ public final class Game {
                 orbArg = peekTheme();
                 if (orbArg == C.TH_PAPER) orbSincePaper = 0;
             }
-            p.item.arg = orbArg;
+            if (bossMap(orbArg)) {
+                // 两张 Boss 图不放水晶球，开一扇虫洞：悬在主路线对侧的半空，想进就自己跳进去，不想进绕开就是
+                warp.gate(this, x < W / 2 ? W - 50 : 50, y - 62, orbArg);
+                lastHazardY = Math.min(lastHazardY, y - 62); // 门边上不摆怪物和黑洞
+            } else {
+                p.item = newItem(I_ORB, 0);
+                p.item.arg = orbArg;
+            }
         } else if (type == P_NORMAL || type == P_MOVING) {
             double r2 = rng.next();
             double pdr, pbl, pc, pd, pw, pch, pl, pk, pdm, pj, pp, pt, ps, pme;
@@ -1074,6 +1084,7 @@ public final class Game {
                 double ph = d.stateT * C.OCTO_STROKE_W / TAU, before = (d.stateT - dt) * C.OCTO_STROKE_W / TAU;
                 if (left > 0.25 && Math.floor(ph - 0.08) != Math.floor(before - 0.08)) octoKick(d);
             }
+            if (dragon && left > 0) tv *= lerp(1, DragonWing.thrust(d.wingPh), clamp(left / ramp, 0, 1));
             if (dragon && d.stateT < C.DRAGON_BURST) tv = -14; // 聚气：定住（只留一丝悬浮）
             else if (dragon && d.stateT < C.DRAGON_HOVER) tv = -160;
             if (blood && d.stateT < C.BLOOD_BURST) tv = -14; // 定住（只留一丝悬浮）
@@ -1083,10 +1094,13 @@ public final class Game {
             d.y += d.vy * dt;
             whirT -= dt;
             if (octo) whirT = 1; // 章鱼的水声跟着划水节奏走（octoKick）
-            if (dragon && d.stateT < C.DRAGON_BURST) whirT = 0.3; // 聚气阶段没有扇翅声
+            if (dragon) {
+                whirT = 1; // 飞龙的扇翅声不按固定间隔放，跟着翅膀真正压下去的那一刻走（wingBeat）
+                wingBeat(dt, left);
+            }
             if (whirT <= 0) {
-                whirT = dragon ? 0.26 : blood ? 0.3 : cloak ? 0.34 : dark ? 0.17 : wings ? 0.2 : octo ? 0.22 : 0.16;
-                sfx(prop ? Snd.PROP : dragon ? Snd.DRAGONFLAP : blood ? Snd.THUNDER : cloak ? Snd.WHOOSH : dark ? Snd.DARKFLAP : wings ? Snd.FLAP
+                whirT = blood ? 0.3 : cloak ? 0.34 : dark ? 0.17 : wings ? 0.2 : octo ? 0.22 : 0.16;
+                sfx(prop ? Snd.PROP : blood ? Snd.THUNDER : cloak ? Snd.WHOOSH : dark ? Snd.DARKFLAP : wings ? Snd.FLAP
                         : octo ? Snd.OCTOJET : Snd.JET);
             }
             if (wings || octo) ghostT = Math.max(ghostT, 0.05);
@@ -1101,15 +1115,13 @@ public final class Game {
                     sfx(Snd.DRAGON);
                     boss.kill(this, Boss.KILL_DRAGON);
                 }
-                if (dragonPopped) dragonBreath(dt, left);
                 if (!dragonOut && left <= C.DRAGON_OUT_T) {
-                    // 退场收势：慢动作里翅膀越拍越慢、龙息熄灭，龙身一边冷却一边散成火星
+                    // 退场收势：慢动作里翅膀越拍越慢、瞳光合拢，龙身一边冷却一边散成火星
                     dragonOut = true;
                     outT = 0;
                     dragonOutFx();
                     sfx(Snd.DRAGON_OUT);
                 }
-                if (dragonOut && left > 0) dragonOutStep(dt, left);
             }
             if (blood) {
                 if (d.stateT >= C.BLOOD_BURST && d.stateT - dt < C.BLOOD_BURST) ripple(d.x, d.y - CENTER - camY, 0xff2a58); // 墨爆
@@ -1938,14 +1950,14 @@ public final class Game {
     public final double[] cometXu = new double[COMET_N], cometY = new double[COMET_N], cometVx = new double[COMET_N],
             cometVy = new double[COMET_N], cometT = new double[COMET_N];
     public int cometNew = -1, cometN;
-    /** 尾迹是哪一种：0 = 暗夜斗篷（水墨），1 = 暗红血铠（血色雷光） */
+    /** 尾迹是哪一种：0 = 暗夜斗篷（水墨），1 = 暗红血铠（血色雷光），2 = 飞龙的双瞳尾迹 */
     public int cometKind;
     /** 最新一个记录点对应的真实（折返后的）x，斗篷结束后尾迹靠它定位 */
     public double cometRawX;
 
     void recordComet() {
         Hero d = dd;
-        if (!comet(d.state)) return;
+        if (!comet(d.state) && (d.state != DRAGON || d.stateT < C.DRAGON_BURST)) return;
         double xu;
         if (cometN == 0) {
             xu = d.x;
@@ -2308,32 +2320,20 @@ public final class Game {
         shockwave(x, y, 700, 5, 0xffc23a, 1, 0.52, 0.05);
         shockwave(x, y, 520, 2.5, 0xffffff, 1, 0.46, 0.1);
         glow(x, y, 180, 0xff6a2a, 0.45, 0);
-        rays(x, y, 24, 0, (TAU * 23) / 24, 190, 4.6, 0xff7a2a, 0.5, 0);
-        for (int i = 0; i < 12; i++) {
-            Fx f = newFx(Fx.PUFF);
-            double a = rnd() * TAU;
-            f.x = x + Math.cos(a) * 12;
-            f.y = y + Math.sin(a) * 12;
-            f.vx = Math.cos(a) * (90 + rnd() * 120);
-            f.vy = Math.sin(a) * (90 + rnd() * 120);
-            f.r = 7 + rnd() * 6;
-            f.life = f.max = 0.7 + rnd() * 0.3;
-            fx.add(f);
-        }
         // 火星聚形：龙身散成的火星从四周聚回心口，小海星从里面“蹦”出来
-        for (int i = 0; i < 26; i++) {
+        for (int i = 0; i < 12; i++) {
             double a = rnd() * TAU, r = 70 + rnd() * 90, life = 0.3 + rnd() * 0.12;
             part(i % 4 == 0 ? Fx.S_STAR : Fx.S_FIRE, x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.cos(a) * r / life, -Math.sin(a) * r / life,
                     0, 0, 2.6 + rnd() * 2.4, 8, EMBER[(int) (rnd() * 4)], life);
         }
-        burst(x, y, 24, 0, 0, TAU, 200, 600, 400, 1.4, 4, 8, 0.6, 1.1, 20, SH_FD, FIRE_COLS);
+        burst(x, y, 10, 0, 0, TAU, 200, 600, 400, 1.4, 2, 4, 0.5, 0.9, 20, SH_FIRE, FIRE_COLS);
         shake = Math.max(shake, 12);
         flash = Math.max(flash, 0.45);
         flashCol = 0xff8a3a;
         roarBlast(x, y);
     }
 
-    /** 化龙·退场收势开始：几圈暗橙的火环往外慢慢扩开，龙息熄灭 */
+    /** 化龙·退场收势开始：几圈暗橙的火环往外慢慢扩开 */
     void dragonOutFx() {
         Hero d = dd;
         double x = d.x, y = d.y - CENTER - 10;
@@ -2342,139 +2342,42 @@ public final class Game {
         glow(x, y, 150, 0xff5a1e, 0.4, 0);
     }
 
-    /** 退场收势期间每隔一小会儿：龙身上（脊背、翅膀）飘下火星和烧红的灰，越到后面越多——龙在一点点散掉 */
-    private void dragonOutStep(double dt, double left) {
-        outT -= dt;
-        if (outT > 0) return;
-        outT = 0.05;
+    /**
+     * 飞龙的扇翼：相位逐步积分（节奏随速度变化时也不会跳拍），画面、音效、震动、风压共用这一个相位。
+     * 聚气时双翼缓缓举起蓄力；破身而出后第一下最猛，之后每压一次翼，龙往前猛蹿一截、屏幕跟着一沉。
+     */
+    private void wingBeat(double dt, double left) {
         Hero d = dd;
-        double k = 1 - left / C.DRAGON_OUT_T;
-        int n = 2 + (int) (k * 5);
-        for (int i = 0; i < n; i++) {
-            double wing = rnd() < 0.55 ? (rnd() < 0.5 ? -1 : 1) : 0;
-            double px = d.x + (wing != 0 ? wing * (30 + rnd() * 120) : (rnd() - 0.5) * 36);
-            double py = d.y + (wing != 0 ? -50 + rnd() * 80 : -100 + rnd() * 200);
-            part(rnd() < 0.2 ? Fx.S_STAR : rnd() < 0.5 ? Fx.S_FIRE : Fx.S_DOT, px, py, (rnd() - 0.5) * 70, d.vy * 0.4 + 30 + rnd() * 80, 160, 0.4,
-                    2 + rnd() * 2.4, (rnd() - 0.5) * 12, EMBER[(int) (rnd() * EMBER.length)], 0.5 + rnd() * 0.4);
+        if (d.stateT < C.DRAGON_BURST) {
+            d.wingPh = lerp(0.9, DragonWing.PH_TOP - 0.2, clamp(d.stateT / C.DRAGON_BURST, 0, 1));
+            return;
         }
-        glow(d.x, d.y - CENTER, 80 + 60 * k, 0xff5a1e, 0.14, 0);
-    }
-
-    /** 飞龙飞行中：自动朝前方（含屏幕外上方）的怪物 / 黑洞吐龙息火球，时不时一声龙吼的冲击环 */
-    void dragonBreath(double dt, double left) {
-        Hero d = dd;
-        breathCd -= dt;
-        roarCd -= dt;
-        double mx = d.x, my = d.y + C.DRAGON_MOUTH_Y + 8; // 龙嘴
-        if (roarCd <= 0 && left > 1) {
-            roarCd = C.DRAGON_ROAR_T;
-            shockwave(mx, my + 30, 520, 4, 0xff7a2a, 1, 0.42, 0);
-            shockwave(mx, my + 30, 400, 2, 0xffe36a, 1, 0.36, 0.05);
-        }
-        if (breathCd > 0) return;
-        Object target = null;
-        double tx = 0, ty = 0, best = 1e9;
-        for (int i = 0; i < monsters.size(); i++) {
-            Monster m = monsters.get(i);
-            if (m.dead || m.y > my || m.y < my - 520) continue;
-            double dd0 = my - m.y + Math.abs(wrapDx(m.x, mx)) * 0.5;
-            if (dd0 < best) {
-                best = dd0;
-                target = m;
-                tx = m.x;
-                ty = m.y;
-            }
-        }
-        for (int i = 0; i < holes.size(); i++) {
-            Hole h = holes.get(i);
-            if (h.y > my || h.y < my - 520) continue;
-            double dd0 = my - h.y + Math.abs(wrapDx(h.x, mx)) * 0.5;
-            if (dd0 < best) {
-                best = dd0;
-                target = h;
-                tx = h.x;
-                ty = h.y;
-            }
-        }
-        if (target == null) return;
-        breathCd = C.DRAGON_BREATH_CD;
-        // 在世界坐标里直线飞向目标，速度比飞龙自己再快 1800
-        double sp = 1800 + Math.abs(d.vy);
-        double ax = wrapDx(tx, mx), ay = ty - my;
-        double len = Math.max(1, C.hyp(ax, ay));
-        Bullet b = newBullet();
-        b.fire = true;
-        b.x = b.px = mx;
-        b.y = b.py = my;
-        b.vx = ax / len * sp;
-        b.vy = ay / len * sp;
-        b.life = 0.6;
-        bullets.add(b);
-        glow(mx, my, 30, 0xffb04a, 0.12, 0);
-        sfx(Snd.FIREBALL);
-    }
-
-    /** 飞龙的持续特效：嘴里喷出的火舌、翅尖甩出的火星、尾巴拖着的火焰 */
-    /** 咆哮的强度 0..1（画面里的龙嘴也按同一个公式张合，喷火 / 冲击波都和它对拍）：每个周期开头迅速到峰值再收回，最后一秒不再咆哮 */
-    public static double dragonRoar(double st, double left) {
-        double s = st - C.DRAGON_BURST; // 破身而出的那一刻是第一次咆哮
-        if (s < -C.DRAGON_ROAR_LEAD) return 0;
-        double ph = (s + C.DRAGON_ROAR_LEAD) % C.DRAGON_ROAR_T;
-        double r = ph < 0.18 ? ph / 0.18 : Math.exp(-(ph - 0.18) * 5.2);
-        return r * clamp(left, 0, 1);
+        double before = d.wingPh;
+        d.wingPh = before + dt * DragonWing.speed(d.stateT, left);
+        if (DragonWing.crossed(before, d.wingPh, DragonWing.PH_TOP + 0.35)) sfx(Snd.DRAGONFLAP);
+        if (!DragonWing.crossed(before, d.wingPh, DragonWing.PH_POWER) || left < 0.5) return;
+        boolean first = d.stateT < C.DRAGON_BURST + 0.7;
+        shake = Math.max(shake, first ? 9 : 4.2);
     }
 
     private final float[] wingPt = new float[2];
-    /** 贴图龙三个翼尖（摊平时：离中线的距离、纵向位置、翅膀权重），翼尖火星从这里甩出去 */
-    private static final float[] TIP_AX = {125f, 128f, 122f}, TIP_BY = {-75.6f, 39.6f, 86.4f}, TIP_WW = {1f, 1f, 0.72f};
 
+    /** 飞龙的持续特效：翅尖甩出的火星（尾焰在原画里） */
     void dragonTrail(double dt) {
         Hero d = dd;
-        double t = d.t;
-        // 嘴里的火星：平时只有零星几点，咆哮的时候呈扇形一大蓬喷出去
-        double roar = dragonRoar(d.stateT, C.DRAGON_T - d.stateT);
-        int nm = roar > 0.25 ? 3 : rnd() < 0.3 ? 1 : 0;
-        for (int i = 0; i < nm && fx.size() < 340; i++) {
-            double a = (rnd() - 0.5) * (0.5 + 1.1 * roar), sp = 180 + (200 + 520 * roar) * rnd();
-            Fx f = newFx(rnd() < 0.3 ? Fx.PART : Fx.FIRE);
-            f.shape = Fx.S_STAR;
-            f.col = EMBER[(int) (rnd() * EMBER.length)];
-            f.drag = 1.4;
-            f.vr = (rnd() - 0.5) * 14;
-            f.x = d.x + (rnd() - 0.5) * 6;
-            f.y = d.y + C.DRAGON_MOUTH_Y + 4;
-            f.vx = d.vx * 0.6 + Math.sin(a) * sp;
-            f.vy = d.vy - Math.cos(a) * sp;
-            f.r = f.k == Fx.PART ? 1.8 + rnd() * 2.2 : 2 + rnd() * 2 + 2 * roar;
-            f.life = 0.14 + rnd() * 0.14 + 0.1 * roar;
-            addFx(f);
-        }
         trailT -= dt;
         if (trailT > 0 || fx.size() > 330) return;
         trailT = 0.018;
-        // 尾巴尖的火焰（尾巴左右摆，和画面里的摆动大致同步）
-        double tailX = d.x + DragonWing.tailSway((float) t, 7f, (float) clamp(d.vx / 450, -1, 1), 0.2f);
-        for (int k = 0; k < 2; k++) {
-            Fx f = newFx(Fx.FIRE);
-            f.x = tailX + (rnd() - 0.5) * 8;
-            f.y = d.y + C.DRAGON_TAIL_Y - 8;
-            f.vx = (rnd() - 0.5) * 60;
-            f.vy = d.vy + 420 + rnd() * 300;
-            f.r = (4 + rnd() * 2.5) * (k == 0 ? 1 : 0.7);
-            f.life = 0.3 + rnd() * 0.2;
-            addFx(f);
-        }
         // 翅尖甩出的火星（精确对齐 3D 骨骼翼尖与侧倾角）
         int s = rnd() < 0.5 ? -1 : 1;
-        float ph = (float) (t * DragonWing.speed(C.DRAGON_T - d.stateT) + roar * 0.55);
-        float pw = DragonWing.spritePower(ph);
+        float ph = (float) d.wingPh, pw = DragonWing.power(ph - 0.6f);
         if (rnd() < 0.25 + 0.75 * pw) {
             int tip = (int) (rnd() * 4);
             float bank = (float) clamp(d.vx / 450, -1, 1);
             DragonWing.tipPoint(s, tip, ph, bank, wingPt);
             double tx = d.x + wingPt[0], ty = d.y + DragonWing.bob(ph) + wingPt[1];
-            part(rnd() < 0.3 ? Fx.S_STAR : rnd() < 0.5 ? Fx.S_FIRE : Fx.S_DOT, tx, ty,
-                    s * (30 + rnd() * 70 + 90 * pw), d.vy + 500 + rnd() * 400, 0, 1.4, 2.2 + rnd() * 2.4, (rnd() - 0.5) * 14,
+            part(Fx.S_FIRE, tx, ty,
+                    s * (30 + rnd() * 70 + 90 * pw), d.vy + 500 + rnd() * 400, 0, 1.4, 0.8 + rnd() * 1.0, (rnd() - 0.5) * 14,
                     EMBER[(int) (rnd() * EMBER.length)], 0.4 + rnd() * 0.35);
         }
     }
@@ -2849,10 +2752,9 @@ public final class Game {
         double x = d.x, y = d.y - CENTER;
         inkRing(x, y, 420, 5, 0xb01c30, 1, 0.4, 0);
         inkRing(x, y, 260, 2.4, 0xe0405a, 1, 0.34, 0.06);
-        glow(x, y, 130, 0x5a0a18, 0.3, 0);
     }
 
-    /** 收势期间每隔一小会儿：烧红的粉末从四周被吸回光遁头（跟着头走），头边上窜起暗红电弧，一明一暗像心跳 */
+    /** 收势期间头边上偶尔窜起一道暗红电弧（化血归心由画面那边的 BloodArt / Motes 画） */
     private void bloodOutStep(double dt, double left) {
         outT -= dt;
         if (outT > 0) return;
@@ -2860,9 +2762,7 @@ public final class Game {
         Hero d = dd;
         double x = d.x, y = d.y - CENTER;
         double k = 1 - left / C.BLOOD_OUT_T; // 0..1
-        dust(x, y, 150 + 60 * k, 150 + 60 * k, 20, true, 2.2, d.vy * 0.85, 0, 0.42, x, y, 0, 0, true);
-        glow(x, y, 70 + 70 * k, 0x8a1424, 0.15, 0);
-        int nb = 1 + (int) (k * 3);
+        int nb = rnd() < 0.35 + 0.5 * k ? 1 : 0;
         for (int i = 0; i < nb; i++) {
             double a = rnd() * TAU, r = 46 + rnd() * 70;
             bolt(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.85, 1.4, 0.08 + rnd() * 0.06, 0);
@@ -3330,6 +3230,8 @@ public final class Game {
             cometKind = type == I_BLOOD ? 1 : 0;
         }
         if (type == I_DRAGON) {
+            cometN = 0;
+            cometKind = 2;
             dragonPopped = dragonOut = false;
             slowAfter = 0;
             outT = 0;
@@ -3349,8 +3251,7 @@ public final class Game {
         if (type == I_DARK) d.spinDir = d.vx < -20 ? -1 : d.vx > 20 ? 1 : (d.facing != 0 ? d.facing : 1);
         whirT = 0.3;
         trailT = 0;
-        breathCd = 0.12;
-        roarCd = C.DRAGON_BURST + C.DRAGON_ROAR_T - C.DRAGON_ROAR_LEAD;
+        d.wingPh = 0.9;
         itemFx(type, d.x, d.y - CENTER);
         if (type == I_DRAGON || type == I_BLOOD) ripple(d.x, d.y - CENTER - camY, type == I_DRAGON ? 0xff8a30 : 0xff2a58);
         sfx(type == I_DRAGON ? Snd.DRAGON_CHARGE : type == I_BLOOD ? Snd.BLOOD : type == I_CLOAK ? Snd.CLOAK : type == I_DARK ? Snd.DARKWINGS : type == I_WINGS ? Snd.WINGS : Snd.PICKUP);
@@ -3386,6 +3287,12 @@ public final class Game {
                 p.item = null;
                 any = true;
             }
+        }
+        if (warp.isGate()) { // Boss 门也一样：飞过去看都看不清，收起来，落地后重新开
+            if (warp.dest == C.TH_LAVA) orbSinceLava += C.GATE_AGAIN;
+            else orbSinceJade += C.GATE_AGAIN;
+            warp.on = false;
+            any = true;
         }
         if (any) nextOrbAt = Math.min(nextOrbAt, 0);
     }
@@ -3899,6 +3806,10 @@ public final class Game {
         return themeBag[themeBagN - 1];
     }
 
+    static boolean bossMap(int th) {
+        return th == C.TH_LAVA || th == C.TH_JADE;
+    }
+
     /** 打开水晶球：从它的位置扩开一圈光波，扫过的地方换成新场景。want = 球里装着的场景 */
     void openOrb(double x, double y, int want) {
         if (themeT < themeBusyT() || theme == C.TH_LAVA || theme == C.TH_JADE || gazeFearT >= 0) {
@@ -3914,6 +3825,7 @@ public final class Game {
     void changeTheme(double x, double y, int next) {
         if (next == C.TH_LAVA && theme != C.TH_LAVA) lavaBackTheme = theme;
         if (jade.on && next != C.TH_JADE) jade.end(this);
+        if (warp.isGate() && !warp.sucking()) warp.on = false; // 换到别的图，原来那扇门就不在了
         burning = false;
         themeDur = C.THEME_T;
         themeSlow = dd.state == NORMAL;
@@ -3995,6 +3907,34 @@ public final class Game {
         shake = Math.max(shake, 12);
         burst(sx, sy + camY, 28, 0, 0, TAU, 160, 520, 60, 2.2, 3, 6, 0.5, 1.0, 10, SH_SSD, THEME_COLS[next]);
         sfx(Snd.BLINK_LAND);
+    }
+
+    /** 从半空的虫洞门进 Boss 图 */
+    void gateJump(double sx, double sy, int dest) {
+        Hero d = dd;
+        gates++;
+        d.x = sx;
+        d.y = camY + sy + CENTER;
+        d.vx = 0;
+        d.vy = -C.JUMP_V * 1.1;
+        d.inv = Math.max(d.inv, 1.6);
+        d.state = NORMAL;
+        d.stateT = 0;
+        changeTheme(sx, sy + camY, dest);
+        flash = Math.max(flash, 0.7);
+        flashCol = 0xffffff;
+        shake = Math.max(shake, 12);
+        sfx(Snd.BLINK_LAND);
+    }
+
+    /** 这会儿能不能进门：换场没演完、眼睛正在受惊时先不收人 */
+    boolean gateReady() {
+        return themeT >= themeBusyT() && gazeFearT < 0 && !bossMap(theme);
+    }
+
+    /** 内测 / CI：在主角前方开一扇 Boss 门 */
+    public void debugGate(int dest) {
+        warp.gate(this, dd.x < W / 2 ? W - 60 : 60, camY + H * 0.36, dest);
     }
 
     /** 虫洞那头的地图：除了末世、神木、此刻的地图和进 Boss 之前的那张，随便一张 */
@@ -4436,7 +4376,7 @@ public final class Game {
             gazeFearT = -1;
             gazeCd -= dt;
             // 到点了也要等场上没有水晶球（已经摆在前面的球得先被拿走 / 滑出屏幕），彩蛋期间画面里不能有球
-            if (gazeCd <= 0 && !hasItem(I_ORB)) {
+            if (gazeCd <= 0 && !hasItem(I_ORB) && !warp.isGate()) {
                 gazeT = 0;
                 sfx(Snd.GAZE);
             }
@@ -5417,19 +5357,21 @@ public final class Game {
         double cy = d.y - CENTER;
         boolean dragon = d.state == DRAGON;
         double R = dragon ? 54 : (d.state == DARKWINGS ? 34 : d.state == CLOAK ? 32 : d.state == BLOOD ? 46 : 30) * HS;
+        double RX = dragon ? C.DRAGON_REACH : R; // 飞龙双翼横扫整个屏幕，扫到就碎
         if (dragon) cy -= 10;
         for (int i = 0; i < monsters.size(); i++) {
             Monster m = monsters.get(i);
             if (m.dead) continue;
             double dx = wrapDx(d.x, m.x);
-            if (Math.abs(dx) < m.w / 2 + R && Math.abs(cy - m.y) < m.h / 2 + R + (dragon ? 40 : 0)) {
+            if (Math.abs(dx) < m.w / 2 + RX && Math.abs(cy - m.y) < m.h / 2 + R + (dragon ? 40 : 0)) {
                 if (d.state == BLOOD) {
                     powderMonster(m);
                 } else {
                     killMonster(m);
                     m.vy = -520;
                     m.vx = (dx >= 0 ? -1 : 1) * rand(120, 220);
-                    smashFx(m.x, m.y);
+                    if (dragon) dragonBlastFx(m.x, m.y, 0);
+                    else smashFx(m.x, m.y);
                 }
                 sfx(Snd.SMASH);
             }
@@ -5439,7 +5381,7 @@ public final class Game {
             double dx = wrapDx(d.x, h.x);
             double dy = cy - h.y;
             double rr = h.r + R;
-            if (dx * dx + dy * dy < rr * rr) {
+            if (dragon ? Math.abs(dx) < h.r + RX && Math.abs(dy) < rr : dx * dx + dy * dy < rr * rr) {
                 holePool.add(holes.remove(i));
                 if (d.state == BLOOD) powderHole(h);
                 else smashFx(h.x, h.y);

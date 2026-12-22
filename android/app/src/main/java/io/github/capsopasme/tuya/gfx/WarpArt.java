@@ -44,7 +44,7 @@ final class WarpArt {
     private final Paint add = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), shade = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path bright = new Path(), dim = new Path(), halo = new Path(), sparks = new Path();
     private final RectF r = new RectF();
-    private RadialGradient lens, core, glowJ, glowL, flashG, diskJ, diskL;
+    private RadialGradient lens, core, glowJ, glowL, glowH, flashG, diskJ, diskL, diskH, rimG;
 
     WarpArt() {
         add.setStyle(Paint.Style.STROKE);
@@ -62,6 +62,9 @@ final class WarpArt {
         glowL = Grad.radial(0, 0, 1, new int[]{0x66ffb0e0, 0x33ff3a8a, 0x106a2ad8, 0x006a2ad8}, new float[]{0, 0.3f, 0.65f, 1});
         diskJ = Grad.radial(0, 0, 1, new int[]{0xccffd060, 0x8834e88c, 0x33148a9a, 0x00148a9a}, new float[]{0.3f, 0.45f, 0.75f, 1});
         diskL = Grad.radial(0, 0, 1, new int[]{0xccffb0e0, 0x88ff3a8a, 0x336a2ad8, 0x006a2ad8}, new float[]{0.3f, 0.45f, 0.75f, 1});
+        glowH = Grad.radial(0, 0, 1, new int[]{0x88ffc060, 0x44ff5a1a, 0x14c81408, 0x00c81408}, new float[]{0, 0.3f, 0.65f, 1});
+        diskH = Grad.radial(0, 0, 1, new int[]{0xccffd070, 0x99ff5a1a, 0x44c81408, 0x00c81408}, new float[]{0.3f, 0.45f, 0.75f, 1});
+        rimG = Grad.radial(0, 0, 1, new int[]{0x00000000, 0x22000000, 0xb0000000, 0xff000000}, new float[]{0, 0.5f, 0.85f, 1});
         flashG = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0x88ffffff, 0x00ffffff}, new float[]{0, 0.35f, 1});
     }
 
@@ -84,19 +87,21 @@ final class WarpArt {
     private final Paint addFill = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /** 屏幕坐标 (w.x, w.y)；t = 时钟 */
-    void draw(Canvas c, Warp w, float t, float ga) {
+    void draw(Canvas c, Warp w, float t, float ga, ThemeArt world) {
         float k = (float) w.openK();
         boolean sucking = w.suckT >= 0;
         if (k <= 0.005f && !sucking) return;
         prewarm();
         if (addFill.getXfermode() == null) addFill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
         float x = (float) w.x, y = (float) w.y;
-        float R = (float) Warp.CORE_R * 0.92f;
+        float R = (float) w.coreR() * 0.92f;
+        boolean gate = w.dest >= 0;
         float pull = sucking ? (float) Math.min(1, w.suckT / Warp.SUCK_T) : 0;
         // 张开：从一个光点旋开（过冲一点再回来）
         float sz = k * (1 + 0.12f * (float) Math.sin(Math.min(1, w.t / Warp.OPEN_T) * Math.PI)) * (1 + 0.25f * pull);
         boolean jade = w.kind == 0;
-        int cIn = jade ? 0xffd870 : 0xffb0e0, cMid = jade ? 0x34e88c : 0xff3a8a, cOut = jade ? 0x148a9a : 0x6a2ad8;
+        boolean hell = w.kind == 2;
+        int cIn = jade ? 0xffd870 : hell ? 0xffe08a : 0xffb0e0, cMid = jade ? 0x34e88c : hell ? 0xff6a1e : 0xff3a8a, cOut = jade ? 0x148a9a : hell ? 0xd81c10 : 0x6a2ad8;
         float spin = t * (1.6f + 6 * pull);
 
         c.save();
@@ -105,12 +110,12 @@ final class WarpArt {
         // 引力透镜的暗晕
         glow(c, shade, 0, 0, R * 4.2f, lens, 255 * ga * 0.85f);
         // 外圈的彩色辉光
-        glow(c, addFill, 0, 0, R * 3.6f, jade ? glowJ : glowL, 255 * ga * (0.55f + 0.45f * pull));
+        glow(c, addFill, 0, 0, R * 3.6f, jade ? glowJ : hell ? glowH : glowL, 255 * ga * (0.55f + 0.45f * pull));
 
         // ---- 吸积盘（斜着看：y 压扁）：先铺一层柔光的盘面，远侧（上半）的弧光先画，被视界挡住 ----
         c.save();
         c.scale(1, 0.34f);
-        glow(c, addFill, 0, 0, R * 3.0f, jade ? diskJ : diskL, 255 * ga * (0.8f + 0.2f * pull));
+        glow(c, addFill, 0, 0, R * 3.0f, jade ? diskJ : hell ? diskH : diskL, 255 * ga * (0.8f + 0.2f * pull));
         buildDisk(spin, R, true);
         add.setStrokeWidth(2.0f);
         add.setColor(argb(cOut, 90 * ga));
@@ -138,6 +143,10 @@ final class WarpArt {
 
         // ---- 事件视界 + 光子环 ----
         glow(c, fill, 0, 0, R * 1.02f, core, 255 * ga);
+        if (gate && world != null) { // Boss 门：洞芯里望得见那边的世界，边缘被引力压暗
+            world.gateWorld(R * 0.97f, w.dest, t, ga);
+            glow(c, fill, 0, 0, R * 0.98f, rimG, 255 * ga);
+        }
         add.setStrokeWidth(1.1f + 0.8f * pull);
         add.setColor(argb(cIn, 255 * ga));
         c.drawCircle(0, 0, R * 1.03f, add);

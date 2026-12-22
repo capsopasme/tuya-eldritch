@@ -696,7 +696,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 steps(0.3);
                 break;
             case "dragon2": {
-                // 飞行中：前面有怪物，龙息火球正在飞
+                // 飞行中：前面有怪物，等着被双翼扫碎
                 fastForward(4);
                 game.debugGive(Entities.I_DRAGON);
                 steps(1.6);
@@ -925,6 +925,12 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 fastForward(4);
                 game.debugGive(Entities.I_ORB);
                 steps(0.5);
+                break;
+            case "gate-lava":
+            case "gate-jade":
+                fastForward(4);
+                game.debugGate(s.equals("gate-lava") ? C.TH_LAVA : C.TH_JADE);
+                steps(1.0);
                 break;
             case "night":
             case "snow":

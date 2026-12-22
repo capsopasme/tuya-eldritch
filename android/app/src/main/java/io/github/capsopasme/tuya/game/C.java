@@ -77,13 +77,15 @@ public final class C {
     public static final double ORB_FIRST_MIN = 200, ORB_FIRST_MAX = 450;
     public static final double ORB_GAP_MIN = 1100, ORB_GAP_MAX = 2000;
 
-    // 岩浆末世。水晶球里不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个球装着末世，之后每隔 LAVA_EVERY 个一次
-    //（没吃到就顺延到下一个球，直到进去为止）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
+    // 岩浆末世。不随机抽到它，而是按“隔几个球”安排：开局后第 LAVA_FIRST 个水晶球的位置换成通往末世的虫洞门，之后每隔 LAVA_EVERY 个一次
+    //（没进去就隔 GATE_AGAIN 个再开）；不在方格纸时每隔 PAPER_EVERY 个非末世球穿插一个返回方格纸的水晶球
     public static final int LAVA_FIRST = 4, LAVA_EVERY = 8;
-    // 神木：开局后第 JADE_FIRST 个水晶球装着它，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
+    // 神木：开局后第 JADE_FIRST 个水晶球的位置换成它的虫洞门，之后每隔 JADE_EVERY 个一次（和末世撞上时末世优先）
     /** 灵藤甩飞以后弹壁的时长、撞晕的时长、弹壁时镜头最快追多快（要慢一点，人才撞得到屏幕顶） */
     public static final double RICO_T = 1.35, DIZZY_T = 1.25, RICO_CAM_V = 820;
     public static final int JADE_FIRST = 3, JADE_EVERY = 7;
+    /** Boss 图是悬在半空的虫洞门，绕开了不进去的话，数到第几个再开一扇（太勤会挤掉普通场景的水晶球） */
+    public static final int GATE_AGAIN = 5;
     public static final int PAPER_EVERY = 2;
     public static final double DINO_V = 960; // 骑着小恐龙时的起跳速度（平地能跳约 330px）
     /**
@@ -146,22 +148,17 @@ public final class C {
     public static final double DRAGON_INTRO_REAL = DRAGON_BURST / DRAGON_SLOW; // 聚气阶段的真实秒数（震动 / 音效按它对齐）
     public static final double DRAGON_RELEASE = 0.4;
     public static final double DRAGON_HOVER = DRAGON_BURST + 0.2; // 破身而出之后再悬停一小会儿，再冲出去
-    // 退场：飞行最后 DRAGON_OUT_T 秒（游戏时间）时间和速度一起降下来——翅膀拍得越来越慢、龙息熄灭、龙身一边冷却一边散成火星，
+    // 退场：飞行最后 DRAGON_OUT_T 秒（游戏时间）时间和速度一起降下来——翅膀拍得越来越慢、瞳光合拢熄灭、龙身从翼尖往心口一点点化成余烬，
     // 最后一刻火星聚回小海星；结束后慢动作再持续 DRAGON_OUT_AFTER 真实秒
     public static final double DRAGON_OUT_SLOW = 0.3;
-    public static final double DRAGON_OUT_T = 0.75;
+    public static final double DRAGON_OUT_T = 0.95;
     public static final double DRAGON_OUT_AFTER = 0.7;
     public static final double DRAGON_VX = 1.5;
     public static final double DRAGON_SHIELD_T = 2.4; // 变回小海星后的火焰护盾
-    public static final double DRAGON_BREATH_CD = 0.11; // 龙息火球的间隔
     public static final double DRAGON_CAM_FRAC = 0.42; // 飞龙时镜头把它放得更靠下，前方看得更远
     public static final double DRAGON_CAM_K = 40;
-    // 飞龙画面上的几个锚点（相对主角脚底，世界坐标单位）：龙嘴（喷火、火球出口）、尾尖（拖火）、翼尖（甩火星的位置）
-    public static final double DRAGON_ROAR_T = 1.3; // 咆哮的周期：冲击波 + 一大蓬火 + 下颌张开
-    public static final double DRAGON_ROAR_LEAD = 0.2; // 变身那一下就是第一次咆哮（比周期的起点晚 0.2 秒达到峰值）
-    public static final double DRAGON_MOUTH_Y = -114;
-    public static final double DRAGON_TAIL_Y = 108;
-    public static final double DRAGON_WING_SPAN = 118;
+    // 双翼扫过即碎的半宽（几乎横贯屏幕）
+    public static final double DRAGON_REACH = 138;
     // 闪现：踩到 UFO 触发。先在原地蓄力 BLINK_CHARGE 秒，再以极快的速度往上冲 BLINK_FLY 秒（世界在身边飞掠），
     // 落点比起点高出 BLINK_MIN~BLINK_MAX 分之间的随机距离（1 分 = 2 像素），到了给一段护盾、再起跳
     public static final double BLINK_MIN = 100; // 分
@@ -201,7 +198,7 @@ public final class C {
     // 散去转场：飞行最后 BLOOD_OUT_T 秒（游戏时间）速度和时间一起降下来，雷爆在慢动作里放，结束后慢动作再持续 BLOOD_OUT_AFTER 真实秒
     public static final double BLOOD_RAMP = 1.5; // 最后这么多秒速度慢慢降下来
     public static final double BLOOD_OUT_SLOW = 0.3;
-    public static final double BLOOD_OUT_T = 0.6;
+    public static final double BLOOD_OUT_T = 0.8;
     public static final double BLOOD_OUT_AFTER = 0.65;
     // 随机宝箱：打开后三种结果，概率比 4 : 4 : 3 —— 史诗级道具（立刻用上）: 普通道具 : 生命 -1（没有生命可扣就当场毙命）
     public static final double CHEST_EPIC_P = 4 / 11.0;

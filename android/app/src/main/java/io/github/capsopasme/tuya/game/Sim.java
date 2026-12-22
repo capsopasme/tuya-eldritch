@@ -487,7 +487,7 @@ public final class Sim {
         for (int i = 0; i < 120 * 3 / 2 && !(m1.dead && m2.dead); i++) g.update(DT, 0);
         if (!m1.dead || !m2.dead || !g.holes.isEmpty()) fails.add("变身时的龙吼没有清掉屏幕里的怪物 / 黑洞");
         dragonTransitionTests(fails);
-        // 飞行中：前方的怪物被龙息火球或身体撞碎
+        // 飞行中：前方的怪物被身体和双翼撞碎；飞龙不再喷火
         int killed = 0, total = 0;
         for (int i = 0; i < 300; i++) {
             if (i % 20 == 0) {
@@ -506,6 +506,7 @@ public final class Sim {
         if (killed < total - 1) fails.add("飞龙前方的怪物没有被清掉：" + killed + "/" + total);
         boolean fired = false;
         for (Bullet b : g.bullets) fired |= b.fire;
+        if (fired) fails.add("飞龙已经取消喷火，不应当再有龙息火球");
         if (g.dd.y - g.camY < g.H * 0.2) fails.add("飞龙时镜头应该把它放低一点（看得到前方）");
 
         // 生命果实：复活机会 +1；掉下去 / 撞怪 / 黑洞 / UFO 都能复活一次
@@ -844,6 +845,71 @@ public final class Sim {
         return g.boss.phase == phase;
     }
 
+    /** Boss 图的虫洞门：不碰就没事、错过会滑走、擦过不算、停进洞芯才进去，飞行中不收人 */
+    static void gateTests(List<String> fails) {
+        for (int dest : new int[]{C.TH_LAVA, C.TH_JADE}) {
+            Game g = bare(311 + dest);
+            g.debugGate(dest);
+            Warp w = g.warp;
+            Hero d = g.dd;
+            // 在另一侧蹦：一直不进去
+            for (int i = 0; i < 360; i++) {
+                d.x = w.x < C.W / 2 ? C.W - 60 : 60;
+                d.y = g.camY + 320;
+                d.vy = -50;
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            if (!w.isGate() || g.gates != 0 || g.theme != C.TH_PAPER) fails.add("绕开虫洞门时不应该进 Boss 图");
+            // 高速擦过
+            d.x = w.x;
+            d.y = g.camY + w.y + C.CENTER + 80;
+            d.vy = -1100;
+            for (int i = 0; i < 24; i++) {
+                d.x = w.x;
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            if (w.sucking() || g.gates > 0) fails.add("高速擦过虫洞门不应被吸进去");
+            // 停进洞芯
+            for (int i = 0; i < 240 && g.gates == 0; i++) {
+                if (!w.sucking()) {
+                    d.x = w.x;
+                    d.y = g.camY + w.y + C.CENTER;
+                    d.vy = 0;
+                }
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            if (g.gates != 1 || g.theme != dest) fails.add("停进虫洞门应当进入 Boss 图：" + g.theme + " / " + dest);
+            for (int i = 0; i < 240; i++) {
+                d.y = g.camY + 320;
+                d.vy = -50;
+                d.inv = 1;
+                g.update(DT, 0);
+                g.nEvents = 0;
+            }
+            if (d.warp != 0 || Math.abs(d.scale - 1) > 1e-9) fails.add("进门以后主角应恢复原样：" + d.warp + "," + d.scale);
+        }
+        // 起飞：门收起来，落地以后再开；换到别的图，门也没了
+        Game g = bare(313);
+        g.debugGate(C.TH_LAVA);
+        g.debugGive(I_DRAGON);
+        g.hitStop = 0;
+        g.update(DT, 0);
+        if (g.warp.isGate()) fails.add("起飞时应该收掉虫洞门");
+        g = bare(314);
+        g.debugGate(C.TH_JADE);
+        g.changeTheme(160, 300, C.TH_SNOW);
+        if (g.warp.isGate()) fails.add("换场以后原来的虫洞门应该消失");
+        // 错过：从屏幕下面滑走
+        g = bare(315);
+        g.debugGate(C.TH_LAVA);
+        g.warp.wy = g.camY + g.H + 200;
+        g.update(DT, 0);
+        if (g.warp.on) fails.add("滑出屏幕的虫洞门应该消失");
+    }
+
     /** 岩浆末世：进关清场、恐龙、Boss 的生命周期、四种招式、处决、结算 */
     static void lavaTests(List<String> fails) {
         // 水晶球按节奏装着末世：第 LAVA_FIRST 个
@@ -858,22 +924,25 @@ public final class Sim {
                     seenP.add(p);
                     args.add(p.item.arg);
                 }
-            while (args.size() < C.LAVA_FIRST + 1 && g.scoreAtY(g.topY) < 30000) {
+            while (args.size() < C.LAVA_FIRST + C.GATE_AGAIN && g.scoreAtY(g.topY) < 30000) {
+                int gates = g.gateOpens;
                 g.genRow();
-                Platform p = g.platforms.get(g.platforms.size() - 1);
+                if (g.gateOpens > gates) args.add(g.warp.dest);
                 for (int i = g.platforms.size() - 1; i >= Math.max(0, g.platforms.size() - 3); i--) {
-                    p = g.platforms.get(i);
+                    Platform p = g.platforms.get(i);
                     if (p.item != null && p.item.type == I_ORB && !seenP.contains(p)) {
                         seenP.add(p);
                         args.add(p.item.arg);
+                        if (Game.bossMap(p.item.arg)) fails.add("Boss 图应当是虫洞门，不该再有它们的水晶球");
                     }
                 }
             }
             for (int i = 0; i < args.size(); i++) {
-                boolean want = i >= C.LAVA_FIRST - 1;
-                if ((args.get(i) == C.TH_LAVA) != want) fails.add("水晶球里末世的节奏不对：" + args);
+                boolean want = i == C.LAVA_FIRST - 1 || i == C.LAVA_FIRST - 1 + C.GATE_AGAIN; // 第一扇绕开以后，过 GATE_AGAIN 个再开一扇
+                if ((args.get(i) == C.TH_LAVA) != want) fails.add("末世虫洞门的节奏不对：" + args);
             }
         }
+        gateTests(fails);
 
         // 进关：高级道具、怪物、黑洞清掉；之后生成的行里只有允许的道具
         Game g = new Game(new Rng(7));
@@ -1394,6 +1463,7 @@ public final class Sim {
     /** 只量台阶走不走得通的几组测试不进神木（它有自己的藤鞭和荆棘，另有专门的测试） */
     private static void noJade(Game g) {
         for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB && p.item.arg == C.TH_JADE) p.item.used = true;
+        if (g.warp.isGate()) g.warp.on = false;
     }
 
     private static Game jadeGame(int seed, boolean chill) {
@@ -2632,12 +2702,12 @@ public final class Sim {
             gg.H = 560;
             gg.reset();
             while (gg.scoreAtY(gg.topY) < 15000) gg.genRow();
-            int orbs = 0;
+            int orbs = gg.gateOpens; // 虫洞门占的是水晶球的位置
             for (Platform p : gg.platforms) if (p.item != null && p.item.type == I_ORB) orbs++;
             mn = Math.min(mn, orbs);
             mx = Math.max(mx, orbs);
         }
-        System.out.println("幻境水晶球：20 局（0~15000 分）每局 " + mn + "~" + mx + " 个");
+        System.out.println("幻境水晶球：20 局（0~15000 分）（含 Boss 虫洞门）每局 " + mn + "~" + mx + " 个");
         if (mn < 6 || mx > 15) fails.add("水晶球出现频率不对：" + mn + "~" + mx);
 
         // 刚开局第 C.LAVA_FIRST 个球才出末世；经历一次末世并回到非纸页场景后，每隔 C.PAPER_EVERY 个非末世球穿插返回方格纸的球，第 C.LAVA_EVERY 个球再出末世
@@ -2653,7 +2723,9 @@ public final class Sim {
             }
         }
         while (firstArgs.size() < C.LAVA_FIRST && gf.scoreAtY(gf.topY) < 40000) {
+            int gates = gf.gateOpens;
             gf.genRow();
+            if (gf.gateOpens > gates) firstArgs.add(gf.warp.dest);
             for (int i = gf.platforms.size() - 1; i >= Math.max(0, gf.platforms.size() - 3); i--) {
                 Platform p = gf.platforms.get(i);
                 if (p.item != null && p.item.type == I_ORB && !seenFirst.contains(p)) {
@@ -2663,7 +2735,7 @@ public final class Sim {
             }
         }
         if (firstArgs.size() < C.LAVA_FIRST || firstArgs.get(C.LAVA_FIRST - 1) != C.TH_LAVA)
-            fails.add("开局第 LAVA_FIRST 个水晶球应为末世：" + firstArgs);
+            fails.add("开局第 LAVA_FIRST 个应为末世虫洞门：" + firstArgs);
 
         g = new Game(new Rng(94));
         g.H = 560;
@@ -2678,17 +2750,21 @@ public final class Sim {
         List<Platform> seenOrbs = new ArrayList<>();
         for (Platform p : g.platforms) if (p.item != null && p.item.type == I_ORB) seenOrbs.add(p);
         while (nonPaperArgs.size() < C.LAVA_EVERY && g.scoreAtY(g.topY) < 40000) {
+            int gates = g.gateOpens;
             g.genRow();
+            if (g.gateOpens > gates) nonPaperArgs.add(g.warp.dest); // 虫洞门也占一个位置
             for (int i = g.platforms.size() - 1; i >= Math.max(0, g.platforms.size() - 3); i--) {
                 Platform p = g.platforms.get(i);
                 if (p.item != null && p.item.type == I_ORB && !seenOrbs.contains(p)) {
                     seenOrbs.add(p);
-                    if (p.item.arg != C.TH_JADE) nonPaperArgs.add(p.item.arg); // 神木和末世一样是专属球
+                    nonPaperArgs.add(p.item.arg);
                 }
             }
         }
         boolean hasPaperWithinCadence = false;
-        for (int i = 0; i < Math.min(C.PAPER_EVERY, nonPaperArgs.size()); i++) {
+        for (int i = 0, k = 0; i < nonPaperArgs.size() && k < C.PAPER_EVERY; i++) {
+            if (Game.bossMap(nonPaperArgs.get(i))) continue; // 虫洞门不算普通球
+            k++;
             if (nonPaperArgs.get(i) == C.TH_PAPER) hasPaperWithinCadence = true;
         }
         if (!hasPaperWithinCadence)

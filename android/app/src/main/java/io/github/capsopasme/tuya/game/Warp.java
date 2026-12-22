@@ -3,9 +3,15 @@ package io.github.capsopasme.tuya.game;
 import static io.github.capsopasme.tuya.game.C.W;
 
 /**
- * Boss 战里偶尔裂开的虫洞：钻进去直接甩到一张随机的新地图（这一战作废，没有奖励）。
+ * 虫洞，两种用途：
  *
- * 设计（不让人“不小心”掉进去，也不跟 Boss 的大招抢戏）：
+ * 一、Boss 图的门（{@link #gate}）：轮到岩浆末世 / 神木时，路线对侧的半空悬着一扇虫洞，里面看得见那边的世界。
+ *    它钉在世界里不动，不碰就什么都不会发生；要进去得把跳跃的最高点送进洞芯停 GATE_HOLD 秒，飞行中不收人。
+ *    错过了就从屏幕下面滑走，过几个水晶球再开一扇（C.GATE_AGAIN）。
+ *
+ * 二、Boss 战里偶尔裂开的虫洞：钻进去直接甩到一张随机的新地图（这一战作废，没有奖励）。
+ *
+ * 设计（第二种；不让人“不小心”掉进去，也不跟 Boss 的大招抢戏）：
  *  - 只在 Boss 喘气的空档裂开（Deer.calm / Boss.calm：没在放招、离下一招还有一会儿，或者正力竭）；开战 FIGHT_MIN 秒后才可能出现，
  *    之后每过一秒空档掷一次骰子，一场最多一个。Boss 一开大招它就提前合上。
  *  - 位置刁钻：贴着和主角相反的那一侧屏幕边，高度在屏幕中上段（Boss 下方），跟着镜头走（屏幕坐标），慢慢漂。
@@ -16,6 +22,7 @@ import static io.github.capsopasme.tuya.game.C.W;
 public final class Warp {
     public static final double OPEN_T = 0.7, LIFE_T = 8.0, CLOSE_T = 0.5, SUCK_T = 0.75, EMERGE_T = 0.55;
     public static final double CORE_R = 15, HOLD_T = 0.15;
+    public static final double GATE_R = 24, GATE_HOLD = 0.10;
     static final double FIGHT_MIN = 10, ROLL_P = 0.055, ROLL_P_CHILL = 0.075;
 
     public boolean on;
@@ -25,14 +32,42 @@ public final class Warp {
     public double ax, ay, x, y;
     /** 主角在洞芯里累计待了多久；被吸进去的进度（< 0 = 没在吸）；吐出来的进度（< 0 = 没在吐） */
     public double hold, suckT = -1, emergeT = -1;
-    /** 0 = 神木（翠绿 + 金）、1 = 末世（紫 + 绯） */
+    /** Boss 门通往哪张图（-1 = 不是门）；门在世界里的高度 */
+    public int dest = -1;
+    public double wy;
+    /** 0 = 神木（翠绿 + 金）、1 = 末世里的逃生口（紫 + 绯）、2 = 通往末世的门（熔橙） */
     public int kind;
     private boolean used;
     private double fightT, rollT;
     private double sx0, sy0; // 开始吸的时候主角的位置
 
+    /** 场上有没有一扇 Boss 门 */
+    public boolean isGate() {
+        return on && dest >= 0;
+    }
+
+    /** 洞芯半径 */
+    public double coreR() {
+        return dest >= 0 ? GATE_R : CORE_R;
+    }
+
+    /** 在世界坐标 (gx, gy) 开一扇通往 to 的门 */
+    void gate(Game g, double gx, double gy, int to) {
+        on = true;
+        dest = to;
+        kind = to == C.TH_JADE ? 0 : 2;
+        t = 0;
+        closeT = -1;
+        hold = 0;
+        ax = x = gx;
+        wy = gy;
+        y = gy - g.camY;
+        g.gateOpens++;
+    }
+
     void reset() {
         on = false;
+        dest = -1;
         t = 0;
         closeT = -1;
         hold = 0;
@@ -84,7 +119,7 @@ public final class Warp {
         if (!bossOn && suckT < 0) {
             used = false;
             fightT = 0;
-            if (on) close();
+            if (on && dest < 0) close();
         }
         if (fighting(g)) fightT += dt;
         if (on) live(g, dt);
@@ -101,6 +136,7 @@ public final class Warp {
     void open(Game g) {
         Hero d = g.dd;
         on = true;
+        dest = -1;
         used = true;
         t = 0;
         closeT = -1;
@@ -133,15 +169,37 @@ public final class Warp {
             if (u >= 1) {
                 suckT = -1;
                 on = false;
+                int to = dest;
+                dest = -1;
+                if (to >= 0) {
+                    g.gateJump(x, y, to);
+                    if (to == C.TH_LAVA) { // 末世一进门就是时停：人直接站在那儿，不演弹出来
+                        d.warp = 0;
+                        d.scale = 1;
+                        d.spin = 0;
+                        return;
+                    }
+                } else g.warpJump(x, y);
                 d.scale = 0.02;
                 emergeT = 0;
-                g.warpJump(x, y);
             }
             return;
         }
         if (closeT >= 0) {
             closeT += dt;
             if (closeT >= CLOSE_T) on = false;
+            return;
+        }
+        if (dest >= 0) {
+            y = wy - g.camY;
+            if (y > g.H + 90) {
+                on = false;
+                dest = -1;
+                return;
+            }
+            if (y < -60) t = 0; // 滑进画面才旋开
+            if (t < OPEN_T * 0.6 || d.state != Hero.NORMAL || g.phase != Game.PLAY || !g.gateReady()) return;
+            touch(g, dt, GATE_HOLD);
             return;
         }
         x = ax + 7 * Math.sin(t * 0.9);
@@ -151,10 +209,16 @@ public final class Warp {
             return;
         }
         if (t < OPEN_T * 0.6 || d.state != Hero.NORMAL || g.phase != Game.PLAY) return;
-        double dx = C.wrapDx(d.x, x), dy = d.y - C.CENTER - g.camY - y;
-        if (dx * dx + dy * dy < CORE_R * CORE_R) {
+        touch(g, dt, HOLD_T);
+    }
+
+    /** 身体中心在洞芯里累计停够 need 秒就被吸进去 */
+    private void touch(Game g, double dt, double need) {
+        Hero d = g.dd;
+        double R = coreR(), dx = C.wrapDx(d.x, x), dy = d.y - C.CENTER - g.camY - y;
+        if (dx * dx + dy * dy < R * R) {
             hold += dt;
-            if (hold >= HOLD_T) {
+            if (hold >= need) {
                 suckT = 0;
                 sx0 = d.x;
                 sy0 = d.y;

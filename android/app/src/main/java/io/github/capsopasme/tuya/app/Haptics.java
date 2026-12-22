@@ -229,7 +229,7 @@ final class Haptics {
         // 飞行节拍（轻，随扇翅 / 喷水 / 雷声的节奏）
         cues[Snd.FLAP] = new Cue(1, 150, NONE, 15, 55);
         cues[Snd.DARKFLAP] = new Cue(1, 150, NONE, 22, 80);
-        cues[Snd.DRAGONFLAP] = new Cue(1, 150, NONE, 30, 95);
+        cues[Snd.DRAGONFLAP] = new Cue(1, 150, NONE, 46, 165, 20, 0, 40, 60);
         cues[Snd.THUNDER] = new Cue(1, 150, NONE, 28, 110, 14, 0, 18, 70);
         cues[Snd.OCTOJET] = new Cue(1, 150, NONE, 14, 60);
         // 史诗道具：每一件一种“手感”

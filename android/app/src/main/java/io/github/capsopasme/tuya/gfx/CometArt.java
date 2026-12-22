@@ -28,8 +28,11 @@ import static io.github.capsopasme.tuya.gfx.Art.deg;
 final class CometArt {
     private final Pen p;
 
+    private final BloodArt blood;
+
     CometArt(Pen p) {
         this.p = p;
+        blood = new BloodArt(p);
     }
 
     /** 尾迹最长持续的秒数（越老越淡，到这里消失） */
@@ -78,20 +81,37 @@ final class CometArt {
             {0x40780a1c, 0xe0600616, 0x88400510, 0x00300308},
             {0x00a01428, 0xd8a01428, 0x80a01428, 0x00a01428},
             {0x00c02a42, 0xc0c02a42, 0x66a01a30, 0x00a01a30},
-            {0x80a01a30, 0xf2b0203a, 0x99781020, 0x00781020},
-            {0xffe8a8b0, 0xffc05a6a, 0xb3902a3c, 0x00902a3c},
+            {0x40a01a30, 0x99b0203a, 0x66781020, 0x00781020},
+            {0x80e8a8b0, 0x99c05a6a, 0x66902a3c, 0x00902a3c},
+    };
+    // 飞龙的双瞳尾迹：和暗夜斗篷同一套飘带，但它是极高温的——外层几乎透明，把背后的空气烤得扭起来（HeatHaze），
+    // 往里 暗红 → 熔橙 → 金黄 → 白热
+    private static final float[][] LAYERS_D = {
+            {27, 0.34f, 0.70f, 1.00f, 2.2f, 9, 0.3f},
+            {18, 0.28f, 0.66f, 0.98f, 1.9f, 7, 0.0f},
+            {11.5f, 0.20f, 0.62f, 0.95f, 1.2f, 5, 0.9f},
+            {7.0f, 0.11f, 0.58f, 0.90f, 0.7f, 3, 1.7f},
+            {1.2f, 0.44f, 0.66f, 0.88f, 0.3f, 13, 2.6f},
+            {9.0f, 0.06f, 0.57f, 0.86f, 0.9f, 2.5f, 0.6f},
+            {5.2f, 0.05f, 0.56f, 0.80f, 0.3f, 2, 0.6f},
+            {2.9f, 0.0f, 0.55f, 0.78f, -0.3f, 0, 0},
+    };
+    private static final int[][] COLS_D = {
+            {0x00ff3a0a, 0x0eff3a0a, 0x09e02a06, 0x00c01c04},
+            {0x00ff4a0c, 0x1cff4a0c, 0x10ee340a, 0x00c01c04},
+            {0x00d8200a, 0x40e02c0a, 0x24c81e08, 0x00901004},
+            {0x40e8340a, 0x86f0440c, 0x48d02606, 0x00901004},
+            {0x00ffb040, 0xccffb040, 0x66ff6a18, 0x00e0400c},
+            {0x60ff7414, 0xa8ff7414, 0x5cff4a0c, 0x00d02406},
+            {0xe0ffb428, 0xffffb428, 0xb0ff7a18, 0x00e8400c},
+            {0xffffffff, 0xfffff6d8, 0xd8ffdc78, 0x00ff9a28},
     };
     /** 每一种尾迹的波动频率（沿尾迹 / 随时间） */
-    private static final float[] WOB_A = {13, 34}, WOB_T = {5, 21};
+    private static final float[] WOB_A = {13, 34, 12}, WOB_T = {5, 21, 6.5f};
     private static final float[] STOPS = {0, 0.1f, 0.45f, 1};
     private static final int NL = LAYERS.length;
-    private final LinearGradient[][] grads = new LinearGradient[2][NL];
-    private RadialGradient headGlow, inkHalo, bloodGlow, bloodHalo;
-    private static Path bloodHex, bloodBlade, bloodHorn;
-    private LinearGradient bladeGrad, hornGrad;
-    // 血翼：每边四片刀刃般的翎，{角度（弧度，0 = 水平朝外，负 = 朝上）, 长度}
-    private static final float[][] WING_BLADES = {{-0.42f, 46}, {0.0f, 58}, {0.42f, 52}, {0.84f, 40}};
-
+    private final LinearGradient[][] grads = new LinearGradient[3][NL];
+    private RadialGradient headGlow, inkHalo;
     // 采样后的轨迹（下标 0 = 头）
     private static final int MAXP = 84;
     private final float[] ex = new float[MAXP * 2], ey = new float[MAXP * 2];
@@ -125,25 +145,12 @@ final class CometArt {
     void warm(float x, float y, float t) {
         init();
         headAt(x, y, 0, -500, t, 1);
-        bloodHeadAt(x, y, 0, -500, t, 1, 1f);
+        blood.warm(p.c, x, y, t);
         ensureBloodShaders();
         if (!bloodShFailed && ribbonSh != null) {
             try {
                 p.c.save();
                 p.c.clipRect(x, y, x + 1, y + 1);
-                if (bloodCoreSh != null) {
-                    bloodCoreSh.setFloatUniform("uT", t);
-                    bloodCoreSh.setFloatUniform("uAlpha", 0.01f);
-                    bloodCoreSh.setFloatUniform("uFlick", 1f);
-                    p.c.drawRect(x - 1, y - 1, x + 1, y + 1, bloodCorePaint);
-                }
-                if (bloodPartSh != null) {
-                    bloodPartSh.setFloatUniform("uT", t);
-                    bloodPartSh.setFloatUniform("uAlpha", 0.01f);
-                    bloodPartSh.setFloatUniform("uFlick", 1f);
-                    bloodPartSh.setFloatUniform("uPhase", 0f);
-                    p.c.drawRect(x - 1, y - 1, x + 1, y + 1, bloodPartPaint);
-                }
                 ribbonSh.setFloatUniform("uT", t);
                 ribbonSh.setFloatUniform("uAlpha", 0.01f);
                 ribbonSh.setFloatUniform("uMode", 0f);
@@ -166,7 +173,7 @@ final class CometArt {
         c.save();
         c.translate(x, y);
         c.scale(40, 40);
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < 3; k++) {
             for (int L = 0; L < NL; L++) p.fillShader(q, grads[k][L], 1);
         }
         c.restore();
@@ -177,44 +184,9 @@ final class CometArt {
         for (int i = 0; i < NL; i++) {
             grads[0][i] = Grad.linear(0, 0, 1, 0, COLS[i], STOPS);
             grads[1][i] = Grad.linear(0, 0, 1, 0, COLS_B[i], STOPS);
+            grads[2][i] = Grad.linear(0, 0, 1, 0, COLS_D[i], STOPS);
             paths[i] = new Path();
         }
-        bloodGlow = Grad.radial(0, 0, 1, new int[]{0xffe8a8b0, 0xccc02a42, 0x66781020, 0x00781020}, new float[]{0, 0.2f, 0.5f, 1});
-        bloodHalo = Grad.radial(0, 0, 1, new int[]{0x99200408, 0x44200408, 0x00200408}, new float[]{0.3f, 0.65f, 1});
-        Path hx = new Path();
-        for (int i = 0; i <= 6; i++) {
-            double a = i * Math.PI / 3 + Math.PI / 6;
-            float px = (float) Math.cos(a) * 19, py = (float) Math.sin(a) * 19;
-            if (i == 0) hx.moveTo(px, py);
-            else hx.lineTo(px, py);
-        }
-        for (int i = 0; i < 6; i++) {
-            double a = i * Math.PI / 3 + Math.PI / 6;
-            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            hx.moveTo(ca * 19, sa * 19);
-            hx.lineTo(ca * 24, sa * 24);
-        }
-        bloodHex = hx;
-        // 一片刀翎（单位长度，指向 +x）：前缘弧线、后缘带一个缺口，像碎裂的血晶
-        Path bl = new Path();
-        bl.moveTo(0, -0.07f);
-        bl.quadTo(0.5f, -0.17f, 1, 0);
-        bl.quadTo(0.62f, 0.04f, 0.42f, 0.13f);
-        bl.lineTo(0.46f, 0.05f);
-        bl.lineTo(0.18f, 0.12f);
-        bl.lineTo(0, 0.08f);
-        bl.close();
-        bloodBlade = bl;
-        bladeGrad = Grad.linear(0, 0, 1, 0, new int[]{0x99200408, 0xf0580814, 0xff8a1426, 0xffd8485e}, new float[]{0, 0.45f, 0.85f, 1});
-        Path hn = new Path();
-        for (int s = -1; s <= 1; s += 2) {
-            hn.moveTo(s * 5, -7);
-            hn.quadTo(s * 15, -13, s * 13, -27);
-            hn.quadTo(s * 10.5f, -17, s * 1.5f, -10.5f);
-            hn.close();
-        }
-        bloodHorn = hn;
-        hornGrad = Grad.linear(0, -27, 0, -7, new int[]{0xffe0707e, 0xff8a1426, 0xff38050c}, new float[]{0, 0.35f, 1});
         headGlow = Grad.radial(0, 0, 1, new int[]{0xffffffff, 0xccbfe0ff, 0x558fa8ff, 0x008fa8ff}, new float[]{0, 0.18f, 0.5f, 1});
         inkHalo = Grad.radial(0, 0, 1, new int[]{0x6611142a, 0x3311142a, 0x0011142a}, new float[]{0.3f, 0.65f, 1});
     }
@@ -239,6 +211,183 @@ final class CometArt {
         double baseXu = g.cometXu[newest];
         float anchorX = active ? hx : (float) g.cometRawX;
 
+        sample(g, active, hx, hy, hvx, hvy, now, anchorX, baseXu, 0);
+        if (np < 2) {
+            if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
+            return;
+        }
+        // 斗篷结束后不再记录新点：越来越多的点超过最长年龄被丢掉，尾迹从尾巴往回缩，同时整体淡掉
+
+        float tclk = (float) now;
+        build(layers, 0, NL, wobA, wobT, tclk, 0);
+        // 血铠收势时速度掉下来，尾带会挤成一团：先随收势淡掉，散去以后也不再留
+        float rf = kind != 1 ? fade : active ? fade * clamp(1 - 1.7f * (1 - ((float) C.BLOOD_T - st) / (float) C.BLOOD_OUT_T), 0, 1) : 0;
+        // 跨屏幕边缘：另一边再画一份
+        for (int pass = -1; pass <= 1; pass++) {
+            if (rf <= 0.01f) break;
+            if (pass == -1 && maxX <= W) continue;
+            if (pass == 1 && minX >= 0) continue;
+            float off = pass == -1 ? -W : pass == 1 ? W : 0;
+            if (off != 0) {
+                c.save();
+                c.translate(off, 0);
+            }
+            // 血铠模式叠加沿实际轨迹扭动的 AGSL 体积暗烟与动脉血焰飘带；成功后跳过冗余的 0..2 底层宽路径过绘，保留电弧丝与亮芯
+            boolean ribDrawn = kind == 1 && drawBloodRibbons(c, tclk, rf);
+            for (int L = ribDrawn ? 3 : 0; L < NL; L++) {
+                if (!has[L]) continue;
+                c.save();
+                c.translate(gx0[L], gy0[L]);
+                c.rotate(gDeg[L]);
+                c.scale(gLen[L], gLen[L]);
+                p.fillShader(paths[L], gr[L], rf);
+                c.restore();
+            }
+            if (off != 0) c.restore();
+        }
+        if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
+    }
+
+    // ---------- 飞龙的双瞳尾迹 ----------
+    /** 两道尾迹的夹角（度）：几乎悬停时张到最开，越快收得越紧 */
+    static final float EYE_DEG_SLOW = 120f, EYE_DEG_FAST = 24f;
+    /** 速度（相对 {@link C#DRAGON_V}）从多少开始收、到多少收到最紧。巡航时速度随每次拍翼在 0.9 ~ 1.4 之间起伏，夹角跟着一收一放 */
+    private static final float EYE_V0 = 0.34f, EYE_V1 = 1.36f;
+    /** 向外甩开的势头衰减得多快：越远越平行于飞行方向，尾迹因此是收腰的弧线而不是两根直棍 */
+    private static final float FLARE_TAU = 0.40f;
+    /** 向外甩的最高速度：起步 / 收势时夹角大，封个顶，尾迹才不会横着扯出屏幕 */
+    private static final float EYE_OUT_MAX = 900f;
+    private final float[] bout = new float[MAXP];
+    private float minX, maxX;
+    private RadialGradient eyeGlow;
+
+    private static float flare(float a) {
+        return FLARE_TAU * (1 - (float) Math.exp(-a / FLARE_TAU));
+    }
+
+    /** 半夹角的正切 */
+    private static float eyeTan(float vy) {
+        float k = clamp((Math.abs(vy) / (float) C.DRAGON_V - EYE_V0) / (EYE_V1 - EYE_V0), 0, 1);
+        k = k * k * (3 - 2 * k);
+        return (float) Math.tan(Math.toRadians((EYE_DEG_SLOW + (EYE_DEG_FAST - EYE_DEG_SLOW) * k) * 0.5f));
+    }
+
+    /**
+     * 从两只瞳孔各拖出一条彗星尾迹，沿龙真实飞过的轨迹弯曲。夹角一半取当下的速度（整条一起收放）、
+     * 一半取甩出那一刻的速度（收放像波一样往尾端传）。整条尾迹压在龙身下面；front = 再隔着龙身透出来的一层淡淡的瞳光。
+     */
+    void drawEyes(Game g, Hero d, DragonArt dragon, float hx, float hy, double now, float W, boolean front) {
+        if (g.cometN <= 0) return;
+        init();
+        int newest = g.cometNew;
+        boolean active = d.state == Hero.DRAGON && d.stateT >= C.DRAGON_BURST; // 退场收势里已经收拢熄灭，变回小海星后不再留痕
+        float fade = active ? clamp((float) (d.stateT - C.DRAGON_BURST) / 0.25f, 0, 1) * clamp(1 - 2.4f * dragon.cool(), 0, 1)
+                : 0;
+        if (fade <= 0.01f) return;
+        dragon.sync(d);
+        float eo = dragon.eyeY() + (float) C.CENTER;
+        float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V);
+        int from = front ? 5 : 0, to = NL;
+        float vis = front ? 0.34f : 1f;
+        for (int s = -1; s <= 1; s += 2) {
+            float ex0 = dragon.eyeX(s);
+            sample(g, active, hx + ex0, hy + dragon.eyeY(), (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, (active ? hx : (float) g.cometRawX) + ex0, g.cometXu[newest], eo);
+            if (np < 2) continue;
+            smoothSpeed();
+            for (int i = 0; i < np; i++) bout[i] = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
+            build(LAYERS_D, from, to, WOB_A[2], WOB_T[2], (float) now + (s < 0 ? 0 : 0.4f), s);
+            paint(p.c, grads[2], from, to, fade * vis, W);
+        }
+        if (!front || !active) return;
+        // 瞳孔：和斗篷的彗星头一个路数——一团灼热的光
+        if (eyeGlow == null)
+            eyeGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe6, 0xd8ffc85a, 0x60ff5a14, 0x00ff3a08}, new float[]{0, 0.16f, 0.48f, 1});
+        float tw = 0.85f + 0.15f * (float) Math.sin(now * 17);
+        for (int pass = -1; pass <= 1; pass++) {
+            float x = hx + pass * W;
+            if (x < -40 || x > W + 40) continue;
+            for (int s = -1; s <= 1; s += 2) {
+                float x0 = x + dragon.eyeX(s), y0 = hy + dragon.eyeY();
+                p.glowCircle(x0, y0, 17 * tw, eyeGlow, fade);
+            }
+        }
+    }
+
+    /**
+     * 把两条尾迹亮芯的走向整理成热浪着色器要的 16 个等高结点。cam = 镜头，(hx, hy) = 主角（世界坐标，已插值）
+     */
+    void haze(HeatHaze hz, Game g, Hero d, DragonArt dragon, float hx, float hy, float cam, double now) {
+        hz.power = 0;
+        if (g.cometKind != 2 || g.cometN < 4 || d.state != Hero.DRAGON || d.stateT < C.DRAGON_BURST) return;
+        init();
+        dragon.sync(d);
+        float power = clamp((float) (d.stateT - C.DRAGON_BURST) / 0.25f, 0, 1) * clamp(1 - 2.0f * dragon.cool(), 0, 1);
+        if (power <= 0.01f) return;
+        float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V), ky = LAYERS_D[6][2], kx = LAYERS_D[6][1];
+        for (int s = 0; s < 2; s++) {
+            int side = s * 2 - 1;
+            float ex0 = dragon.eyeX(side);
+            sample(g, true, hx + ex0, hy + dragon.eyeY(), (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, hx + ex0, g.cometXu[g.cometNew], dragon.eyeY() + (float) C.CENTER);
+            if (np < 3) return;
+            smoothSpeed();
+            for (int i = 0; i < np; i++) {
+                float out = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
+                lx[i] = bx[i] + bvx[i] * kx * age[i] + side * out * (1 - ky) * flare(age[i]);
+                ly[i] = by[i] + bvy[i] * ky * age[i] - cam;
+            }
+            if (s == 0) {
+                hz.y0 = ly[0];
+                hz.y1 = Math.max(ly[np - 1], ly[0] + 40);
+            }
+            int j = 0;
+            for (int k = 0; k < HeatHaze.KNOTS; k++) {
+                float y = hz.y0 + (hz.y1 - hz.y0) * k / (HeatHaze.KNOTS - 1);
+                while (j < np - 2 && ly[j + 1] < y) j++;
+                float span = ly[j + 1] - ly[j], u = span < 1e-3f ? 0 : clamp((y - ly[j]) / span, 0, 1);
+                hz.knots[k * 4 + s] = lx[j] + (lx[j + 1] - lx[j]) * u;
+                hz.knots[k * 4 + 2] = pow085((float) k / (HeatHaze.KNOTS - 1));
+            }
+        }
+        hz.power = power;
+    }
+
+    private final float[] tmpV = new float[MAXP];
+
+    /** 每次拍翼的加减速来得很急，直接用会让飘带折出硬角：沿尾迹把速度抹匀 */
+    private void smoothSpeed() {
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 0; i < np; i++) {
+                float sum = 0, w = 0;
+                for (int k = -7; k <= 7; k++) {
+                    int j = i + k < 0 ? 0 : i + k >= np ? np - 1 : i + k;
+                    sum += bvy[j];
+                    w++;
+                }
+                tmpV[i] = sum / w;
+            }
+            System.arraycopy(tmpV, 0, bvy, 0, np);
+        }
+    }
+
+    /** 把 build() 建好的几层画出来，跨屏幕边缘时另一边再画一份 */
+    private void paint(Canvas c, LinearGradient[] gr, int from, int to, float fade, float W) {
+        for (int pass = -1; pass <= 1; pass++) {
+            if (pass == -1 && maxX <= W || pass == 1 && minX >= 0) continue;
+            for (int L = from; L < to; L++) {
+                if (!has[L]) continue;
+                c.save();
+                c.translate(gx0[L] + pass * W, gy0[L]);
+                c.rotate(gDeg[L]);
+                c.scale(gLen[L], gLen[L]);
+                p.fillShader(paths[L], gr[L], fade);
+                c.restore();
+            }
+        }
+    }
+
+    /** 沿轨迹采样到 bx / by / bvx / bvy / age（下标 0 = 头） */
+    private void sample(Game g, boolean active, float hx, float hy, float hvx, float hvy, double now, float anchorX, double baseXu, float yOff) {
+        int n = g.cometN, newest = g.cometNew;
         // 采样：头部 0.05s 内保留全部记录点保证拐角顺滑，尾段隔一点采一次，直到超过最长年龄
         np = 0;
         if (active) {
@@ -259,22 +408,20 @@ final class CometArt {
                 continue;
             }
             bx[np] = anchorX + (float) (g.cometXu[i] - baseXu);
-            by[np] = (float) g.cometY[i];
+            by[np] = (float) g.cometY[i] + yOff;
             bvx[np] = (float) g.cometVx[i];
             bvy[np] = (float) g.cometVy[i];
             age[np] = a;
             np++;
             k += (a < 0.05f ? 1 : 2);
         }
-        if (np < 2) {
-            if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
-            return;
-        }
-        // 斗篷结束后不再记录新点：越来越多的点超过最长年龄被丢掉，尾迹从尾巴往回缩，同时整体淡掉
+    }
 
-        float minX = 1e9f, maxX = -1e9f;
-        float tclk = (float) now;
-        for (int L = 0; L < NL; L++) {
+    /** 由采样点建出 [from, to) 层飘带的轮廓；side = ±1 时整条往那一侧甩开（bout = 每个点向外的速度），0 = 不甩 */
+    private void build(float[][] layers, int from, int to, float wobA, float wobT, float tclk, int side) {
+        minX = 1e9f;
+        maxX = -1e9f;
+        for (int L = from; L < to; L++) {
             float[] cfg = layers[L];
             float half = cfg[0], kx = cfg[1], ky = cfg[2], lenK = cfg[3], spread = cfg[4], wob = cfg[5], ph = cfg[6];
             float maxA = MAX_AGE * lenK;
@@ -289,14 +436,14 @@ final class CometArt {
                         float a0 = age[i - 1];
                         float u = (maxA - a0) / Math.max(1e-4f, a - a0);
                         float px = bx[i - 1] + (bx[i] - bx[i - 1]) * u, py = by[i - 1] + (by[i] - by[i - 1]) * u;
-                        lx[m] = px + bvx[i] * kx * maxA;
+                        lx[m] = px + bvx[i] * kx * maxA + side * bout[i] * (1 - ky) * flare(maxA);
                         ly[m] = py + bvy[i] * ky * maxA;
                         m++;
                     }
                     break;
                 }
                 float w = wob == 0 ? 0 : wob * (float) Math.sin(a * wobA - tclk * wobT + ph) * Math.min(1, a * invRamp);
-                lx[m] = bx[i] + bvx[i] * kx * a + w;
+                lx[m] = bx[i] + bvx[i] * kx * a + w * (side < 0 ? -1 : 1) + side * bout[i] * (1 - ky) * flare(a);
                 ly[m] = by[i] + bvy[i] * ky * a;
                 m++;
             }
@@ -363,30 +510,6 @@ final class CometArt {
             path.close();
             has[L] = true;
         }
-
-        // 跨屏幕边缘：另一边再画一份
-        for (int pass = -1; pass <= 1; pass++) {
-            if (pass == -1 && maxX <= W) continue;
-            if (pass == 1 && minX >= 0) continue;
-            float off = pass == -1 ? -W : pass == 1 ? W : 0;
-            if (off != 0) {
-                c.save();
-                c.translate(off, 0);
-            }
-            // 血铠模式叠加沿实际轨迹扭动的 AGSL 体积暗烟与动脉血焰飘带；成功后跳过冗余的 0..2 底层宽路径过绘，保留电弧丝与亮芯
-            boolean ribDrawn = kind == 1 && drawBloodRibbons(c, tclk, fade);
-            for (int L = ribDrawn ? 3 : 0; L < NL; L++) {
-                if (!has[L]) continue;
-                c.save();
-                c.translate(gx0[L], gy0[L]);
-                c.rotate(gDeg[L]);
-                c.scale(gLen[L], gLen[L]);
-                p.fillShader(paths[L], gr[L], fade);
-                c.restore();
-            }
-            if (off != 0) c.restore();
-        }
-        if (active) head(kind, st, hx, hy, hvx, hvy, now, fade, W);
     }
 
     /** 彗星头：墨色的晕 → 月白的光 → 顺着速度方向拉长的亮核，外面两道斜着绕转的细光环和一枚星芒 */
@@ -397,55 +520,28 @@ final class CometArt {
         float pop = kind == 1 && st < bu + 0.34f ? Math.max(0.05f, easeOutBack((st - bu) / 0.34f)) : 1f;
         for (int pass = -1; pass <= 1; pass++) {
             float x = hx + pass * W;
-            if (x < -145 || x > W + 145) continue;
+            if (x < -178 || x > W + 178) continue;
             if (kind == 1) {
                 if (pop != 1f) {
                     p.c.save();
                     p.c.scale(pop, pop, x, hy);
                 }
-                bloodHeadAt(x, hy, vx, vy, t, fade, pop);
+                blood.draw(x, hy, vx, vy, t, st, fade);
                 if (pop != 1f) p.c.restore();
             } else headAt(x, hy, vx, vy, t, fade);
         }
     }
 
-    // ---------- 暗红血铠·猩红修罗法相（零抠图贴片，纯程序化 3D 铸铁晶刃 + SDF 黑曜心核 + 双螺旋血焰飘带） ----------
-    private android.graphics.RuntimeShader bloodPartSh, bloodCoreSh, ribbonSh;
-    private Paint bloodPartPaint, bloodCorePaint, ribbonPaint;
+    // ---------- 暗红血铠的光遁尾迹（形象本体和护身邪气在 BloodArt） ----------
+    private android.graphics.RuntimeShader ribbonSh;
+    private Paint ribbonPaint;
     private boolean bloodShInit, bloodShFailed;
-
-    private final Path bladeFallback = new Path(), hornPath = new Path(), hornHiPath = new Path();
-    private final Path pauldronPath = new Path(), slashArc = new Path(), lancePath = new Path();
-    private final Path crownFlame = new Path(), tipWisp = new Path();
-    private float bloodTilt, bloodBank;
 
     // 沿轨迹生成的动态三角形飘带缓冲（零分配）
     private final float[] ribVerts = new float[MAXP * 4];
     private final float[] ribTex = new float[MAXP * 4];
     private final short[] ribIdx = new short[(MAXP - 1) * 6];
     private boolean ribIdxInit;
-
-    // 单片弯曲血镰三角形条带缓冲（10 段，零分配）
-    private static final int BSEG = 10;
-    private final float[] blVerts = new float[(BSEG + 1) * 4];
-    private final float[] blTex = new float[(BSEG + 1) * 4];
-    private final short[] blIdx = new short[BSEG * 6];
-    private boolean blIdxInit;
-
-    // 5 对（10 片）层叠构成宏伟堕天血翼法相（负角微扬外掠、正弧弯让刃尖凌厉下垂成修罗镰翼）：
-    // {肩锚X, 肩锚Y, 基准旋转角(deg), 长度, 根部半宽, 中腹半宽, 弧弯(垂直下垂), 相位, 扇动幅度(deg)}
-    private static final float[][] BLOOD_SCYTHES = {
-            {12f, -16f, -34f, 118f, 6.2f, 11.4f, 42f, 0.00f, 12f}, // 0 堕天巨镰主翼（高扬再凌厉弯钩下垂）
-            {15f,  -7f,  -8f, 108f, 5.4f,  9.6f, 36f, 0.55f, 10f}, // 1 破空长掠主羽
-            {14f,   3f,  18f,  92f, 4.6f,  7.6f, 28f, 1.05f,  8f}, // 2 横掠斩铁副羽
-            {11f,  13f,  46f,  74f, 3.8f,  6.2f, 22f, 1.50f,  6f}, // 3 下掠螳螂尾镰
-            { 8f,  21f,  70f,  54f, 3.0f,  4.5f, 14f, 1.95f,  5f}, // 4 贴风残刃尾翎
-    };
-
-    // 破空 V 形音爆锥网格缓冲（宽 quad，确保 u=0..1 全程 v 均均匀覆盖 -1..1）
-    private static final float[] CONE_VERTS = {-26f, -58f, 26f, -58f, -112f, 76f, 112f, 76f};
-    private static final float[] CONE_TEX = {0f, -1f, 0f, 1f, 1f, -1f, 1f, 1f};
-    private static final short[] CONE_IDX = {0, 2, 1, 1, 2, 3};
 
     private void ensureBloodShaders() {
         if (bloodShInit) return;
@@ -455,16 +551,6 @@ final class CometArt {
             return;
         }
         try {
-            bloodPartSh = new android.graphics.RuntimeShader(AgslBloodfx.SRC);
-            bloodPartPaint = new Paint();
-            bloodPartPaint.setShader(bloodPartSh);
-            bloodPartPaint.setAntiAlias(false);
-
-            bloodCoreSh = new android.graphics.RuntimeShader(AgslBloodcore.SRC);
-            bloodCorePaint = new Paint();
-            bloodCorePaint.setShader(bloodCoreSh);
-            bloodCorePaint.setAntiAlias(false);
-
             ribbonSh = new android.graphics.RuntimeShader(AgslBloodsmoke.SRC);
             ribbonPaint = new Paint();
             ribbonPaint.setShader(ribbonSh);
@@ -489,21 +575,6 @@ final class CometArt {
         }
     }
 
-    private void initBladeIdx() {
-        if (blIdxInit) return;
-        blIdxInit = true;
-        for (int i = 0; i < BSEG; i++) {
-            int a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-            int k = i * 6;
-            blIdx[k] = (short) a;
-            blIdx[k + 1] = (short) b;
-            blIdx[k + 2] = (short) c;
-            blIdx[k + 3] = (short) b;
-            blIdx[k + 4] = (short) d;
-            blIdx[k + 5] = (short) c;
-        }
-    }
-
     /** 沿世界轨迹渲染宽阔浓墨暗烟披风 + 双螺旋绞合动脉血焰丝带 */
     private boolean drawBloodRibbons(Canvas c, float tclk, float fade) {
         ensureBloodShaders();
@@ -512,7 +583,7 @@ final class CometArt {
         int m = Math.min(np, MAXP);
         boolean drawn = false;
         for (int pass = 0; pass < 2; pass++) {
-            float halfBase = pass == 0 ? 52f : 29f;
+            float halfBase = pass == 0 ? 52f : 21f;
             float spread = pass == 0 ? 1.65f : 0.85f;
             float ky = pass == 0 ? 0.68f : 0.52f;
             float kx = pass == 0 ? 0.24f : 0.10f;
@@ -548,7 +619,7 @@ final class CometArt {
             }
             try {
                 ribbonSh.setFloatUniform("uT", tclk % 1000f);
-                ribbonSh.setFloatUniform("uAlpha", clamp(fade * (pass == 0 ? 0.94f : 0.96f), 0f, 1f));
+                ribbonSh.setFloatUniform("uAlpha", clamp(fade * (pass == 0 ? 0.90f : 0.62f), 0f, 1f));
                 ribbonSh.setFloatUniform("uMode", pass == 0 ? 0f : 1f);
                 c.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
                 drawn = true;
@@ -558,325 +629,6 @@ final class CometArt {
             }
         }
         return drawn;
-    }
-
-    /** 构造并渲染一片弯曲的 3D 铸铁晶刃（零模糊贴图，纯 UV 驱动 bloodfx.agsl） */
-    private void drawScytheBlade(Canvas c, float len, float wRoot, float wMid, float curve, float t, float alpha, float flick, float phase, boolean ghost) {
-        initBladeIdx();
-        bladeFallback.rewind();
-        float cx = len * 0.58f, cy = curve;
-        float ex = len, ey = curve * 1.48f; // 末梢锐利反勾成镰刀尖
-
-        for (int i = 0; i <= BSEG; i++) {
-            float u = (float) i / BSEG;
-            float om = 1f - u;
-            float x = 2f * om * u * cx + u * u * ex;
-            float y = 2f * om * u * cy + u * u * ey;
-            float dx = 2f * om * cx + 2f * u * (ex - cx);
-            float dy = 2f * om * cy + 2f * u * (ey - cy);
-            float dl = (float) Math.sqrt(dx * dx + dy * dy);
-            if (dl < 1e-4f) { dx = 1f; dy = 0f; dl = 1f; }
-            float nx = -dy / dl, ny = dx / dl;
-
-            // 轮廓宽曲线：根部紧凑 -> 35% 处饱满隆起 -> 锐利收至剃刀尖
-            float hw;
-            if (u < 0.34f) {
-                float k = u / 0.34f;
-                hw = wRoot + (wMid - wRoot) * (float) Math.sin(k * Math.PI * 0.5f);
-            } else {
-                float k = (u - 0.34f) / 0.66f;
-                hw = wMid * (1f - k * k * 0.94f) * (1f - 0.25f * k);
-            }
-            if (i == BSEG) hw = 0.4f;
-
-            // v = -1 为暗面背刃（朝内/下方），v = +1 为锋利亮刃（朝前缘）
-            float xL = x + nx * hw, yL = y + ny * hw;
-            float xR = x - nx * hw, yR = y - ny * hw;
-            blVerts[i * 4] = xR;
-            blVerts[i * 4 + 1] = yR;
-            blVerts[i * 4 + 2] = xL;
-            blVerts[i * 4 + 3] = yL;
-            blTex[i * 4] = u;
-            blTex[i * 4 + 1] = -1f;
-            blTex[i * 4 + 2] = u;
-            blTex[i * 4 + 3] = 1f;
-            if (ghost) {
-                if (i == 0) bladeFallback.moveTo(xR, yR);
-                else bladeFallback.lineTo(xR, yR);
-            }
-        }
-        if (ghost) {
-            for (int i = BSEG; i >= 0; i--) bladeFallback.lineTo(blVerts[i * 4 + 2], blVerts[i * 4 + 3]);
-            bladeFallback.close();
-            p.fill(bladeFallback, Pen.rgba(0xc8122e, alpha * 0.14f));
-            return;
-        }
-        if (!bloodShFailed && bloodPartSh != null) {
-            try {
-                bloodPartSh.setFloatUniform("uT", t % 1000f);
-                bloodPartSh.setFloatUniform("uAlpha", alpha);
-                bloodPartSh.setFloatUniform("uFlick", flick);
-                bloodPartSh.setFloatUniform("uPhase", phase);
-                c.drawVertices(Canvas.VertexMode.TRIANGLES, (BSEG + 1) * 4, blVerts, 0, blTex, 0, null, 0, blIdx, 0, BSEG * 6, bloodPartPaint);
-                // 锋利羽尖拖出暗红血焰余迹
-                float sway = (float) Math.sin(t * 22f + phase * 3.1f) * 4.5f;
-                tipWisp.rewind();
-                tipWisp.moveTo(ex - 2f, ey);
-                tipWisp.quadTo(ex + sway * 0.6f, ey + 14f, ex + sway, ey + 24f);
-                tipWisp.quadTo(ex + 2f, ey + 10f, ex + 2.5f, ey);
-                tipWisp.close();
-                p.fill(tipWisp, Pen.rgba(0xff2042, alpha * 0.65f));
-                return;
-            } catch (RuntimeException e) {
-                bloodShFailed = true;
-            }
-        }
-        // 非 API 33 简易回退
-        bladeFallback.rewind();
-        bladeFallback.moveTo(blVerts[0], blVerts[1]);
-        for (int i = 1; i <= BSEG; i++) bladeFallback.lineTo(blVerts[i * 4], blVerts[i * 4 + 1]);
-        for (int i = BSEG; i >= 0; i--) bladeFallback.lineTo(blVerts[i * 4 + 2], blVerts[i * 4 + 3]);
-        bladeFallback.close();
-        p.fillShader(bladeFallback, bladeGrad, alpha);
-        p.stroke(bladeFallback, Pen.rgba(0xff8a9c, alpha * 0.85f), 1.1f);
-    }
-
-    /** 双层反向旋转 3D 哥特星盘符环（front = false 画身后半圈，true 画身前半圈） */
-    private void drawAstrolabeHalf(Canvas c, float x, float y, float t, float fade, boolean front) {
-        c.save();
-        c.translate(x, y + 2f);
-        for (int ring = 0; ring < 2; ring++) {
-            float rx = (ring == 0 ? 74f : 52f) + (ring == 0 ? 4f : -2f) * (float) Math.sin(t * 6.5f);
-            float ry = ring == 0 ? 22f : 15f;
-            float spd = ring == 0 ? 2.1f : -3.4f;
-            int segs = ring == 0 ? 24 : 16;
-            c.save();
-            c.rotate(deg(bloodTilt * 0.65f + (ring == 0 ? -0.18f : 0.24f)));
-            for (int i = 0; i < segs; i++) {
-                float a0 = t * spd + i * Art.TAU / segs;
-                float a1 = a0 + Art.TAU / segs;
-                float am = (a0 + a1) * 0.5f;
-                boolean isF = Math.sin(am) >= 0f;
-                if (isF != front) continue;
-                float x0 = (float) Math.cos(a0) * rx, y0 = (float) Math.sin(a0) * ry;
-                float x1 = (float) Math.cos(a1) * rx, y1 = (float) Math.sin(a1) * ry;
-                float dep = front ? 1.0f : 0.42f;
-                p.line(x0, y0, x1, y1, Pen.rgba(ring == 0 ? 0x1a0206 : 0x7e0a1e, fade * 0.80f * dep), front ? 3.4f : 2.0f);
-                p.line(x0, y0, x1, y1, Pen.rgba(ring == 0 ? 0xff4664 : 0xffb0be, fade * 0.90f * dep), front ? 1.3f : 0.8f);
-                if (i % (ring == 0 ? 6 : 4) == 0) {
-                    p.circle(x0, y0, front ? 3.0f : 1.9f, Pen.rgba(0xff4664, fade * dep));
-                    p.circle(x0, y0, front ? 1.5f : 0.9f, Pen.rgba(0xffe8ee, fade * dep));
-                }
-            }
-            c.restore();
-        }
-        c.restore();
-    }
-
-    /** 6 柄纵深绕转的 3D 浮空血枪/魔剑 + 弧形绯红斩击拖尾 */
-    private void drawOrbitLances(Canvas c, float x, float y, float t, float fade, boolean front) {
-        float spreadK = 1f + 0.14f * (float) Math.max(0f, Math.sin(t * 7f));
-        for (int i = 0; i < 6; i++) {
-            int ring = i & 1;
-            float spd = ring == 0 ? 3.6f : -2.9f;
-            float a = t * spd + i * (Art.TAU / 6f);
-            float sa = (float) Math.sin(a);
-            if ((sa >= 0f) != front) continue;
-            float ca = (float) Math.cos(a);
-            float rX = (ring == 0 ? 80f : 60f) * spreadK;
-            float rY = ring == 0 ? 22f : 38f;
-            float lx0 = x + ca * rX;
-            float ly0 = y + sa * rY + (ring == 0 ? -6f : 14f);
-            float depth = 0.68f + 0.32f * (0.5f + 0.5f * sa);
-
-            // 弧形斩击拖尾
-            float aPrev = a - (spd > 0 ? 0.55f : -0.55f);
-            float px0 = x + (float) Math.cos(aPrev) * rX;
-            float py0 = y + (float) Math.sin(aPrev) * rY + (ring == 0 ? -6f : 14f);
-            slashArc.rewind();
-            slashArc.moveTo(px0, py0);
-            float aMid = (a + aPrev) * 0.5f;
-            slashArc.quadTo(x + (float) Math.cos(aMid) * rX * 1.06f,
-                    y + (float) Math.sin(aMid) * rY * 1.06f + (ring == 0 ? -6f : 14f), lx0, ly0);
-            p.stroke(slashArc, Pen.rgba(0xff2042, fade * (front ? 0.68f : 0.38f)), 3.8f * depth);
-            p.stroke(slashArc, Pen.rgba(0xffd0da, fade * (front ? 0.85f : 0.45f)), 1.2f * depth);
-
-            // 3D 浮空血枪剑身（锐利暗黑血晶剑锋，始终朝前上方直刺）
-            float L = 28f * depth, W = 4.6f * depth;
-            c.save();
-            c.translate(lx0, ly0);
-            c.rotate(deg(ca * 0.42f + bloodTilt * 0.6f));
-            lancePath.rewind();
-            lancePath.moveTo(0f, -L * 0.72f);
-            lancePath.lineTo(W, -L * 0.14f);
-            lancePath.lineTo(0f, L * 0.42f);
-            lancePath.lineTo(-W, -L * 0.14f);
-            lancePath.close();
-            p.fillInk(lancePath, 0xff220208, 1.3f);
-            p.stroke(lancePath, Pen.rgba(0xff526c, fade * (front ? 0.95f : 0.6f)), 1.2f);
-            p.line(0f, -L * 0.65f, 0f, L * 0.25f, Pen.rgba(0xffd8e2, fade * (front ? 0.92f : 0.55f)), 1.1f * depth);
-            c.restore();
-        }
-    }
-
-    /** 绘制一整套 10 片血镰羽翼 */
-    private void drawScytheWingSet(Canvas c, float t, float alpha, float flick, float speedK, boolean ghost) {
-        float sweepBack = 16f * speedK;
-        for (int s = -1; s <= 1; s += 2) {
-            float bankFold = 1f - 0.16f * (s * bloodBank);
-            for (int k = BLOOD_SCYTHES.length - 1; k >= 0; k--) {
-                float[] cfg = BLOOD_SCYTHES[k];
-                float phase = cfg[7];
-                float flap = (float) Math.sin(t * 8.6f - phase) * cfg[8];
-                float degAng = cfg[2] + sweepBack * (0.45f + k * 0.12f) + flap;
-                float len = cfg[3] * bankFold;
-                c.save();
-                c.scale(s, 1f);
-                c.translate(cfg[0], cfg[1]);
-                c.rotate(degAng);
-                drawScytheBlade(c, len, cfg[4], cfg[5], cfg[6], t, alpha, flick, phase + s * 0.4f, ghost);
-                c.restore();
-            }
-        }
-    }
-
-    /** 暗红血铠主形态：猩红修罗法相（双层星盘符环 + 10 片 3D 铸铁血镰 + SDF 黑曜心核 + 巨型魔角 + 6 柄浮空血枪 + 音爆锥） */
-    private void bloodHeadAt(float x, float y, float vx, float vy, float t, float fade, float pop) {
-        ensureBloodShaders();
-        Canvas c = p.c;
-        float ga0 = p.ga;
-        float alpha = clamp(ga0 * fade, 0f, 1f);
-        p.ga = alpha;
-
-        float q = (float) Math.floor(t * 24f);
-        float flick = 0.86f + 0.14f * Bolt.hash(1.3f, q);
-        float wantTilt = clamp((float) Math.atan2(vx, -Math.min(-60f, vy)), -0.56f, 0.56f);
-        bloodTilt += (wantTilt - bloodTilt) * 0.24f;
-        float wantBank = clamp(vx / 460f, -1f, 1f);
-        bloodBank += (wantBank - bloodBank) * 0.20f;
-        float speedK = clamp((Math.abs(vy) - 400f) / 1800f, 0f, 1f);
-
-        // 1. 深渊暗晕与脉冲血核光环
-        p.glowCircle(x, y + 6, 68, bloodHalo, 1f);
-        p.glowCircle(x, y, 42 * flick, bloodGlow, 0.95f);
-
-        // 2. 破空 V 形音爆激波锥（疾驰撕裂空气）
-        if (!bloodShFailed && ribbonSh != null) {
-            c.save();
-            c.translate(x, y);
-            c.rotate(deg(bloodTilt));
-            try {
-                ribbonSh.setFloatUniform("uT", t % 1000f);
-                ribbonSh.setFloatUniform("uAlpha", alpha * (0.65f + 0.35f * speedK));
-                ribbonSh.setFloatUniform("uMode", 2f);
-                c.drawVertices(Canvas.VertexMode.TRIANGLES, CONE_VERTS.length, CONE_VERTS, 0, CONE_TEX, 0, null, 0, CONE_IDX, 0, CONE_IDX.length, ribbonPaint);
-            } catch (RuntimeException e) {
-                bloodShFailed = true;
-            }
-            c.restore();
-        }
-
-        // 3. 后半圈双层 3D 星盘符阵 & 后景浮空血枪
-        drawAstrolabeHalf(c, x, y, t, alpha, false);
-        drawOrbitLances(c, x, y, t, alpha, false);
-
-        // 4. 疾速血影残像（2 道拉开的暗红羽翼残影，速度感爆棚）
-        float pulse = 1f + 0.045f * (float) Math.sin(t * 10f);
-        for (int g = 2; g >= 1; g--) {
-            c.save();
-            c.translate(x - vx * 0.012f * g, y + 18f * g);
-            c.rotate(deg(bloodTilt));
-            float gs = pulse * (1f - 0.06f * g);
-            c.scale(gs, gs);
-            drawScytheWingSet(c, t - 0.05f * g, alpha * (0.85f - 0.25f * g), flick, speedK, true);
-            c.restore();
-        }
-
-        // 5. 本体姿态：倾斜 + 心跳呼吸
-        c.save();
-        c.translate(x, y);
-        c.rotate(deg(bloodTilt));
-        c.scale(pulse, pulse);
-
-        // 6. 10 片 3D 铸铁晶刃血镰羽翼
-        drawScytheWingSet(c, t, alpha, flick, speedK, false);
-
-        // 7. 肩甲暗黑护翼 + 巨型后掠雕琢黑曜红玉魔角 + 升腾血冠魔焰
-        for (int s = -1; s <= 1; s += 2) {
-            float sway = (float) Math.sin(t * 19f + s) * 3.5f;
-            crownFlame.rewind();
-            crownFlame.moveTo(s * 6f, -18f);
-            crownFlame.quadTo(s * 14f + sway * 0.4f, -44f, s * 10f + sway, -64f);
-            crownFlame.quadTo(s * 4f, -38f, s * 2f, -18f);
-            crownFlame.close();
-            p.fill(crownFlame, Pen.rgba(0xd61030, alpha * 0.72f));
-
-            // 肩甲锋棱
-            pauldronPath.rewind();
-            pauldronPath.moveTo(s * 8f, -14f);
-            pauldronPath.lineTo(s * 28f, -20f);
-            pauldronPath.lineTo(s * 22f, -2f);
-            pauldronPath.lineTo(s * 10f, 6f);
-            pauldronPath.close();
-            p.fillInk(pauldronPath, 0xff1c0206, 1.8f);
-            p.stroke(pauldronPath, Pen.rgba(0xff526c, alpha * 0.85f), 1.1f);
-
-            // 锋锐斜挑的修罗魔角（针尖收锋，告别宽碗形）
-            hornPath.rewind();
-            hornPath.moveTo(s * 9f, -20f);
-            hornPath.cubicTo(s * 18f, -34f, s * 28f, -50f, s * 36f, -72f);
-            hornPath.cubicTo(s * 20f, -52f, s * 10f, -38f, s * 3f, -26f);
-            hornPath.close();
-            p.fillInk(hornPath, 0xff180206, 1.6f);
-
-            hornHiPath.rewind();
-            hornHiPath.moveTo(s * 9f, -22f);
-            hornHiPath.cubicTo(s * 18f, -35f, s * 27f, -50f, s * 34f, -69f);
-            p.stroke(hornHiPath, Pen.rgba(0xff4c66, alpha * 0.94f), 1.6f);
-            p.stroke(hornHiPath, Pen.rgba(0xffd8e2, alpha * 0.80f), 0.7f);
-        }
-
-        // 8. 纯程序化 SDF 黑曜石棱面心核与斜裂血瞳（bloodcore.agsl）
-        float coreSz = 42f * (1f - 0.08f * Math.abs(bloodBank));
-        if (!bloodShFailed && bloodCoreSh != null) {
-            try {
-                bloodCoreSh.setFloatUniform("uT", t % 1000f);
-                bloodCoreSh.setFloatUniform("uAlpha", alpha);
-                bloodCoreSh.setFloatUniform("uFlick", flick);
-                c.save();
-                c.scale(coreSz, coreSz * 1.32f);
-                c.drawRect(-1.25f, -1.25f, 1.25f, 1.25f, bloodCorePaint);
-                c.restore();
-            } catch (RuntimeException e) {
-                bloodShFailed = true;
-            }
-        } else {
-            c.save();
-            c.scale(1.4f, 1.4f);
-            p.fillShader(bloodHorn, hornGrad, alpha);
-            p.stroke(bloodHorn, 0xff24040a, 1.2f);
-            c.restore();
-        }
-
-        // 9. 白热十字星芒心跳脉冲
-        float corePulse = 0.80f + 0.20f * (float) Math.sin(t * 11f);
-        Art.sparkle(p, 0, -2f, 16f * flick * corePulse, Pen.rgba(0xffdce4, 0.95f));
-        Art.sparkle(p, 0, -2f, 26f * flick * corePulse, Pen.rgba(0xff1e40, 0.50f));
-        c.restore();
-
-        // 10. 前半圈双层 3D 星盘符阵 & 前景浮空血枪
-        drawAstrolabeHalf(c, x, y, t, alpha, true);
-        drawOrbitLances(c, x, y, t, alpha, true);
-
-        // 11. 四道猛烈分叉血色雷弧（在双翼/魔角/血枪之间炸裂跳跃）
-        for (int i = 0; i < 4; i++) {
-            float a = Bolt.hash(i * 4.1f, q) * Art.TAU;
-            float r0 = 12f;
-            float r1 = 44f + 34f * Bolt.hash(i + 6.9f, q);
-            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            Bolt.blood(p, x + ca * r0, y + sa * r0, x + ca * r1, y + sa * r1, 1.25f, 0.95f, i * 5.7f + q, t);
-        }
-        p.ga = ga0;
     }
 
     private void headAt(float x, float y, float vx, float vy, float t, float fade) {
@@ -921,7 +673,7 @@ final class CometArt {
     }
 
     static boolean visible(Game g, Hero d, double now) {
-        if (Hero.comet(d.state)) return true;
+        if (Hero.comet(d.state) || (d.state == Hero.DRAGON && d.stateT >= C.DRAGON_BURST)) return true;
         if (g.cometN <= 0) return false;
         return now - g.cometT[g.cometNew] < FADE_T + 0.05;
     }

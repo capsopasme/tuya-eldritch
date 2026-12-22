@@ -53,6 +53,8 @@ public final class Hero {
     /** 体操动作：种类 / 起跳后的秒数 / 团身程度（0 展开 → 1 抱成一团）/ 张开程度（0 自然 → 1 大字亮相）/ 翻腾方向 */
     public int trick = TRICK_NONE;
     public double trickT, tuck, flare;
+    /** 飞龙扇翼的相位（Game.wingBeat 逐步积分） */
+    public double wingPh;
     /** 蹦床的“划水”：四肢拨动的程度（0 无 → 1 全力）/ 拨动的相位（弧度，游戏逻辑推进，残影会带着当时的相位） */
     public double swim, swimPh;
     /** 闪现这一次的距离（分） */
@@ -81,7 +83,7 @@ public final class Hero {
         x = y = prevY = vx = vy = px = py = 0;
         facing = 1;
         state = NORMAL;
-        stateT = bounceT = bounceY = bounceX = shootCd = 0;
+        stateT = bounceT = bounceY = bounceX = shootCd = wingPh = 0;
         shootT = 99;
         aim = -Math.PI / 2;
         belly = bellyV = b2 = b2V = 0;
@@ -112,7 +114,7 @@ public final class Hero {
 
     public void copyFrom(Hero o) {
         x = o.x; y = o.y; prevY = o.prevY; vx = o.vx; vy = o.vy; px = o.px; py = o.py;
-        facing = o.facing; state = o.state; stateT = o.stateT; bounceT = o.bounceT; bounceY = o.bounceY; bounceX = o.bounceX; shootT = o.shootT;
+        facing = o.facing; wingPh = o.wingPh; state = o.state; stateT = o.stateT; bounceT = o.bounceT; bounceY = o.bounceY; bounceX = o.bounceX; shootT = o.shootT;
         shootCd = o.shootCd; aim = o.aim; belly = o.belly; bellyV = o.bellyV; b2 = o.b2; b2V = o.b2V;
         look = o.look; armPose = o.armPose; stretch = o.stretch; spin = o.spin; scale = o.scale; appear = o.appear; warp = o.warp;
         shield = o.shield; shieldKind = o.shieldKind; lean = o.lean; leanV = o.leanV; leanAir = o.leanAir;

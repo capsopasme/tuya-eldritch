@@ -9,24 +9,20 @@ import io.github.capsopasme.tuya.R;
 
 /**
  * 顶级道具与皮肤贴图管理：
- * - 炽焰飞龙 / 暗红血铠：模块化高精拆分贴图（总显存仅 ~1.6 MB，相比旧整图大幅降低带宽）；
+ * - 赤焰飞龙 / 暗红血铠：用户原画拆出的翼 / 龙脊 / 血翼 / 血环四张贴图（tools/item_art/build_dragon_blood.py）；
  * - 史莱姆皮肤与深空凝视倒影：按需延迟解码，不占启动期内存。
  */
 final class ItemArt {
     private static final String TAG = "ItemArt";
 
-    /** 旧整图尺寸常量（仅深空之眼倒影回退参考） */
-    static final float DRAGON_W = 715, DRAGON_H = 960, DRAGON_AX = 360, DRAGON_AY = 250, DRAGON_MX = 362, DRAGON_MY = 100;
-    static final int FLAME_CELL = 256;
-    static final float FLAME_MX = 0.17f, FLAME_MY = 0.47f;
-    static final float BLOOD_W = 577, BLOOD_H = 960, BLOOD_AX = 297, BLOOD_AY = 232;
-
-    // 飞龙模块化贴图
-    static volatile Bitmap dragonHead, dragonTorso, dragonMembrane, dragonTailStrip, dragonTailTip;
-    // 血铠模块化贴图
-    static volatile Bitmap bloodCore, bloodBladeA, bloodBladeB, bloodShard;
+    /** 飞龙：左翼（右翼镜像）、龙首 + 躯干 + 火尾 */
+    static volatile Bitmap dragonWing, dragonSpine;
+    /** 血铠：血翼 + 心核 + 血袍、背后的血环 */
+    static volatile Bitmap bloodBody, bloodHalo;
+    /** 上面四张各自的数据图：法线 + 距离场、辉光、柔影 */
+    static volatile Bitmap wingAux, wingGlow, wingShade, spineAux, spineGlow, spineShade, bodyAux, bodyGlow, haloAux, haloGlow;
     // 兼容 VoidEye 倒影（按需解码）
-    static volatile Bitmap dragon, flame, blood;
+    static volatile Bitmap dragon, blood;
     // 史莱姆皮肤（按需解码）
     static volatile Bitmap slime;
     static volatile Bitmap[] slimeF;
@@ -47,17 +43,22 @@ final class ItemArt {
             o.inScaled = false;
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             try {
-                dragonHead = BitmapFactory.decodeResource(res, R.drawable.dragon_head, o);
-                dragonTorso = BitmapFactory.decodeResource(res, R.drawable.dragon_torso, o);
-                dragonMembrane = BitmapFactory.decodeResource(res, R.drawable.dragon_membrane, o);
-                dragonTailStrip = BitmapFactory.decodeResource(res, R.drawable.dragon_tail_strip, o);
-                dragonTailTip = BitmapFactory.decodeResource(res, R.drawable.dragon_tail_tip, o);
-                bloodCore = BitmapFactory.decodeResource(res, R.drawable.blood_core, o);
-                bloodBladeA = BitmapFactory.decodeResource(res, R.drawable.blood_blade_a, o);
-                bloodBladeB = BitmapFactory.decodeResource(res, R.drawable.blood_blade_b, o);
-                bloodShard = BitmapFactory.decodeResource(res, R.drawable.blood_shard, o);
+                wingAux = BitmapFactory.decodeResource(res, R.drawable.dragon_wing_aux, o);
+                wingGlow = BitmapFactory.decodeResource(res, R.drawable.dragon_wing_glow, o);
+                wingShade = BitmapFactory.decodeResource(res, R.drawable.dragon_wing_shade, o);
+                spineAux = BitmapFactory.decodeResource(res, R.drawable.dragon_spine_aux, o);
+                spineGlow = BitmapFactory.decodeResource(res, R.drawable.dragon_spine_glow, o);
+                spineShade = BitmapFactory.decodeResource(res, R.drawable.dragon_spine_shade, o);
+                bodyAux = BitmapFactory.decodeResource(res, R.drawable.blood_body_aux, o);
+                bodyGlow = BitmapFactory.decodeResource(res, R.drawable.blood_body_glow, o);
+                haloAux = BitmapFactory.decodeResource(res, R.drawable.blood_halo_aux, o);
+                haloGlow = BitmapFactory.decodeResource(res, R.drawable.blood_halo_glow, o);
+                dragonWing = BitmapFactory.decodeResource(res, R.drawable.dragon_wing, o);
+                dragonSpine = BitmapFactory.decodeResource(res, R.drawable.dragon_spine, o);
+                bloodHalo = BitmapFactory.decodeResource(res, R.drawable.blood_halo, o);
+                bloodBody = BitmapFactory.decodeResource(res, R.drawable.blood_body, o);
             } catch (Throwable e) {
-                Log.w(TAG, "模块化道具贴图解码失败，退回矢量画法", e);
+                Log.w(TAG, "飞龙 / 血铠贴图解码失败", e);
             }
         }, "item-art");
         t.setPriority(Thread.MIN_PRIORITY);
@@ -76,7 +77,7 @@ final class ItemArt {
         Thread t = new Thread(() -> {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inScaled = false;
-            o.inSampleSize = 4; // 角膜倒影本身很小，1/4 解码内存骤降至 1/16！
+            o.inSampleSize = 2; // 角膜倒影本身很小
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             try {
                 dragon = BitmapFactory.decodeResource(res, R.drawable.dragon_body, o);
@@ -89,19 +90,8 @@ final class ItemArt {
         t.start();
     }
 
-    static boolean dragonPartsReady() {
-        return dragonHead != null && !dragonHead.isRecycled()
-                && dragonTorso != null && !dragonTorso.isRecycled()
-                && dragonMembrane != null && !dragonMembrane.isRecycled()
-                && dragonTailStrip != null && !dragonTailStrip.isRecycled()
-                && dragonTailTip != null && !dragonTailTip.isRecycled();
-    }
-
-    static boolean bloodPartsReady() {
-        return bloodCore != null && !bloodCore.isRecycled()
-                && bloodBladeA != null && !bloodBladeA.isRecycled()
-                && bloodBladeB != null && !bloodBladeB.isRecycled()
-                && bloodShard != null && !bloodShard.isRecycled();
+    static boolean dragonReady() {
+        return dragonWing != null && dragonSpine != null;
     }
 
     /** 史莱姆皮肤按需解码（保持原逻辑） */

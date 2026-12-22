@@ -1,226 +1,160 @@
 package io.github.capsopasme.tuya.game;
 
 /**
- * 炽焰飞龙·真 3D 鞭式骨骼运动学模型（纯数学、零对象分配，画面与 Game 火星特效共用）。
+ * 赤焰飞龙的扇翼：把原画翼面当成一张真正的 3D 柔性薄片来解（纯数学、零分配，画面与 Game 的火星共用）。
  *
- * 坐标系（单侧右翼，镜像 s = ±1 得到双翼，逻辑屏宽 320）：
- *   x = 向外张开, y = 向身后（屏幕下方）, z = 朝天空/镜头（抬高为正）。
- *
- * 结构：肩（SH）→ 上臂骨（Humerus，略微外展微后收蓄力）→ 肘（EL）→ 前臂骨（Forearm，强力前掠形成标志性龙翼 M 形拱脊）→ 腕（WR）→
- *       4 根两节弧形指骨（带强烈弯钩弧度与鞭式滞后弹性）+ 腕部前倾象牙金翼爪（Thumb）+ 躯干后缘翼根（Root）。
+ * 单侧坐标：X = 从龙脊向外，Y = 朝屏幕下方，z = 朝镜头。翼面网格沿翼展逐列积分：
+ *   1. 肩部是唯一的动力源，仰角由 {@link #flap} 给出；越靠翼尖、越靠后缘相位越滞后，力量像鞭子一样一路传到指尖；
+ *   2. 上提时手翼绕腕爪向后收拢（少兜风），下压前猛地甩开、整面兜住空气——上提轻、下压重；
+ *   3. 下压时翼膜被气压顶得鼓起来，后缘带细碎的抖动；
+ *   4. 镜头在龙背后上方，抬起的翼迎面变大、压下的翼沉远变小，再按翼面朝向打光。
  */
 public final class DragonWing {
     private DragonWing() {}
 
-    /** 肩与翼根锚点（对齐 dragon_torso 肩窝与胯侧） */
-    public static final float SH_X = 16f, SH_Y = -22f, SH_Z = 2f;
-    public static final float ROOT_X = 15f, ROOT_Y = 28f, ROOT_Z = -4f;
+    /** 原画像素 -> 游戏单位；原画里龙脊的 x、角色原点的 y */
+    public static final float S = 0.260f, CX = 697f, CY = 517f;
+    /** dragon_wing 贴图：在原画里从 (0, TEX_Y) 开始 */
+    public static final int TEX_W = 656, TEX_H = 704, TEX_Y = 150;
+    /** 网格：列 0 = 翼尖（贴图左边），列 COLS = 翼根 */
+    public static final int COLS = 16, ROWS = 12, VERTS = (COLS + 1) * (ROWS + 1);
 
-    // 标志性巨龙翼展（单侧峰值约 146 单位，双翼接近铺满 320 逻辑屏宽）
-    private static final float L_HUM = 30f;
-    private static final float L_FORE = 52f;
-    private static final float L_THUMB = 18f;
-    // 4 根指骨：{近节长度, 远节长度, 基准水平角(rad, 0=+x, 负=前掠上扬, 正=后掠成斗篷), 远节弯钩角(rad), 相位滞后}
-    private static final float[][] FINGERS = {
-            {38f, 44f, -0.58f, -0.24f, 0.72f}, // F0 前缘镰钩主翼指（凌厉外挑上扬）
-            {38f, 40f, -0.02f,  0.22f, 0.86f}, // F1 最宽破空主羽（撑开雄浑翼展）
-            {34f, 38f,  0.54f,  0.26f, 1.02f}, // F2 中后垂坠斗篷指
-            {28f, 34f,  1.08f,  0.28f, 1.18f}, // F3 内侧尾指（深弧衔接胯侧翼根）
-    };
+    private static final float X_ROOT = (CX - TEX_W) * S, X_TIP = CX * S;
+    private static final float X_SHOULDER = 80 * S, SPAN = X_TIP - X_SHOULDER;
+    private static final float X_WRIST = 292 * S, Y_WRIST = (265 - CY) * S, Y_SHOULDER = (335 - CY) * S;
+    /** 镜头：俯角带来的“抬高 = 往上移”，和透视距离 */
+    private static final float LIFT = 0.50f, CAM = 400f;
 
-    public static final float K = 1.0f;
-    public static final float WING_A = 0.44f, WING_LAG = 1.15f, WING_SHR = 0.24f, WING_R = 148f;
+    private static final float TAU = (float) (Math.PI * 2);
+    /** 翼在最高点 / 全力下压的相位 */
+    public static final float PH_TOP = 2.02f, PH_POWER = 3.05f;
 
-    // solve3D 输出数组布局：每节点占 3 格 (sx, sy, z投影前高度)
-    public static final int P_SH = 0;      // 肩
-    public static final int P_EL = 3;      // 肘
-    public static final int P_WR = 6;      // 腕
-    public static final int P_TH = 9;      // 腕爪尖
-    public static final int P_KN = 12;     // 4 个指骨中节（12..23）
-    public static final int P_TP = 24;     // 4 个指骨末梢（24..35）
-    public static final int P_RT = 36;     // 翼根（36..38）
-    public static final int P_SC = 39;     // 4 个弧形凹口控制点（39..50）
-    public static final int P3_N = 51;
-
-    public static final int O_EL = 0, O_WR = 2, O_TIP = 4, O_ROOT = 12, O_SC = 14, O_N = 22;
-
-    /** 不对称强力拍动波形：-1 = 最低压，+1 = 最高抬（下压快狠 ~36%，上提蓄力 ~64%） */
+    /** 拍动波形：-1 = 压到底，+1 = 抬到顶。下压只占周期的四成左右，快而狠；上提慢而收 */
     public static float flap(float x) {
-        double s1 = Math.sin(x);
-        return (float) Math.sin(x - 0.56 * s1 + 0.09 * Math.sin(2 * x));
+        return (float) Math.sin(x - 0.56 * Math.sin(x) + 0.09 * Math.sin(2 * x));
     }
 
-    /** 拍动角速度（rad/s）：退场最后 1 秒逐渐放缓 */
-    public static double speed(double left) {
-        if (left >= 1) return 8.8;
-        return 4.0 + 4.8 * Math.max(0, Math.min(1, left));
+    /** 拍动角速度（rad/s）：破身而出先把双翼举到顶蓄住，猛砸第一下冲出去，再进入沉重的巡航节奏；退场最后 1 秒越拍越慢 */
+    public static double speed(double st, double left) {
+        double s = st - C.DRAGON_BURST;
+        double v = s < 0.16 ? 1.2 : s < 0.45 ? 13.0 : 11.2;
+        return left >= 1 ? v : 3.2 + (v - 3.2) * Math.max(0, left);
     }
 
-    /** 下压力度 0..1：下压发力最狠时刻为 1 */
+    /** 下压的力度 0..1（上提时为 0） */
     public static float power(float ph) {
-        float d = flap(ph + 0.04f) - flap(ph - 0.04f);
-        return Math.max(0f, Math.min(1f, -d * 10.5f));
+        float d = flap(ph + 0.05f) - flap(ph - 0.05f);
+        return Math.max(0f, Math.min(1f, -d * 7.2f));
     }
 
-    public static float spritePower(float ph) {
-        return power(ph - 0.62f);
+    /**
+     * 每次下压都把龙往前顶一截，上提时滑翔减速：飞行速度随拍翼起伏（平均约 1）。
+     * 双瞳尾迹的夹角跟着速度走，所以一收一放看得见。
+     */
+    public static double thrust(double ph) {
+        return 0.90 + 0.56 * power((float) (ph % (Math.PI * 2)) - 0.25f);
     }
 
-    /** 身体随拍动起伏：下压托高、上提微沉 */
+    /** 身体的反作用：下压把龙身顶起来，上提时沉下去 */
     public static float bob(float ph) {
-        return 8.5f * flap(ph - 0.34f);
+        return 10f * flap(ph - 0.42f);
     }
 
-    private static final float CAM_D = 340f;
-
-    private static void proj(float x, float y, float z, float cosR, float sinR, float[] out, int idx) {
-        float rx = x * cosR + z * sinR;
-        float rz = -x * sinR + z * cosR;
-        float p = CAM_D / Math.max(120f, CAM_D - rz);
-        out[idx] = rx * p;
-        out[idx + 1] = y * p;
-        out[idx + 2] = rz;
+    /** 这一步里有没有越过某个相位（用来对拍音效 / 风压） */
+    public static boolean crossed(double before, double after, double ph) {
+        return Math.floor((after - ph) / TAU) != Math.floor((before - ph) / TAU);
     }
 
-    public static float solve3D(int s, float ph, float open, float bank, float[] out) {
-        float roll = bank * 0.42f;
-        float cosR = (float) Math.cos(roll), sinR = (float) Math.sin(roll);
+    private static float sm(float a, float b, float x) {
+        float t = (x - a) / (b - a);
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        return t * t * (3 - 2 * t);
+    }
 
-        float op = Math.max(0.08f, Math.min(1f, open));
-        float fSh = flap(ph);
-        float fEl = flap(ph - 0.44f);
-        float upSh = (fSh + 1f) * 0.5f;
-        float upEl = (fEl + 1f) * 0.5f;
-        float pw = power(ph - 0.5f);
+    /**
+     * 解一侧翼面。s = ±1（右 / 左），open = 展开程度，bank = 侧倾 -1..1。
+     * out：VERTS × (x, y)；lum：VERTS 个亮度（可为 null）。
+     */
+    public static void solve(int s, float ph, float open, float bank, float[] out, float[] lum) {
+        float op = open < 0 ? 0 : open > 1 ? 1 : open;
+        float roll = bank * 0.40f, cosR = (float) Math.cos(roll), sinR = (float) Math.sin(roll);
+        // 上提的速度：手翼跟着往后收
+        float up = flap(ph - 0.15f) - flap(ph - 0.35f);
+        up = Math.max(0f, Math.min(1f, up * 6f));
+        float pw = power(ph - 0.35f);
+        float fold = (0.46f * up - 0.10f * pw) * op + 1.25f * (1 - op);
+        float sweep = (0.10f * up - 0.07f * pw) * op + 0.62f * (1 - op);
+        // 内侧机动翼压低收一点，外侧翼舒展
+        float inner = Math.max(0f, s * bank);
+        fold += 0.16f * inner;
 
-        // 1. 肩关节
-        float shx = s * SH_X, shy = SH_Y, shz = SH_Z;
-        proj(shx, shy, shz, cosR, sinR, out, P_SH);
-
-        // 2. 上臂（肩 -> 肘）：舒展外掠带轻微上拱，拒绝生硬折角
-        float humElev = (0.82f * fSh + 0.08f) * op + 0.28f * (1f - op);
-        float humYaw = -0.32f + 0.48f * upSh + 0.62f * (1f - op);
-        float cosHE = (float) Math.cos(humElev), sinHE = (float) Math.sin(humElev);
-        float elx = shx + s * L_HUM * cosHE * (float) Math.cos(humYaw) * (0.42f + 0.58f * op);
-        float ely = shy + L_HUM * (float) Math.sin(humYaw) * (0.68f + 0.32f * op) + (1f - op) * 18f;
-        float elz = shz + L_HUM * sinHE;
-        proj(elx, ely, elz, cosR, sinR, out, P_EL);
-
-        // 3. 前臂（肘 -> 腕）：流畅斜向前外方探出
-        float foreElev = (0.94f * fEl + 0.10f) * op;
-        float foreYaw = -0.62f - 0.22f * pw + 0.50f * upEl + (1f - op) * 0.80f;
-        float cosFE = (float) Math.cos(foreElev), sinFE = (float) Math.sin(foreElev);
-        float foreLen = L_FORE * (0.66f + 0.34f * op) * (1f - 0.12f * upEl);
-        float wrx = elx + s * foreLen * cosFE * (float) Math.cos(foreYaw);
-        float wry = ely + foreLen * (float) Math.sin(foreYaw);
-        float wrz = elz + foreLen * sinFE;
-        proj(wrx, wry, wrz, cosR, sinR, out, P_WR);
-
-        // 4. 腕部弯钩象牙金翼爪
-        float fux = wrx - elx, fuy = wry - ely, fuz = wrz - elz;
-        float ful = (float) Math.sqrt(fux * fux + fuy * fuy + fuz * fuz);
-        if (ful < 1e-3f) ful = 1f;
-        fux /= ful; fuy /= ful; fuz /= ful;
-        float thx = wrx + fux * L_THUMB * 0.42f + s * 6.5f;
-        float thy = wry + fuy * L_THUMB * 0.42f - L_THUMB * 0.72f;
-        float thz = wrz + fuz * L_THUMB * 0.30f + 3f;
-        proj(thx, thy, thz, cosR, sinR, out, P_TH);
-
-        // 5. 四根两节鞭式指骨（强弧弯钩 + 上提折叠收拢 + 下压气动后翘）
-        float foldSpread = 1f - 0.36f * upEl * op - 0.72f * (1f - op);
-        for (int i = 0; i < 4; i++) {
-            float l1 = FINGERS[i][0] * (0.52f + 0.48f * op);
-            float l2 = FINGERS[i][1] * (0.45f + 0.55f * op);
-            float baseAng = FINGERS[i][2];
-            float archHook = FINGERS[i][3];
-            float lag = FINGERS[i][4];
-            float fi1 = flap(ph - lag * 0.85f);
-            float fi2 = flap(ph - lag * 1.24f);
-
-            float fanAng1 = 1.22f + (baseAng - 1.22f) * foldSpread + (fi1 * -0.18f);
-            float el1 = (0.98f * fi1 - 0.06f * i) * op;
-            float cE1 = (float) Math.cos(el1), sE1 = (float) Math.sin(el1);
-            float knx = wrx + s * l1 * cE1 * (float) Math.cos(fanAng1);
-            float kny = wry + l1 * (float) Math.sin(fanAng1);
-            float knz = wrz + l1 * sE1;
-            proj(knx, kny, knz, cosR, sinR, out, P_KN + i * 3);
-
-            float fanAng2 = fanAng1 + archHook + 0.16f * pw;
-            float el2 = (1.14f * fi2 + 0.22f * pw) * op;
-            float cE2 = (float) Math.cos(el2), sE2 = (float) Math.sin(el2);
-            float tpx = knx + s * l2 * cE2 * (float) Math.cos(fanAng2);
-            float tpy = kny + l2 * (float) Math.sin(fanAng2);
-            float tpz = knz + l2 * sE2;
-            proj(tpx, tpy, tpz, cosR, sinR, out, P_TP + i * 3);
+        float dX = (X_TIP - X_ROOT) / COLS;
+        for (int r = 0; r <= ROWS; r++) {
+            float y0 = (TEX_Y + (float) TEX_H * r / ROWS - CY) * S;
+            float chord = Math.max(0f, Math.min(1f, (y0 + 72f) / 118f)); // 0 = 前缘，1 = 后缘
+            float x = X_ROOT, y = y0, z = 0, pfx = X_ROOT, pfy = y0;
+            for (int k = 0; k <= COLS; k++) {
+                float X = X_ROOT + dX * k;
+                float span = Math.max(0f, (X - X_SHOULDER) / SPAN);
+                // 平面内：整翼绕肩、手翼绕腕往后收
+                float a1 = sweep * sm(X_SHOULDER * 0.6f, X_SHOULDER * 2.2f, X);
+                float a2 = fold * sm(X_WRIST * 0.72f, X_WRIST * 1.5f, X);
+                float fx = X, fy = y0;
+                if (a2 != 0) {
+                    float c = (float) Math.cos(a2), n = (float) Math.sin(a2), px = fx - X_WRIST, py = fy - Y_WRIST;
+                    fx = X_WRIST + px * c - py * n * 0.45f;
+                    fy = Y_WRIST + px * n * 0.80f + py * c;
+                }
+                if (a1 != 0) {
+                    float c = (float) Math.cos(a1), n = (float) Math.sin(a1), px = fx - X_SHOULDER, py = fy - Y_SHOULDER;
+                    fx = X_SHOULDER + px * c - py * n * 0.4f;
+                    fy = Y_SHOULDER + px * n + py * c;
+                }
+                float lag = 0.98f * span * (0.55f + 0.45f * span) + 0.42f * chord * Math.min(1f, span * 1.6f);
+                float th = 0;
+                if (k > 0) {
+                    float f = flap(ph - lag);
+                    float hinge = Math.min(1f, span * 5f + 0.10f);
+                    th = hinge * op * (0.10f + (0.70f + 0.34f * span) * f);
+                    float d = fx - pfx;
+                    x += d * (float) Math.cos(th);
+                    z += d * (float) Math.sin(th);
+                    y += fy - pfy;
+                } else {
+                    x = fx;
+                    y = fy;
+                }
+                pfx = fx;
+                pfy = fy;
+                // 翼膜鼓风 + 后缘抖动
+                float belly = (float) Math.sin(Math.PI * Math.min(1f, span * 1.05f)) * chord;
+                float zz = z + pw * op * 13f * belly
+                        + op * 2.6f * chord * Math.min(1f, span * 2f) * (float) Math.sin(ph * 4.7f - span * 9f + r * 0.9f);
+                // 侧倾 + 透视
+                float wx = s * x, rx = wx * cosR + zz * sinR, rz = -wx * sinR + zz * cosR;
+                float p = CAM / Math.max(170f, CAM - rz);
+                int i = r * (COLS + 1) + (COLS - k);
+                out[i * 2] = rx * p;
+                out[i * 2 + 1] = (y - rz * LIFT) * p;
+                if (lum != null) {
+                    // 光从上方来：平展最亮，抬起时内侧背光，压下时沉进暗处
+                    float l = 0.50f + 0.50f * (float) Math.cos(th * 1.25f - 0.12f) + rz * 0.0016f - 0.10f * up * chord;
+                    lum[i] = Math.max(0.42f, Math.min(1f, l));
+                }
+            }
         }
-
-        // 6. 翼根（躯干后缘）
-        float rtx = s * ROOT_X, rty = ROOT_Y, rtz = ROOT_Z + 4f * fSh;
-        proj(rtx, rty, rtz, cosR, sinR, out, P_RT);
-
-        // 7. 深弧哥特式内凹翅缘控制点（形成极其犀利的镰刀月牙弧线）
-        float wx2 = out[P_WR], wy2 = out[P_WR + 1];
-        float pullExtra = 0.16f * upEl + 0.14f * (1f - op);
-        for (int i = 0; i < 4; i++) {
-            float ax = out[P_TP + i * 3], ay = out[P_TP + i * 3 + 1];
-            float bx = i < 3 ? out[P_TP + (i + 1) * 3] : out[P_RT];
-            float by = i < 3 ? out[P_TP + (i + 1) * 3 + 1] : out[P_RT + 1];
-            float mx = (ax + bx) * 0.5f, my = (ay + by) * 0.5f;
-            float tx = i < 3 ? wx2 : s * SH_X * 1.15f;
-            float ty = i < 3 ? wy2 : 0f;
-            float pull = (i == 0 ? 0.44f : i == 1 ? 0.42f : i == 2 ? 0.38f : 0.36f) + pullExtra;
-            out[P_SC + i * 3] = mx + (tx - mx) * pull;
-            out[P_SC + i * 3 + 1] = my + (ty - my) * pull;
-            out[P_SC + i * 3 + 2] = 0f;
-        }
-
-        // 8. 翼面法线光照（主光来自左上方 (-0.42, -0.58, 0.70)）
-        float ax = out[P_TP] - out[P_WR], ay = out[P_TP + 1] - out[P_WR + 1], az = out[P_TP + 2] - out[P_WR + 2];
-        float bx = out[P_TP + 6] - out[P_WR], by = out[P_TP + 7] - out[P_WR + 1], bz = out[P_TP + 8] - out[P_WR + 2];
-        float nx = ay * bz - az * by;
-        float ny = az * bx - ax * bz;
-        float nz = ax * by - ay * bx;
-        if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-        float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (nl < 1e-4f) return 0.9f;
-        nx /= nl; ny /= nl; nz /= nl;
-        float ndl = nx * -0.42f + ny * -0.58f + nz * 0.70f;
-        return Math.max(0.45f, Math.min(1.32f, 0.54f + 0.62f * Math.max(0f, ndl) + 0.28f * pw));
     }
 
-    private static final float[] sparkBuf = new float[P3_N];
+    /** 四个翼尖在原画里的位置 */
+    private static final float[] TIP_X = {80, 12, 192, 590}, TIP_Y = {300, 530, 730, 522};
+    private static final float[] buf = new float[VERTS * 2];
 
-    public static void tipPoint(int side, int tipIdx, float ph, float bank, float[] out2) {
-        solve3D(side, ph, 1f, bank, sparkBuf);
-        int i = Math.max(0, Math.min(3, tipIdx));
-        out2[0] = sparkBuf[P_TP + i * 3];
-        out2[1] = sparkBuf[P_TP + i * 3 + 1];
-    }
-
-    public static void wingPoint(float ax, float by, float ph, float ww, float open, float[] o) {
-        solve3D(1, ph, open, 0f, sparkBuf);
-        int tipIdx = by < -20 ? 0 : by < 50 ? 1 : 2;
-        o[0] = sparkBuf[P_TP + tipIdx * 3];
-        o[1] = sparkBuf[P_TP + tipIdx * 3 + 1];
-    }
-
-    public static float tailSway(float t, float wave, float bank, float u) {
-        float u14 = (float) Math.pow(u, 1.4);
-        return (float) Math.sin(t * wave - u * 3.8f) * 32 * u14 - bank * 28 * u14;
-    }
-
-    public static void solve(float ph, float[] o) {
-        solve3D(1, ph, 1f, 0f, sparkBuf);
-        o[O_EL] = sparkBuf[P_EL]; o[O_EL + 1] = sparkBuf[P_EL + 1];
-        o[O_WR] = sparkBuf[P_WR]; o[O_WR + 1] = sparkBuf[P_WR + 1];
-        for (int i = 0; i < 4; i++) {
-            o[O_TIP + 2 * i] = sparkBuf[P_TP + i * 3];
-            o[O_TIP + 2 * i + 1] = sparkBuf[P_TP + i * 3 + 1];
-        }
-        o[O_ROOT] = sparkBuf[P_RT]; o[O_ROOT + 1] = sparkBuf[P_RT + 1];
-        for (int i = 0; i < 4; i++) {
-            o[O_SC + 2 * i] = sparkBuf[P_SC + i * 3];
-            o[O_SC + 2 * i + 1] = sparkBuf[P_SC + i * 3 + 1];
-        }
+    /** 某个翼尖此刻的位置（相对角色原点，不含身体起伏），火星从这里甩出去 */
+    public static void tipPoint(int side, int tip, float ph, float bank, float[] o) {
+        solve(side, ph, 1f, bank, buf, null);
+        int c = Math.round(TIP_X[tip] / TEX_W * COLS), r = Math.round((TIP_Y[tip] - TEX_Y) / TEX_H * ROWS);
+        int i = r * (COLS + 1) + c;
+        o[0] = buf[i * 2];
+        o[1] = buf[i * 2 + 1];
     }
 }

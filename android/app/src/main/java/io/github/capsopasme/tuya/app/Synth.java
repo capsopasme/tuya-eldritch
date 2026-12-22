@@ -766,9 +766,10 @@ final class Synth {
                 break;
             }
             case Snd.DRAGONFLAP:
-                // 巨大翅膀扇一下：很低的“呼——”
-                noise(0.24, 0.26, 360, 0);
-                tone(SINE, 85, 42, 0.24, 0.16, 0);
+                // 巨翼整面压下去：先是兜住空气的闷“嘭”，再拖出一口长长的低风
+                noise(0.40, 0.30, 300, 0);
+                noise(0.16, 0.14, 900, 0.03);
+                tone(SINE, 78, 32, 0.36, 0.24, 0);
                 break;
             case Snd.FIREBALL:
                 noise(0.16, 0.12, 2400, 0);

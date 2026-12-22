@@ -123,6 +123,7 @@ public final class Scene {
         comet.prewarm();
         waves.prewarm();
         warpArt.prewarm();
+        haze.prewarm();
         for (float x = 0; x < (float) C.W; x += 14) {
             bestDashPath.moveTo(x, 0);
             bestDashPath.lineTo(Math.min((float) C.W, x + 8), 0);
@@ -163,7 +164,7 @@ public final class Scene {
         warmWarp.y = y;
         for (int k = 0; k < 2; k++) {
             warmWarp.kind = k;
-            warpArt.draw(c, warmWarp, t, 1.2f / 255);
+            warpArt.draw(c, warmWarp, t, 1.2f / 255, null);
         }
         Art.wingItem(p, false, x, y, t);
         Art.wingItem(p, true, x, y, t);
@@ -1072,21 +1073,19 @@ public final class Scene {
     void speedLines(Hero d, float x, float y, boolean night) {
         float k = clamp(((float) -d.vy - 650) / 450, 0, 1);
         if (k <= 0 || d.state == Hero.DEAD) return;
-        boolean blood = d.state == Hero.BLOOD;
-        boolean dragon = d.state == Hero.DRAGON || blood;
+        if (d.state == Hero.DRAGON || d.state == Hero.BLOOD) return; // 这两位自己就有尾迹，不要竖条速度线
         boolean cloak = d.state == Hero.CLOAK;
         boolean octo = d.state == Hero.OCTOPUS;
         boolean dark = d.state == Hero.DARKWINGS || cloak;
         boolean wings = dark || d.state == Hero.WINGS;
-        double t = clock * (dragon ? 2600 : dark ? 2100 : wings ? 1600 : octo ? 1400 : 1100);
-        int n = dragon ? 19 : dark ? 13 : wings ? 11 : octo ? 9 : 7;
-        float span = dragon ? 15 : wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
-        int col = blood ? 0x6a0c18 : dragon ? 0xff5a1e : cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : night ? 0xe8f0ff : 0x466e6e;
-        if (dragon) y += 20;
+        double t = clock * (dark ? 2100 : wings ? 1600 : octo ? 1400 : 1100);
+        int n = dark ? 13 : wings ? 11 : octo ? 9 : 7;
+        float span = wings ? 12 : octo ? 11 : 13 * HeroArt.HS;
+        int col = cloak ? 0x3a4a8c : dark ? 0x8c46e6 : wings ? 0xc89628 : octo ? OCTO_LINE[d.octoTier < 0 ? 0 : d.octoTier > 2 ? 2 : d.octoTier] : night ? 0xe8f0ff : 0x466e6e;
         int na = 0, nb = 0, nc = 0;
         for (int i = 0; i < n; i++) {
             float lx = x + (i - (n - 1) / 2f) * span + (float) Math.sin(i * 12.9) * 4;
-            float len = (dragon ? 70 : dark ? 52 : wings ? 40 : octo ? 34 : 26) + ((i * 37) % 22);
+            float len = (dark ? 52 : wings ? 40 : octo ? 34 : 26) + ((i * 37) % 22);
             float off = (float) ((t + i * 53) % 70);
             float y0 = y + 4 + off, y1 = y0 + len;
             if (off < 23f) {
@@ -1509,6 +1508,7 @@ public final class Scene {
      * 调用时画布在像素坐标下（View 的原始画布）。
      */
     private final Ripple waves = new Ripple();
+    private final HeatHaze haze = new HeatHaze();
 
     public void draw(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
         Canvas rc = waves.begin(c, g);
@@ -1620,6 +1620,16 @@ public final class Scene {
             }
         } else if (blur31Obj != null && Build.VERSION.SDK_INT >= 31) {
             ((Blur31) blur31Obj).clearEffect();
+        }
+        // 飞龙的双瞳尾迹：高温把背后这一层画面烤得扭起来
+        boolean hazeBg = false;
+        comet.haze(haze, g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), cam, g.t - (1 - a) * g.lastDt);
+        if (!blurBg) {
+            Canvas hc = haze.begin(c);
+            if (hc != null) {
+                bc = hc;
+                hazeBg = true;
+            }
         }
 
         try {
@@ -1758,6 +1768,9 @@ public final class Scene {
             if (blurBg) {
                 ((Blur31) blur31Obj).endAndDraw(c, blurPx);
                 p.c = c;
+            } else if (hazeBg) {
+                haze.end(c, v, (float) clock);
+                p.c = c;
             }
         }
 
@@ -1788,20 +1801,24 @@ public final class Scene {
         speedLines(d, ix(d.px, d.x, a), ix(d.py, d.y, a), ThemeArt.dark(g.theme));
         // 暗夜斗篷：水墨彗星的尾迹和彗星头（结束后尾迹原地淡掉）
         double now = g.t - (1 - a) * g.lastDt;
-        if (CometArt.visible(g, d, now)) {
+        boolean eyes = g.cometKind == 2; // 飞龙的双瞳尾迹：雾和墨压在龙身下面，亮芯盖在上面，分两次画
+        if (eyes) {
+            if (CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, false);
+        } else if (CometArt.visible(g, d, now)) {
             boolean act = Hero.comet(d.state);
             comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot);
         }
         if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
             c.save();
-            c.translate(0, cam);
-            warpArt.draw(c, g.warp, (float) clock, 1);
+            c.translate(0, g.warp.dest >= 0 ? (float) g.camY : cam); // 门钉在世界里：y 是按物理步的镜头换算的
+            warpArt.draw(c, g.warp, (float) clock, 1, themes);
             c.restore();
         }
         if (hero.skin == HeroArt.SKIN_SLIME || !frozen) {
             slimeSplash.updateAndDraw(p, d, ix(d.px, d.x, a), ix(d.py, d.y, a), hero.skin == HeroArt.SKIN_SLIME && hero.use3d, frozen);
         }
         doodler(d, a, g.theme == C.TH_LAVA);
+        if (eyes && CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, true);
         effects(c, g.fx, true, top, bot);
         c.save();
         c.translate(0, cam);
