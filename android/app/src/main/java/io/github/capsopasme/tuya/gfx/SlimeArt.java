@@ -164,6 +164,10 @@ final class SlimeArt {
         a[10] = HeroArt.redK(d);
         a[11] = HeroArt.dizzy(d) ? Pen.clamp((float) d.dizzyT / 0.25f, 0, 1) : 0;
         a[12] = Pen.clamp(Math.max(HeroArt.smugK(d) * 1.4f, coolK(d)), 0, 1);
+        float fk = (float) d.faceK;
+        if (d.face == 1) a[8] = Math.max(a[8], fk); // 闭目
+        else if (d.face == 2) a[12] = Math.max(a[12], fk); // 目光一收
+        else if (d.face == 3) a[1] = Math.max(a[1], fk); // 擦弹：瞪圆了眼
         float rest = 1;
         for (int j = 12; j >= 0; j--) {
             float aj = Pen.clamp(a[j], 0, 1);

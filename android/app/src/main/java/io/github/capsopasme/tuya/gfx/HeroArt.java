@@ -113,6 +113,12 @@ public final class HeroArt {
         float bd = clamp((float) d.belly, -1, 1);
         float b2 = (float) d.b2;
         float stretch = (float) d.stretch;
+        if (d.kataK > 0) { // 摆架势时身子收紧：起势沉一沉，收势提一口气
+            float kk = (float) d.kataK;
+            bd = lerp(bd, d.kata == 1 ? 0.24f : 0, kk);
+            b2 = lerp(b2, 0, kk);
+            stretch = lerp(stretch, d.kata == 6 ? 0.10f : d.kata == 7 ? 0.06f : 0, kk);
+        }
         float sxB = (1 + 0.5f * bd) * (1 - stretch * 0.45f);
         float syB = (1 - 0.42f * bd) * (1 + stretch * 0.6f);
         float sxA = 1 + (sxB - 1) * 0.65f;
@@ -156,6 +162,7 @@ public final class HeroArt {
         if (tk != 0 || fl != 0) acro(g, tk, fl, by, sxA, syB);
         if (d.swim > 0.001) swim(g, d, by, sxA, syB);
         if (showing(d)) showPose(g, d, by, sxA, syB);
+        if (d.kataK > 0 && d.kata > 0) kata(g, d, by);
         g.st = st;
         g.vy = vy;
         g.L = L;
@@ -299,6 +306,99 @@ public final class HeroArt {
         path.addOval(RECT, Path.Direction.CW);
     }
 
+    // ---------- 极之身法的七个架势 ----------
+    /** 五肢的角度（度：0 = 前方，-90 = 上）和长短：头顶、前手、后手、前脚、后脚；整个人转多少（弧度）；哪只手握笔（0 前 1 后）、笔锋朝哪 */
+    private static final float[][] KATA = {
+            null,
+            {-80, 0.98f, 14, 0.88f, -146, 1.04f, 34, 1.04f, 146, 1.06f, 0, 1, -158},           // 起势：沉马步，笔斜背在身后
+            {-100, 1.02f, -26, 1.14f, 160, 1.04f, 24, 0.74f, 116, 1.14f, 0.20f, 1, 168},       // 仙人指路：提膝，一手前指，笔拖在身后
+            {-96, 1.0f, -14, 1.12f, 186, 1.10f, 34, 1.12f, 150, 1.10f, 2.55f, 0, -24},         // 鹞子翻身：头朝下，四肢全开
+            {-90, 1.06f, -40, 1.12f, -140, 1.12f, 58, 0.60f, 96, 1.16f, -0.14f, 1, -118},      // 白鹤亮翅：单腿立，双臂高举
+            {-68, 1.0f, 20, 1.04f, -160, 1.14f, 16, 1.12f, 130, 1.06f, 0.24f, 1, -166},        // 回马枪：弓步，回身一刺
+            {-90, 1.04f, -22, 0.66f, 128, 0.90f, 76, 1.02f, 104, 1.02f, 0, 1, 98},             // 收势：并足，单掌立胸前，笔收在背后
+            {-90, 1.08f, -34, 1.14f, -146, 1.14f, 52, 1.08f, 128, 1.08f, 0, 1, -90}};          // 绽开：五肢舒展
+
+    private static float kataRoll(Hero d) {
+        return d.kata > 0 && d.kataK > 0 ? KATA[d.kata][10] * d.kataDir * (float) d.kataK : 0;
+    }
+
+    private static void limb(float[] o, float by, float deg, float len, float dir, float k) {
+        float a = (float) Math.toRadians(deg);
+        o[0] = lerp(o[0], (float) Math.cos(a) * len * dir, k);
+        o[1] = lerp(o[1], by + (float) Math.sin(a) * len, k);
+    }
+
+    private static void kata(Geom g, Hero d, float by) {
+        float[] q = KATA[d.kata];
+        float k = (float) d.kataK, dir = d.kataDir;
+        int f = dir > 0 ? 1 : 0, b = 1 - f; // 前手 / 后手在左右哪一边
+        limb(g.top, by, q[0], (ARM_LEN + 1) * q[1], dir, k);
+        limb(g.sides[f], by, q[2], ARM_LEN * q[3], dir, k);
+        limb(g.sides[b], by, q[4], ARM_LEN * q[5], dir, k);
+        limb(g.legs[f], by, q[6], (ARM_LEN - 2) * q[7], dir, k);
+        limb(g.legs[b], by, q[8], (ARM_LEN - 2) * q[9], dir, k);
+    }
+
+    /** 笔握在哪、笔锋朝哪：把画布挪到握笔的手上，笔杆沿 +x */
+    private boolean toBrush(Canvas c, Hero d, Geom g) {
+        if (d.kata <= 0 || d.kata > 6 || d.brush <= 0.01) return false;
+        float[] q = KATA[d.kata];
+        int f = d.kataDir > 0 ? 1 : 0, h = q[11] == 0 ? f : 1 - f;
+        float a = q[12];
+        c.translate(g.sides[h][0], g.sides[h][1]);
+        c.rotate(d.kataDir > 0 ? a : 180 - a);
+        return true;
+    }
+
+    private Path hairP, hairWet;
+
+    private void initBrush() {
+        if (hairP != null) return;
+        hairP = new Path(); // 笔头：肚子饱满，锋尖长、带一点弯
+        hairP.moveTo(20, -3.7f);
+        hairP.cubicTo(28, -6.6f, 40, -4.6f, 58, 3.4f);
+        hairP.cubicTo(44, 3.6f, 30, 6.0f, 20, 3.7f);
+        hairP.close();
+        hairWet = new Path();
+        hairWet.moveTo(31, -5.0f);
+        hairWet.cubicTo(39, -4.2f, 47, -1.6f, 58, 3.4f);
+        hairWet.cubicTo(46, 3.5f, 38, 4.6f, 31, 4.8f);
+        hairWet.quadTo(35, 0.2f, 31, -5.0f);
+        hairWet.close();
+    }
+
+    /** 大毛笔：朱漆杆、玉箍、饱蘸浓墨的白毫，尾上一条红绦子 */
+    private void brush(Hero d, Geom g) {
+        Canvas c = p.c;
+        c.save();
+        if (hasSpin) c.concat(spin);
+        if (!toBrush(c, d, g)) {
+            c.restore();
+            return;
+        }
+        initBrush();
+        float k = (float) d.brush, ga0 = p.ga, t = (float) d.t;
+        p.ga = ga0 * k;
+        c.scale(0.7f + 0.3f * k, 0.7f + 0.3f * k);
+        // 绦子
+        Path q = p.begin();
+        q.moveTo(-34, 0);
+        q.cubicTo(-42, 7 + 3 * (float) Math.sin(t * 6), -40, 15, -47, 20 + 4 * (float) Math.sin(t * 5 + 1));
+        p.stroke(q, 0xffb5302c, 2.2f);
+        p.line(-34, 0, 21, 0, 0xff2a0f10, 7.6f);
+        p.line(-33.4f, 0, 20, 0, 0xff8c2622, 5.4f);
+        p.line(-32, -1.3f, 19, -1.3f, 0xffe58a6c, 1.3f);
+        p.line(-33.5f, 0, -30.5f, 0, 0xffd9b265, 5.8f);
+        p.line(14, 0, 20.5f, 0, 0xff2a2430, 9.6f);
+        p.line(14.8f, 0, 19.8f, 0, 0xffdfeee2, 7.6f);
+        p.line(15.2f, -2, 19.4f, -2, 0xffffffff, 1.5f);
+        p.fillInk(hairP, 0xfff4efe4, 1.8f);
+        p.fill(hairWet, 0xff17151d);
+        p.line(33, -3.2f, 41, -1.4f, 0x88b8b4c8, 1.4f);
+        p.ga = ga0;
+        c.restore();
+    }
+
     private static final RectF RECT = new RectF();
 
     // ---------- 身体倾斜 / 旋转 ----------
@@ -309,7 +409,7 @@ public final class HeroArt {
     void xf(Hero d, Geom g) {
         float ln = (float) d.lean;
         if (showing(d)) ln = ln * (1 - poseK(d)) - 0.13f * poseK(d);
-        float roll = (float) d.roll;
+        float roll = (float) d.roll + kataRoll(d);
         float air = (float) d.leanAir;
         float footX = g.legs[1][0] * clamp(ln / 0.2f, -1, 1) * (1 - air);
         hasLean = Math.abs(ln) > 1e-4f;
@@ -688,7 +788,7 @@ public final class HeroArt {
             return;
         }
         if (d.shieldKind == Hero.SHIELD_ROYAL) {
-            violet.royal.shield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 45 : 40, (float) d.t, (float) d.shield, (float) io.github.capsopasme.tuya.game.C.ULT_SHIELD_T);
+            InkStarArt.shield(p, slimeOn() ? -SlimeArt.H * 0.5f : g.by, slimeOn() ? 45 : 40, (float) d.t, (float) d.shield, (float) io.github.capsopasme.tuya.game.C.ULT_SHIELD_T);
             return;
         }
         if (d.shieldKind == Hero.SHIELD_ICE) {
@@ -1434,6 +1534,8 @@ public final class HeroArt {
         if (d.shield > 0 && st == Hero.NORMAL) shield(d, g);
         boolean show = showing(d), three = use3d && h3 != null && h3.ok();
         if (show) showRibbons(d, g, false);
+        boolean pen = d.kata > 0 && d.kata <= 6 && d.brush > 0.01, penBack = pen && d.kata != 3;
+        if (penBack) brush(d, g); // 背在身后的先画
 
         Slime3D s3d = sl && use3d ? slime3d() : null;
         if (s3d != null && s3d.ok()) {
@@ -1491,6 +1593,7 @@ public final class HeroArt {
             if (dizzy(d)) dizzyFace(d, g, three);
             if (d.dino && st == Hero.NORMAL) goggles(d, g);
         }
+        if (pen && !penBack) brush(d, g);
         if (st == Hero.DARKWINGS) darkFront(d, g);
         if (st == Hero.OCTOPUS) octopusFront(d, g);
         if (pu >= 0) {

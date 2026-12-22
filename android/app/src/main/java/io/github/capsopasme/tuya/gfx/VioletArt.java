@@ -135,8 +135,8 @@ final class VioletArt {
     /** 天色压暗的程度 0..1 */
     static float veil(Game g) {
         float t = (float) g.flashAge;
-        if (t >= g.flashLife()) return 0;
-        float k = ease(t / 0.1f) * (1 - ease((t - (float) g.flashCrackAt() - (g.flashUlt ? 0.38f : 0)) / (g.flashUlt ? 0.6f : 0.4f)));
+        if (g.flashUlt || t >= g.flashLife()) return 0;
+        float k = ease(t / 0.1f) * (1 - ease((t - (float) g.flashCrackAt()) / 0.4f));
         return g.flashStill ? 0.55f * k : k;
     }
 
@@ -149,14 +149,21 @@ final class VioletArt {
         return t - i * span < g.flashLeg();
     }
 
-    final RoyalArt royal = new RoyalArt(this);
+    /** 极之身法：这一笔走了多少（0..1），没在走笔返回 -1；ang[0] 写进笔的方向（度） */
+    static float stroking(Game g, float[] ang) {
+        if (!g.flashUlt || g.flashStill) return -1;
+        double t = g.dd.stateT - g.flashCharge(), span = g.flashLeg() + g.flashHold();
+        int i = Math.min(g.flashLegs() - 1, (int) (t / span));
+        if (t < 0 || i < 0) return -1;
+        ang[0] = (float) Math.toDegrees(Math.atan2(g.flashY[i + 1] - g.flashY[i], g.flashX[i + 1] - g.flashX[i]));
+        return (float) Math.min(1, (t - i * span) / g.flashLeg());
+    }
+
+    final RoyalArt royal = new RoyalArt();
 
     /** 世界坐标。(hx, hy) 是主角身体中心（原地版绕着他画） */
     void slashes(Pen p, Game g, float hx, float hy, float cam, float H, float clock) {
-        if (g.flashUlt) {
-            royal.draw(p, g, hx, hy, cam, H, clock);
-            return;
-        }
+        if (g.flashUlt) return; // 极之身法走水墨那一套
         float t = (float) g.flashAge;
         if (t >= C.FLASH_LIFE) return;
         boolean still = g.flashStill;

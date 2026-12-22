@@ -32,6 +32,12 @@ final class ItemArt {
     static volatile Bitmap[][] jerboa;
     /** 当地小怪：冰晶雪怪、灯笼妖、灯笼鱼（不带灯球）和灯球 */
     static volatile Bitmap yeti, lantern, angler, anglerLamp;
+    /** 墨蛟的头（tools/drake_head 离线雕好、烘成法线图） */
+    static volatile Bitmap drakeN, drakeM;
+    /** 银河夜行列车：侧面 / 发光层 / 车顶，车头和车尾的端面 */
+    static volatile Bitmap train, trainEnd;
+    /** 百鬼夜行的九位客人（背影，水彩） */
+    static volatile Bitmap parade;
     static final int[] jerboaFur = {0xfffad4b0, 0xffd7c5f0, 0xffe98a73};
 
     private static boolean loading;
@@ -88,6 +94,11 @@ final class ItemArt {
                 catfish = cf;
                 jerboa = jb;
                 yeti = BitmapFactory.decodeResource(res, R.drawable.yeti, o);
+                parade = BitmapFactory.decodeResource(res, R.drawable.night_parade, o);
+                trainEnd = BitmapFactory.decodeResource(res, R.drawable.night_train_end, o);
+                train = BitmapFactory.decodeResource(res, R.drawable.night_train, o);
+                drakeM = BitmapFactory.decodeResource(res, R.drawable.drake_head_m, o);
+                drakeN = BitmapFactory.decodeResource(res, R.drawable.drake_head_n, o);
                 lantern = BitmapFactory.decodeResource(res, R.drawable.lantern, o);
                 anglerLamp = BitmapFactory.decodeResource(res, R.drawable.angler_lamp, o);
                 angler = BitmapFactory.decodeResource(res, R.drawable.angler, o);

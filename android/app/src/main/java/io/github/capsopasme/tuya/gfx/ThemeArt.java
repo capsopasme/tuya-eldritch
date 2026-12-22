@@ -665,6 +665,7 @@ final class ThemeArt {
         p.line(-8, -11, 8, -11, 0xffe04a5a, 3.4f);
         p.line(6, -11, 9, -3, 0xffe04a5a, 3);
         c.restore();
+        if (vista.on(C.TH_SNOW)) vista.snowVeil(H, x0, x1, y1);
         field(0, 100, 2.2f, 0xccffffff, 26, 5, 0.12f, 7);
         field(330, 44, 3.8f, 0xf2ffffff, 44, 9, 0.26f, 11);
     }
@@ -1461,11 +1462,13 @@ final class ThemeArt {
     private void sakura() {
         p.circle(250, H * 0.2f, 42, 0x66ff9a8a);
         p.glowCircle(250, H * 0.2f, 92, Grad.glow(0xffb0a0), 0.55f);
-        if (vista.on(C.TH_SAKURA)) vista.sakura(H, x0, y0, x1, y1);
+        boolean parade = vista.on(C.TH_SAKURA);
+        if (parade) vista.sakuraSky(H, x0, y0, x1, y1);
         atBottom(fuji, 0xffc3a6d8);
         atBottom(fujiCap, 0xfffff8fc);
         atBottom(sakuraHill, 0xfff2a8c4);
         atBottom(torii, 0xffd8503c);
+        if (parade) vista.sakuraWalk(H, x0, y0, x1, y1);
         flowerBranch(x0 + 10, y0 + H * 0.1f, 1);
         flowerBranch(x1 - 10, y0 + H * 0.34f, -1);
         petals(1100, 30, 3.6f, 30, 14, 0.14f, 0.8f);
@@ -1509,13 +1512,12 @@ final class ThemeArt {
         Canvas c = p.c;
         float beat = 0.5f + 0.5f * (float) Math.pow(Math.max(0, Math.sin(time * PI * 1.9)), 6);
         p.glowCircle(160, hz - 52, 130 + 14 * beat, Grad.glow(0xff3f9a), 0.34f + 0.18f * beat);
-        if (vista.on(C.TH_NEON)) vista.neon(H, x0, y0, x1, y1, 160, hz - 56, sun, sunG);
-        else {
-            c.save();
-            c.translate(160, hz - 56);
-            p.fillShader(sun, sunG, 1);
-            c.restore();
-        }
+        c.save();
+        c.translate(160, hz - 56);
+        p.fillShader(sun, sunG, 1);
+        c.restore();
+        boolean night = vista.on(C.TH_NEON);
+        if (night) vista.neon(H, x0, y0, x1, y1, 160, hz - 56, 66, hz);
         c.save();
         c.translate(0, hz);
         p.fill(wire, 0xff17063a);
@@ -1531,8 +1533,9 @@ final class ThemeArt {
             p.line(x0, y, x1, y, Pen.rgba(0xff4fd8, 0.2f + 0.6f * q), 1 + q);
         }
         for (int i = -9; i <= 9; i++) p.line(160 + i * 13, hz, 160 + i * 92, y1, 0x80ff4fd8, 1.1f);
-        // 漂着的霓虹几何体
-        for (int i = 0; i < 6; i++) {
+        if (night) vista.neonSea(hz, x0, x1, y1);
+        // 漂着的霓虹几何体（列车来的时候让出天空）
+        for (int i = 0; i < 6 && vista.neonK() < 0.5f; i++) {
             float x = x0 + rnd(i + 1200) * (x1 - x0);
             float y = y0 + wrap(rnd(i + 1210) * (H + 80) - cam * 0.13 + time * 9, H + 80) - 40;
             float s = 8 + rnd(i + 1220) * 10;

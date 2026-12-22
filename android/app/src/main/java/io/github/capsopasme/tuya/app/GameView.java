@@ -977,11 +977,11 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "ult":
             case "ult2":
             case "ult3":
-                // 极之身法：ult = 画到第三笔，ult2 = 星刚画完，ult3 = 金缮
+                // 极之身法：ult = 圆相 + 画到第三笔，ult2 = 五笔画完收势，ult3 = 红梅开、朱印盖下
                 fastForward(6);
                 game.dd.shield = 0;
                 game.startUlt();
-                for (int i = 0; i < 900 && game.flashAge < (s.equals("ult") ? 0.62 : s.equals("ult2") ? C.ULT_T + 0.05 : C.ULT_CRACK + 0.3); i++) game.update(STEP, 0, false);
+                for (int i = 0; i < 900 && game.flashAge < (s.equals("ult") ? C.ULT_CHARGE + 2.7 * (C.ULT_LEG + C.ULT_HOLD) : s.equals("ult2") ? C.ULT_T - 0.08 : C.ULT_CRACK + 0.75); i++) game.update(STEP, 0, false);
                 break;
             case "vista-rain":
             case "vista-nod":
@@ -991,7 +991,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "vista-neon":
                 fastForward(6);
                 game.theme = game.themeFrom = s.endsWith("desert") ? C.TH_DESERT : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : C.TH_RAIN;
-                game.vistaT = s.endsWith("nod") ? 2.6 : s.endsWith("neon") ? 3.4 : 4.7;
+                game.vistaT = s.endsWith("nod") ? 5.4 : s.endsWith("neon") ? 5.2 : s.endsWith("sakura") ? 7.0 : 5.0;
                 game.vistaNod = s.endsWith("nod") ? 2.4 : -1;
                 break;
             case "local-snow":

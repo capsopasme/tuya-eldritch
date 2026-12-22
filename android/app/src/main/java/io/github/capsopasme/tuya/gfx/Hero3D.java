@@ -183,6 +183,10 @@ final class Hero3D {
             "      } else if (u[76] < 2.5) {",
             "        half dx = half(q.x - m.x);",
             "        mouth = (1.0 - smoothstep(half(0.7), half(1.05), abs(half(q.y - m.y) - sin(dx * 0.9) * 1.6))) * (1.0 - smoothstep(half(3.6), half(4.4), abs(dx)));",
+            "      } else if (u[76] > 3.5) {", // 4 抿着、一边嘴角微微挑起；5 浅浅一弯
+            "        half dx = half(q.x - m.x);",
+            "        half cy = u[76] < 4.5 ? half(-0.5) - half(0.16) * dx - half(0.030) * dx * dx : half(0.7) - half(0.10) * dx * dx;",
+            "        mouth = (1.0 - smoothstep(half(0.62), half(1.0), abs(half(q.y - m.y) - cy))) * (1.0 - smoothstep(half(3.0), half(3.8), abs(dx)));",
             "      }",
             "      mouth *= front;",
             "    }",
@@ -199,7 +203,21 @@ final class Hero3D {
             "    half3 e = half3(q - ec);",
             "    half3 en = normalize(e);",
             "    half3 alb = half3(0.98);",
-            "    if (u[73] > 2.5) {",
+            "    if (u[73] > 3.5) {", // 4 闭目：眼皮合着，一道弯弯的睫线；5 目光一收：眼皮斜压下来
+            "      half side = ec.x < 0.0 ? 1.0 : -1.0;",
+            "      half3 lid = mix(half3(0.45, 0.80, 0.27), half3(0.95, 0.36, 0.32), red);",
+            "      if (u[73] < 4.5) {",
+            "        half ly = half(2.0) - half(0.115) * e.x * e.x;",
+            "        half arc = (1.0 - smoothstep(half(0.62), half(1.05), abs(e.y - ly))) * (1.0 - smoothstep(half(4.3), half(5.0), abs(e.x)));",
+            "        alb = mix(lid, ink, arc * step(half(0.0), e.z));",
+            "      } else {",
+            "        half3 pd = normalize(half3(u[71] * 0.85, u[72] * 0.85, 1.0));",
+            "        alb = mix(alb, ink * 0.6, smoothstep(half(0.835), half(0.865), dot(en, pd)));",
+            "        half ly = half(-0.9) + half(0.36) * e.x * side;",
+            "        alb = mix(alb, ink, 1.0 - smoothstep(half(0.15), half(0.75), e.y - ly));",
+            "        alb = mix(alb, lid, 1.0 - smoothstep(half(-1.35), half(-0.95), e.y - ly));",
+            "      }",
+            "    } else if (u[73] > 2.5) {",
             "      half2 a = half2(e.x * (ec.x < 0.0 ? 1.0 : -1.0), e.y);",
             "      half va = length(a - half2(-2.9, -2.7) - clamp(dot(a - half2(-2.9, -2.7), half2(5.2, 2.7)) / 34.33, 0.0, 1.0) * half2(5.2, 2.7));",
             "      half vb = length(a - half2(2.3, 0.0) - clamp(dot(a - half2(2.3, 0.0), half2(-5.2, 2.7)) / 34.33, 0.0, 1.0) * half2(-5.2, 2.7));",
@@ -333,6 +351,20 @@ final class Hero3D {
                 ppx = 2;
                 ppy = 1;
             }
+            float fk = (float) d.faceK, thrill = d.face == 3 && !dead ? fk : 0;
+            if (thrill > 0.02f && mode == 0) { // 擦弹：瞪圆了眼瞟着它，嘴张成一个小 o
+                ppx = Pen.lerp(ppx, (float) d.faceX * 2.5f, thrill);
+                ppy = Pen.lerp(ppy, (float) d.faceY * 2.5f, thrill);
+                re *= 1 + 0.17f * thrill;
+                if (thrill > 0.35f) mode = 1;
+            }
+            boolean calm = d.face == 1 && fk > 0.5f && !dead, keen = d.face == 2 && fk > 0.5f && !dead;
+            if (calm) mode = 5;
+            if (keen) {
+                mode = 4;
+                ppx = d.kataDir * 1.5f;
+                ppy = 0.6f;
+            }
             boolean cry = HeroArt.crying(d);
             if (cry || HeroArt.dizzy(d)) mode = 3; // 哭脸 / 晕脸的嘴由 HeroArt 画
 
@@ -423,9 +455,9 @@ final class Hero3D {
             u[67] = ex; u[68] = ey; u[69] = ez;
             u[70] = re; u[71] = ppx / re; u[72] = ppy / re;
             boolean squint = !dead && (HeroArt.wailing(d) || d.state == Hero.NORMAL && d.dino && d.bounceT < 0.14 && d.shootT >= 0.22);
-            u[73] = dead ? 1 : squint ? 3 : HeroArt.happyFace(d) ? 2 : 0;
-            u[74] = 0.5f; u[75] = g.by + 7 * sy; u[76] = mode; u[77] = g.shootK;
-            u[78] = (float) Math.cos(g.aim) * 1.5f; u[79] = (float) Math.sin(g.aim) * 1.5f;
+            u[73] = dead ? 1 : calm ? 4 : keen ? 5 : squint ? 3 : HeroArt.happyFace(d) ? 2 : 0;
+            u[74] = 0.5f; u[75] = g.by + 7 * sy; u[76] = mode; u[77] = thrill > 0.35f ? 0.34f * thrill : g.shootK;
+            u[78] = thrill > 0.35f ? 0 : (float) Math.cos(g.aim) * 1.5f; u[79] = thrill > 0.35f ? 0 : (float) Math.sin(g.aim) * 1.5f;
             u[80] = m9[Matrix.MSCALE_X] * 4.5f + m9[Matrix.MSKEW_X] * 5.5f;
             u[81] = m9[Matrix.MSKEW_Y] * 4.5f + m9[Matrix.MSCALE_Y] * 5.5f;
             u[82] = HeroArt.redK(d);

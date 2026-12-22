@@ -3,11 +3,11 @@ package io.github.capsopasme.tuya.game;
 /**
  * 五张普通地图的远景彩蛋（深空 / 深海的凝视是另一套，见 Game.gazeStep 和 Abyss）。只是背景里的演出，不影响游戏：
  * <ul>
- * <li>雨天 · 墨蛟：远山云雾里探出一截龙身，雷声响起时鳞光从身上滚过去；看见飞龙 / 血铠，它从云里探出头来颔首致意；</li>
+ * <li>雨天 · 墨蛟：乌云里盘出一条龙，雷声响起时鳞光从身上滚过去；看见飞龙 / 血铠，它从云里探出头来颔首致意；</li>
  * <li>大漠 · 蜃楼：大风沙过境时，沙脊背后浮出一座古城；</li>
- * <li>樱花 · 百鬼夜行：一阵风卷着花瓣横过天上，妖怪们提着灯笼踩着花瓣走过去；</li>
+ * <li>樱花 · 百鬼夜行：月亮底下一条花瓣铺的路，客人们背对着我们由近及远走进月光；</li>
  * <li>雪原 · 北冥光鲸：极光拧成一大一小两只鲸，慢慢游过去，再散回极光里；</li>
- * <li>霓虹 · 倒计时：落日裂成错位的条纹，片头似的扫频倒数，归零后画面重启。</li>
+ * <li>霓虹 · 银河夜行列车：星光铺的铁轨横过落日，一列亮着灯的夜车开过去，开进银河变成一颗星。</li>
  * </ul>
  * 时间表放在这里，画面、音效、震动按它对拍。
  */
@@ -21,11 +21,11 @@ public final class Vista {
     private static final double[] P = new double[C.THEMES];
 
     static {
-        T[C.TH_RAIN] = 10.5;
+        T[C.TH_RAIN] = 12;
         T[C.TH_DESERT] = 10;
-        T[C.TH_SAKURA] = 13;
+        T[C.TH_SAKURA] = 15;
         T[C.TH_SNOW] = 13.5;
-        T[C.TH_NEON] = 8.2;
+        T[C.TH_NEON] = 14.4;
         P[C.TH_RAIN] = 0.6;
         P[C.TH_DESERT] = 0.6;
         P[C.TH_SAKURA] = 0.35;
@@ -47,10 +47,9 @@ public final class Vista {
     public static final double NOD_T = 4.6, NOD_AT = 2.6;
     /** 光鲸两次开口 */
     public static final double[] SONG = {1.6, 7.0};
-    /** 霓虹：从 COUNT_AT 开始每 COUNT_DT 秒数一下，从 COUNT_N 数到 0 */
-    public static final double COUNT_AT = 1.1, COUNT_DT = 0.95;
-    public static final int COUNT_N = 5;
-    public static final double REBOOT_AT = COUNT_AT + COUNT_N * COUNT_DT;
+    /** 霓虹：远远一声汽笛，然后列车开过来；快开进银河的时候再回头鸣一声 */
+    public static final double[] WHISTLE = {1.1, 9.6};
+    public static final double TRAIN_AT = 1.9;
 
     /** 雷光此刻的亮度 0..1（先一闪，隔一下再回闪） */
     public static double lightning(double t) {

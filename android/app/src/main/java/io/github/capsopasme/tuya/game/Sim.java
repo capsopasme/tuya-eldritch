@@ -588,6 +588,7 @@ public final class Sim {
         blinkTests(fails);
         perfectTests(fails);
         ultTests(fails);
+        cineTests(fails);
         grazeTests(fails);
         localTests(fails);
         vistaTests(fails);
@@ -2491,7 +2492,8 @@ public final class Sim {
         java.util.Random hand = new java.util.Random(7);
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
-            int win = 0, die = 0, fall = 0, n = 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
+            // 会躲的那个机器人一半时候会自己踩空摔下去，胜率约五成：场数少了光靠运气就能掉到门槛以下
+            int win = 0, die = 0, fall = 0, n = dodge ? 160 : 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
             double[] stageT = new double[2];
             int[] stageHits = new int[2];
             double sum = 0;
@@ -2786,7 +2788,7 @@ public final class Sim {
         if (minX < 20 || maxX > C.W - 20 || maxX - minX < 200) fails.add("极之身法的星应铺满屏幕又不出屏：" + minX + "~" + maxX);
         if (lo < 40 || hi > g.H - 40) fails.add("极之身法的星上下出屏：" + lo + "~" + hi);
         if (!m.dead) fails.add("极之身法路上的怪物应被斩碎");
-        if (!(g.dd.shield > 4.4 && g.dd.shieldKind == Hero.SHIELD_ROYAL && g.dd.vy < 0)) fails.add("极之身法落定应有紫金护盾 + 高跳");
+        if (!(g.dd.shield > 4.4 && g.dd.shieldKind == Hero.SHIELD_ROYAL && g.dd.vy < 0)) fails.add("极之身法落定应有墨环护盾 + 高跳");
         if (camJump > 95) fails.add("极之身法镜头一步跳太多，插值会断：" + camJump);
         boolean end = false;
         for (int i = 0; i < 400; i++) {
@@ -2876,6 +2878,63 @@ public final class Sim {
     }
 
     /** 擦弹：贴着怪物 / 黑洞 / Boss 弹幕的边掠过去算一次；远了不算、撞上照死、同一只只算一次、和踩砖合着数 */
+    /** 擦弹的慢动作和镜头：曲线连续、压得够低、最后回到原样；侧转不会露出画面外；平时玩不会无缘无故变慢 */
+    static void cineTests(List<String> fails) {
+        double prev = 1, low = 1, lost = 0, pz = 0;
+        for (double t = 0; t < 1.4; t += DT) {
+            double r = Cine.grazeRate(t, 0.6, C.GRAZE_SLOW), z = Cine.grazePush(t, 0);
+            if (t > 0 && (Math.abs(r - prev) > 0.18 || Math.abs(z - pz) > 0.12)) fails.add(String.format(Locale.ROOT, "擦弹的曲线跳了一下：%.3f 秒 时间 %.2f->%.2f 镜头 %.2f->%.2f", t, prev, r, pz, z));
+            prev = r;
+            pz = z;
+            low = Math.min(low, r);
+            lost += (1 - r) * DT;
+        }
+        if (low > 0.2 || prev != 1 || pz != 0) fails.add("擦弹慢动作不够慢 / 没还原：" + low + " " + prev + " " + pz);
+        // 真的擦一次：镜头推上去、只放大不缩小、侧转不露边，一秒多以后还原
+        Game g = bare(271);
+        g.reset();
+        g.monsters.clear();
+        Monster m = g.makeMonster(M_BLOB, 160, 260);
+        m.amp = 0;
+        g.monsters.add(m);
+        g.dd.x = 160 + 26 + C.HALF_W - 4 + 5;
+        g.dd.y = g.dd.prevY = 420;
+        g.dd.vy = -620;
+        double zMax = 1, rMax = 0, since = -1, over = 0;
+        for (int i = 0; i < 120 * 3; i++) {
+            g.dd.shield = 0;
+            step(g, 0);
+            zMax = Math.max(zMax, g.cineZoom);
+            rMax = Math.max(rMax, Math.abs(g.cineRoll));
+            if (g.cineZoom < 1) fails.add("镜头缩小到 1 倍以下会露边：" + g.cineZoom);
+            double c = Math.cos(g.cineRoll) * g.cineZoom, s = Math.sin(g.cineRoll) * g.cineZoom;
+            for (int k = 0; k < 4; k++) { // 屏幕四角反推回画面里，都得在画面内
+                double x = ((k & 1) == 0 ? 0 : C.W) - g.cineX, y = ((k & 2) == 0 ? 0 : g.H) - g.cineY, d = c * c + s * s;
+                double ux = (x * c + y * s) / d + g.cineX, uy = (y * c - x * s) / d + g.cineY;
+                over = Math.max(over, Math.max(Math.max(-ux, ux - C.W), Math.max(-uy, uy - g.H)));
+            }
+            if (g.grazeT < 90 && since < 0) since = i;
+        }
+        if (g.grazes != 1 || zMax < 1.2 || rMax < 0.01 || over > 0.6 || g.cineZoom != 1) fails.add(String.format(Locale.ROOT, "擦弹镜头：擦 %d 次，最大 %.3f 倍，侧 %.3f，露边 %.2f，最后 %.3f 倍", g.grazes, zMax, rMax, over, g.cineZoom));
+        // 平时：没擦到却慢下来的时间占多少
+        double slow = 0, all = 0;
+        int n = 0;
+        for (int seed = 1; seed <= 10; seed++) {
+            Game b = new Game(new Rng(seed * 71));
+            b.H = 640;
+            b.reset();
+            for (int i = 0; i < 120 * 60 && b.phase == Game.PLAY; i++) {
+                b.update(DT, Bot.axis(b));
+                b.nEvents = 0;
+                all += DT;
+                if (b.dd.state == Hero.NORMAL && b.grazeT > Cine.GRAZE_OUT && !b.flashUlt && b.themeT > C.THEME_SLOW_T && b.inkT > C.INK_T && b.slowAfter <= 0 && b.timeScale < 0.9) slow += DT;
+            }
+            n += b.grazes;
+        }
+        System.out.printf(Locale.ROOT, "擦弹：最慢 %.2f 倍速，一次大约多出 %.2f 秒，镜头最大 %.2f 倍、侧 %.1f 度；机器人 %.0f 秒里擦到 %d 次，没擦到却慢了 %.2f 秒%n", low, lost, zMax, Math.toDegrees(rMax), all, n, slow);
+        if (slow > all * 0.01) fails.add("没擦到却总在变慢：" + slow + " / " + all);
+    }
+
     static void grazeTests(List<String> fails) {
         double edge = 26 + C.HALF_W - 4; // 紫团子的横向碰撞距离
         double[] gap = {6, 9.5, 14, -2.5, -9};
@@ -3059,7 +3118,7 @@ public final class Sim {
     /** 远景彩蛋：五张图都会演、演得完、有水晶球时不演；飞龙 / 血铠经过雨天时墨蛟一定颔首 */
     static void vistaTests(List<String> fails) {
         int[] th = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON};
-        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "霓虹倒计时"};
+        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "银河列车"};
         for (int k = 0; k < th.length; k++) {
             Game g = bare(290 + k);
             g.reset();
@@ -3086,7 +3145,7 @@ public final class Sim {
             System.out.printf(Locale.ROOT, "%s：10 分钟演了 %d 次%n", nm[k], shows);
             if (shows < 8 || shows > 30) fails.add(nm[k] + " 次数不对：" + shows);
             if (longest < Vista.length(th[k]) - 0.1) fails.add(nm[k] + " 没演完：" + longest);
-            int must = k == 0 ? Snd.V_THUNDER : k == 1 ? Snd.V_MIRAGE : k == 2 ? Snd.V_PARADE : k == 3 ? Snd.V_WHALE : Snd.V_REBOOT;
+            int must = k == 0 ? Snd.V_THUNDER : k == 1 ? Snd.V_MIRAGE : k == 2 ? Snd.V_PARADE : k == 3 ? Snd.V_WHALE : Snd.V_TRAIN;
             if (cue[must] < shows - 1) fails.add(nm[k] + " 的声音没跟上：" + cue[must]);
         }
         for (int kind : new int[]{I_DRAGON, I_BLOOD}) {

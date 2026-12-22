@@ -340,6 +340,10 @@ public final class Game {
         testCd = 0;
         streak = goldLost = 0;
         goldLostT = grazeT = skipAge = 99;
+        grazePre = grazeWant = 0;
+        grazeLast = -99;
+        cineZoom = 1;
+        cineRoll = 0;
         grazeCd = 0;
         flashUlt = false;
         iceN = 0;
@@ -859,6 +863,9 @@ public final class Game {
         }
         double realDt = dt;
         grazeT += dt; // 擦过那一下的子弹时间按真实时间走
+        grazePre += (grazeWant - grazePre) * (1 - Math.exp(-dt * (grazeWant > grazePre ? 34 : 9)));
+        grazeWant = 0;
+        cineStep(dt);
         dt *= flowRate(dt);
         lastDt = dt;
         t += dt;
@@ -873,6 +880,7 @@ public final class Game {
             double before = flashAge;
             flashAge += dt;
             if (phase == PLAY && flashUlt && flashStill && crossed(before, flashAge, C.ULT_T)) sfx(Snd.ULT_END);
+            if (flashUlt) kataStep();
             if (phase == PLAY && crossed(before, flashAge, flashCrackAt())) flashCrack();
         }
         double cam0 = camY;
@@ -959,10 +967,11 @@ public final class Game {
             if (theme == C.TH_SEA && gazeT >= 0 && gazeFearT < 0) s = Math.min(s, Abyss.slow(gazeT)); // 暗流涌到的那一下
             // 紫影三折起手：世界慢下来，等他拔刀
             if (d.state == BLINK && d.blinkViolet && d.stateT < flashCharge()) s = Math.min(s, flashUlt ? 0.42 : 0.5);
-            // 极之身法：星痕裂开的那一下再慢半拍，看清金线怎么走
-            if (flashUlt && flashAge > C.ULT_T && flashAge < C.ULT_CRACK + 0.2) s = Math.min(s, 0.42);
+            // 极之身法：墨晕开成花的那一下慢半拍
+            if (flashUlt && flashAge > C.ULT_T && flashAge < C.ULT_CRACK + 0.24) s = Math.min(s, lerp(0.36, 1, smooth((flashAge - C.ULT_T) / 0.26)));
             // 擦弹：擦过去的一瞬世界慢下来
-            if (grazeT < C.GRAZE_SLOW_T) s = Math.min(s, lerp(C.GRAZE_SLOW, 1, smooth(grazeT / C.GRAZE_SLOW_T)));
+            if (grazeT < Cine.GRAZE_OUT) s = Math.min(s, Cine.grazeRate(grazeT, grazeFrom, grazeDeep));
+            else if (grazePre > 0.01) s = Math.min(s, lerp(1, 0.55, grazePre)); // 快要擦到了：时间先粘起来
             // 墨还没散尽：放慢，别让人在看不清的时候掉下去
             if (inkT < C.INK_T) s = Math.min(s, lerp(0.2, 1, smooth((inkT - C.INK_HOLD) / (C.INK_T - C.INK_HOLD))));
             // 奥义起手刹那慢动作蓄力
@@ -3230,7 +3239,100 @@ public final class Game {
     public double goldLostT = 99;
     /** 擦弹：擦过去多久了（真实秒）、擦在身体的哪一边（弧度）、擦过的位置（世界坐标）；冷却 */
     public double grazeT = 99, grazeA, grazeX, grazeY;
-    private double grazeCd;
+    private double grazeCd, grazePre, grazeWant, grazeFrom = 1, grazeDeep = 1, grazeZoom, grazePush0, grazeLast = -99, grazeOx, grazeOy;
+    /** 演出镜头：放大几倍、以屏幕上哪一点为中心、侧多少弧度（1 倍 = 没在演） */
+    public double cineZoom = 1, cineX, cineY, cineRoll;
+
+    /** 每一步按真实时间更新演出镜头 */
+    private void cineStep(double dt) {
+        Hero d = dd;
+        double z = 1, x = cineX, y = cineY, roll = 0, hx = d.x, hy = d.y - CENTER - camY;
+        if (phase == PLAY && flashUlt && !flashStill && flashAge < C.ULT_T + 0.5) {
+            z = Cine.ultZoom(flashAge);
+            double k = flashAge < C.ULT_CHARGE ? 0 : smooth((flashAge - C.ULT_CHARGE) / 0.12);
+            x = lerp(hx, ultCx, k);
+            y = lerp(hy, ultCy, k);
+            roll = Cine.ultRoll(flashAge);
+        } else if (phase == PLAY && (grazeT < Cine.GRAZE_T || grazePre > 0.01)) {
+            boolean on = grazeT < Cine.GRAZE_T;
+            double k = on ? Cine.grazePush(grazeT, grazePush0) : 0.2 * grazePre;
+            z = 1 + (on ? grazeZoom : C.GRAZE_ZOOM) * k;
+            // 看着主角和它之间，主角占大头；它往后退，镜头跟着人走
+            double lead = on ? 0.42 * (1 - smooth((grazeT - 0.2) / 0.6)) : 0;
+            x = hx + grazeOx * lead;
+            y = hy + grazeOy * lead;
+            roll = on ? 0.055 * k * (grazeOx > 0 ? 1 : -1) * (grazeZoom / C.GRAZE_ZOOM) : 0;
+        }
+        x = clamp(x, 86, W - 86);
+        y = clamp(y, 130, H - 130);
+        // 中心点自己也滑过去，不跳
+        double e = 1 - Math.exp(-dt * (cineZoom <= 1.001 ? 400 : 16));
+        cineX += (x - cineX) * e;
+        cineY += (y - cineY) * e;
+        cineZoom += (z - cineZoom) * (1 - Math.exp(-dt * 48));
+        if (z <= 1 && cineZoom < 1.0008) cineZoom = 1;
+        // 侧得太多会露出屏幕外面：按放大的余量封顶
+        double lim = (cineZoom - 1) * Math.min(Math.min(cineX, W - cineX) / Math.max(cineY, H - cineY), Math.min(cineY, H - cineY) / Math.max(cineX, W - cineX)) * 0.95;
+        cineRoll += (clamp(roll, -lim, lim) - cineRoll) * (1 - Math.exp(-dt * 26));
+        cineRoll = clamp(cineRoll, -lim, lim);
+        // 擦弹时的神情：瞪眼瞟着它，身子往外让；松开以后嘴角一翘
+        if (d.kata == 0) {
+            if (grazeT < 0.62) {
+                d.face = 3;
+                d.faceK = smooth(grazeT / 0.05) * (1 - smooth((grazeT - 0.42) / 0.2));
+                double l = Math.max(1, C.hyp(grazeOx, grazeOy));
+                d.faceX = grazeOx / l;
+                d.faceY = grazeOy / l;
+            } else if (d.face == 3) {
+                d.face = 0;
+                d.faceK = 0;
+                d.coolT = 0.05;
+            }
+        }
+    }
+
+    /** 极之身法：主角这会儿摆哪一式 */
+    private void kataStep() {
+        Hero d = dd;
+        double q = flashAge - C.ULT_CHARGE, span = C.ULT_LEG + C.ULT_HOLD, legs = C.ULT_T - C.ULT_REST - C.ULT_CHARGE;
+        if (d.dino || flashAge > C.ULT_T + 0.62 || phase != PLAY) {
+            d.kata = 0;
+            d.kataK = d.brush = 0;
+            if (d.face != 3) d.face = 0;
+            return;
+        }
+        if (q < 0) {
+            d.kata = 1;
+            d.kataK = smooth(flashAge / (0.45 * C.ULT_CHARGE));
+            d.kataDir = flashX[1] >= flashX[0] ? 1 : -1;
+            d.face = 1;
+            d.faceK = smooth(flashAge / 0.06);
+            d.brush = smooth((flashAge / C.ULT_CHARGE - 0.18) / 0.34);
+        } else if (q < legs) {
+            int i = (int) Math.min(C.ULT_LEGS - 1, q / span);
+            d.kata = Math.min(5, 2 + i);
+            d.kataK = 1;
+            d.kataDir = flashX[i + 1] >= flashX[i] ? 1 : -1;
+            d.face = 2;
+            d.faceK = 1;
+            d.brush = 1;
+        } else if (flashAge < C.ULT_T) {
+            double u = (q - legs) / C.ULT_REST;
+            d.kata = 6;
+            d.kataK = smooth(u / 0.45);
+            d.face = 1;
+            d.faceK = 1;
+            d.brush = 1 - smooth((u - 0.62) / 0.38);
+        } else { // 花开：四肢一展，睁开眼
+            double u = (flashAge - C.ULT_T) / 0.62;
+            d.kata = 7;
+            d.kataK = 1 - smooth((u - 0.30) / 0.70);
+            d.face = 0;
+            d.faceK = 0;
+            d.brush = 0;
+            if (u < 0.1) d.coolT = 0;
+        }
+    }
     /** 这一局擦过几次（测试用） */
     public int grazes;
     /** 上一次算数的是不是擦弹（踩砖的那道紫线就不画了） */
@@ -3241,8 +3343,22 @@ public final class Game {
     public final double[] flashX = new double[C.ULT_LEGS + 1], flashY = new double[C.ULT_LEGS + 1];
     /** 原地版（骑恐龙 / Boss 图里）：不位移，刀光绕身一斩，护盾照给 */
     public boolean flashStill;
-    /** 这一次是紫金的【极之身法】 */
+    /** 这一次是水墨的【极之身法】 */
     public boolean flashUlt;
+
+    /** 极之身法起手时镜头的位置（画面算远山视差用） */
+    public double ultCam0() {
+        return ultCam0;
+    }
+
+    /** 起手那一刻人在屏幕上的位置（墨从这里洇开） */
+    public double ultFromX() {
+        return ultX0;
+    }
+
+    public double ultFromY() {
+        return ultY0;
+    }
     /** 星心（屏幕坐标） */
     public double ultCx, ultCy;
     private double ultX0, ultY0, ultCam0;
@@ -3250,6 +3366,8 @@ public final class Game {
 
     static final int VIOLET = 0xb070ff, VIOLET_SOFT = 0xf0e4ff, VIOLET_DEEP = 0x5a18c8, GOLD = 0xffc84a, GOLD_SOFT = 0xfff0c0;
     private static final int[] VIOLET_COLS = {0xb070ff, 0xf0e4ff, 0x8a3cf0, 0xd8a8ff};
+    /** 水墨五色 + 一点朱砂、一点泥金 */
+    private static final int[] XUAN_COLS = {0x17151d, 0x2b2832, 0x4c4854, 0x7a7580, 0xa5342a, 0xb98f45};
     private static final int[] ROYAL_COLS = {0xffc84a, 0xfff0c0, 0xb070ff, 0xe89a1c, 0xffe08a, 0x8a3cf0};
 
     public double flashCharge() {
@@ -3330,12 +3448,21 @@ public final class Game {
      */
     double graze(double near, double gap, double x, double y) {
         if (near == GRAZED) return near;
-        if (gap > C.GRAZE_R && near > C.GRAZE_R) return FAR;
+        if (grazeCd <= 0 && gap < near && gap < C.GRAZE_R + 15 && gap > -C.GRAZE_IN && !(dd.vy > 0 && y > dd.y - CENTER + 4)) // 正在靠近（往下掉着要踩它的不算）
+            grazeWant = Math.max(grazeWant, clamp(1 - (gap - C.GRAZE_R * 0.4) / 17, 0, 1));
+        if (gap > C.GRAZE_R && near > C.GRAZE_R) return gap < C.GRAZE_R + 15 ? gap : FAR;
         if (gap < near) return gap;
         if (gap < near + 1.5) return near;
         Hero d = dd;
         if (phase != PLAY || d.state != NORMAL || d.shield > 0 || d.inv > 0 || grazeCd > 0) return FAR;
         grazeCd = C.GRAZE_CD;
+        // 刚擦过没多久又擦一次、或者正打着 Boss：慢得浅一点、镜头推得少一点，免得晃
+        boolean lite = t - grazeLast < 2.6 || bossMap(theme);
+        grazeLast = t;
+        grazeFrom = timeScale;
+        grazePush0 = grazeT < Cine.GRAZE_T ? Cine.grazePush(grazeT, 0) : 0.2 * grazePre;
+        grazeDeep = lite ? C.GRAZE_SLOW_LITE : C.GRAZE_SLOW;
+        grazeZoom = lite ? C.GRAZE_ZOOM_LITE : C.GRAZE_ZOOM;
         grazeT = 0;
         grazes++;
         double cy = d.y - CENTER;
@@ -3343,6 +3470,9 @@ public final class Game {
         grazeY = cy;
         double ex = wrapDx(x, d.x), ey = y - cy;
         grazeA = Math.atan2(ey, ex);
+        grazeOx = ex;
+        grazeOy = ey;
+        d.leanV -= Math.signum(ex) * 2.6; // 身子往外一让，再自己荡回来
         perfectGraze = true;
         // 火花顺着错身的方向往后飞
         double back = Math.atan2(-d.vy, -d.vx), px = d.x + Math.cos(grazeA) * 13, py = cy + Math.sin(grazeA) * 15;
@@ -3376,21 +3506,20 @@ public final class Game {
         flashAge = 0;
         flashNode = 0;
         flashStill = d.dino || bossMap(theme);
-        flash = Math.max(flash, ult ? 0.3 : 0.22);
-        flashCol = ult ? 0xffe6b0 : 0xd8b8ff;
+        flash = Math.max(flash, ult ? 0.12 : 0.22);
+        flashCol = ult ? 0xf4eee0 : 0xd8b8ff;
         hitStop = Math.max(hitStop, ult ? 0.08 : 0.05);
         double cy = d.y - CENTER;
-        int main = ult ? GOLD : VIOLET;
-        int[] cols = ult ? ROYAL_COLS : VIOLET_COLS;
+        int[] cols = ult ? XUAN_COLS : VIOLET_COLS;
         if (flashStill) {
             d.shield = Math.max(d.shield, ult ? C.ULT_SHIELD_BOSS_T : C.FLASH_SHIELD_BOSS_T);
             d.shieldKind = ult ? SHIELD_ROYAL : SHIELD_VIOLET;
             d.coolT = 0;
-            flashAge = flashCharge() - (ult ? 0.62 : 0.32); // 原地版不放慢时间：留出出鞘那一声的工夫，刀光正好踩在破空声上
+            flashAge = flashCharge() - (ult ? 0.72 : 0.32); // 原地版不放慢时间：留出出鞘那一声的工夫，刀光正好踩在破空声上
             if (ult) star(W / 2, H / 2, C.ULT_R_STILL, 1); // 画的时候以主角为心，这里只要形状
             shake = Math.max(shake, ult ? 9 : 6);
-            shockwave(d.x, cy, 520, 5, main, 1, 0.4, 0);
-            burst(d.x, cy, ult ? 20 : 14, 0, 0, TAU, 160, 420, 160, 1.8, 2.4, 4.4, 0.4, 0.8, 14, SH_SSD, cols);
+            if (!ult) shockwave(d.x, cy, 520, 5, VIOLET, 1, 0.4, 0);
+            burst(d.x, cy, ult ? 16 : 14, 0, 0, TAU, 160, 420, ult ? 420 : 160, 1.8, 2.4, 4.4, 0.4, 0.8, 14, ult ? SH_DOTS : SH_SSD, cols);
             if (ult) boss.shred(this, d.x, cy - camY); // 星光一转，身边飞着的弹幕一起斩掉
             sfx(ult ? Snd.ULT : Snd.VFLASH);
             return;
@@ -3418,7 +3547,7 @@ public final class Game {
             star(W / 2, H * 0.47, C.ULT_R, d.x < W / 2 ? 1 : -1);
             d.vx = d.vy = 0;
             shake = Math.max(shake, 6);
-            shockwave(d.x, cy, 460, 5, GOLD, 1, 0.45, 0);
+            d.lean = d.leanV = d.roll = d.rollV = 0;
             sfx(Snd.ULT);
             return;
         }
@@ -3463,15 +3592,26 @@ public final class Game {
             sy = lerp(ultY0, flashY[0], e);
             for (int i = 0; i < 2; i++) {
                 double a = rnd() * TAU, R = 70 + rnd() * 70, life = 0.13;
-                part(Fx.S_SHARD, d.x + Math.cos(a) * R, d.y - CENTER + Math.sin(a) * R, -Math.cos(a) * R / life, -Math.sin(a) * R / life, 0, 0,
-                        2 + rnd() * 2.6, (rnd() - 0.5) * 12, ROYAL_COLS[(int) (rnd() * 6)], life);
+                part(Fx.S_DOT, d.x + Math.cos(a) * R, d.y - CENTER + Math.sin(a) * R, -Math.cos(a) * R / life, -Math.sin(a) * R / life, 0, 0,
+                        1.4 + rnd() * 2.2, 0, XUAN_COLS[(int) (rnd() * 4)], life);
             }
             d.x = sx;
             d.y = camY + sy + CENTER;
             return;
         }
         t -= C.ULT_CHARGE;
-        double span = C.ULT_LEG + C.ULT_HOLD, all = C.ULT_T - C.ULT_CHARGE;
+        double span = C.ULT_LEG + C.ULT_HOLD, all = C.ULT_T - C.ULT_CHARGE, legs = all - C.ULT_REST;
+        if (t >= legs) { // 五笔写完，人收着势飘回星心，镜头继续往上滑最后一小段
+            while (flashNode < C.ULT_LEGS) ultNodeFx(++flashNode);
+            double e = smooth((t - legs) / (C.ULT_REST * 0.62));
+            camY = Math.min(camY, ultCam0 - blinkDist * (1 - Math.pow(1 - clamp(t / all, 0, 1), 1.7)));
+            d.x = lerp(flashX[C.ULT_LEGS], ultCx, e);
+            d.y = camY + lerp(flashY[C.ULT_LEGS], ultCy, e) + CENTER;
+            d.look *= Math.exp(-14 * dt);
+            ultSweep();
+            if (t >= all) endFlash();
+            return;
+        }
         int i = Math.min(C.ULT_LEGS - 1, (int) (t / span));
         double u = clamp((t - i * span) / C.ULT_LEG, 0, 1), e = 1 - (1 - u) * (1 - u) * (1 - u);
         sx = lerp(flashX[i], flashX[i + 1], e);
@@ -3484,24 +3624,32 @@ public final class Game {
         d.look = d.facing;
         ultSweep();
         while (flashNode < (u >= 1 ? i + 1 : i)) ultNodeFx(++flashNode);
-        if (t >= all) endFlash();
     }
 
     /** 星光扫过的整个屏幕：怪物和黑洞全斩碎 */
+    private boolean sweeping;
+
+    /** 一滩泼墨 */
+    private void inkSplash(double x, double y) {
+        burst(x, y, 13, 0, 0, TAU, 60, 340, 260, 3.2, 1.4, 5.4, 0.4, 0.9, 12, SH_DOTS, XUAN_COLS);
+    }
+
     private void ultSweep() {
         for (int i = 0; i < monsters.size(); i++) {
             Monster m = monsters.get(i);
             if (m.dead || m.y < camY - 20 || m.y > camY + H + 40) continue;
+            sweeping = true; // 泼一滩墨就够了，不要彩色的星星
             killMonster(m);
+            sweeping = false;
             m.vy = -260;
-            smashFx(m.x, m.y);
+            inkSplash(m.x, m.y);
             sfx(Snd.SMASH);
         }
         for (int i = holes.size() - 1; i >= 0; i--) {
             Hole h = holes.get(i);
             if (h.y < camY - 20 || h.y > camY + H + 40) continue;
             holePool.add(holes.remove(i));
-            smashFx(h.x, h.y);
+            inkSplash(h.x, h.y);
             sfx(Snd.SMASH);
         }
     }
@@ -3511,20 +3659,9 @@ public final class Game {
         double x = flashX[k], y = flashY[k] + camY;
         shake = Math.max(shake, 5 + 1.5 * k);
         int n0 = fx.size();
-        shockwave(x, y, 340 + 60 * k, 4, k % 2 == 0 ? VIOLET : GOLD, 1, 0.3, 0);
-        glow(x, y, 60, GOLD, 0.34, 0);
-        double back = Math.atan2(flashY[k - 1] - flashY[k], flashX[k - 1] - flashX[k]);
-        burst(x, y, 9, 0, back - 0.8, back + 0.8, 160, 480, 120, 2.2, 2, 4.4, 0.3, 0.6, 12, SH_SSD, ROYAL_COLS);
-        Fx f = newFx(Fx.GHOST);
-        f.ghost().copyFrom(dd);
-        f.d.x = x;
-        f.d.y = y + CENTER;
-        f.x = x;
-        f.y = y + CENTER;
-        f.col = GOLD;
-        f.r = 1.4;
-        f.life = 0.8;
-        addFx(f);
+        // 顿笔：墨点顺着笔势甩出去（墨影由画面那边按 ultPose 画，不走残影）
+        double on = Math.atan2(flashY[k] - flashY[k - 1], flashX[k] - flashX[k - 1]);
+        burst(x + Math.cos(on) * 34, y + Math.sin(on) * 34, 9, 0, on - 0.6, on + 0.6, 90, 420, 300, 2.6, 1.0, 3.6, 0.35, 0.7, 10, SH_DOTS, XUAN_COLS);
         pinFrom(n0);
     }
 
@@ -3594,33 +3731,35 @@ public final class Game {
         if (ult) { // 五折画完，人站回星心
             d.x = d.px = ultCx;
             d.y = d.py = camY + ultCy + CENTER;
-            d.appear = 0.4;
+            d.lean = d.leanV = d.roll = d.rollV = 0;
         }
         bounce(C.JUMP_V * (ult ? 1.2 : 1.12), 1.6);
         d.glide = C.GLIDE_T * (ult ? 1 : 0.7);
         d.glideCol = ult ? GL_GOLD : GL_DARK;
         double cy = d.y - CENTER;
-        int main = ult ? GOLD : VIOLET;
-        shockwave(d.x, cy, ult ? 760 : 620, 6, main, 1, 0.42, 0);
-        shockwave(d.x, cy, 380, 3, 0xffffff, 0.5, 0.36, 0.03);
-        glow(d.x, cy, ult ? 130 : 96, main, 0.4, 0);
+        if (!ult) {
+            shockwave(d.x, cy, 620, 6, VIOLET, 1, 0.42, 0);
+            shockwave(d.x, cy, 380, 3, 0xffffff, 0.5, 0.36, 0.03);
+            glow(d.x, cy, 96, VIOLET, 0.4, 0);
+        }
         shake = Math.max(shake, ult ? 12 : 9);
         sfx(ult ? Snd.ULT_END : Snd.VFLASH_END);
     }
 
     /** 收刀那一拍：刀痕一齐裂开，沿途崩出碎片（极之身法的星痕、金线和金箔在 VioletArt 里画） */
     private void flashCrack() {
-        shake = Math.max(shake, flashUlt ? 15 : flashStill ? 6 : 11);
-        flash = Math.max(flash, flashUlt ? 0.36 : 0.26);
-        flashCol = flashUlt ? 0xffedc4 : 0xe8d4ff;
-        int[] cols = flashUlt ? ROYAL_COLS : VIOLET_COLS;
+        shake = Math.max(shake, flashUlt ? 7 : flashStill ? 6 : 11);
+        flash = Math.max(flash, flashUlt ? 0.10 : 0.26);
+        flashCol = flashUlt ? 0xf6f0e4 : 0xe8d4ff;
+        int[] cols = flashUlt ? XUAN_COLS : VIOLET_COLS;
         if (flashUlt) {
-            hitStop = Math.max(hitStop, 0.07);
-            if (!flashStill) ripple(ultCx, ultCy, 0xffc84a);
+            hitStop = Math.max(hitStop, 0.05);
+            burst(dd.x, dd.y - CENTER, 18, 0, 0, TAU, 160, 460, 240, 2.2, 1.2, 3.8, 0.5, 1.0, 46, SH_DOTS, XUAN_COLS);
+            return; // 剩下的是花开，画面那边画
         }
         if (flashStill) {
-            if (!flashUlt) sfx(Snd.VFLASH_END);
-            burst(dd.x, dd.y - CENTER, flashUlt ? 26 : 16, 0, 0, TAU, 160, 460, 300, 1.6, 2.6, 5, 0.45, 0.9, 12, SH_VSHARD, cols);
+            sfx(Snd.VFLASH_END);
+            burst(dd.x, dd.y - CENTER, 16, 0, 0, TAU, 160, 460, 300, 1.6, 2.6, 5, 0.45, 0.9, 12, SH_VSHARD, cols);
             return;
         }
         int legs = flashLegs();
@@ -3894,9 +4033,9 @@ public final class Game {
                     if (crossed(before, now, at)) sfx(Snd.V_WHALE);
                 break;
             case C.TH_NEON:
-                for (int i = 0; i < Vista.COUNT_N; i++)
-                    if (crossed(before, now, Vista.COUNT_AT + i * Vista.COUNT_DT)) sfx(Snd.V_COUNT);
-                if (crossed(before, now, Vista.REBOOT_AT)) sfx(Snd.V_REBOOT);
+                for (double at : Vista.WHISTLE)
+                    if (crossed(before, now, at)) sfx(Snd.V_WHISTLE);
+                if (crossed(before, now, Vista.TRAIN_AT)) sfx(Snd.V_TRAIN);
                 break;
             default:
                 break;
@@ -6480,6 +6619,7 @@ public final class Game {
         m.vy = -260;
         m.vx = rand(-60, 60);
         sfx(Snd.MDIE);
+        if (sweeping) return;
         if (m.kind == M_BLOB && local(theme) != L_NONE && local(theme) != L_ANGLER) return; // 冰渣 / 像素 / 花瓣已经够热闹了
         for (int i = 0; i < 6; i++) {
             double a = rand(0, PI * 2);

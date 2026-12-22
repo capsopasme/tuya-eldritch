@@ -173,6 +173,13 @@ public final class Pen {
         return (argb & 0x00ffffff) | (ai << 24);
     }
 
+    /** 两个颜色按比例混（只看 RGB） */
+    static int mixRgb(int a, int b, float k) {
+        k = clamp(k, 0, 1);
+        int r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, k)), g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, k)), u = Math.round(lerp(a & 255, b & 255, k));
+        return r << 16 | g << 8 | u;
+    }
+
     /** 0xRRGGBB + 透明度（0..1） */
     public static int rgba(int rgb, float a) {
         int ai = a <= 0 ? 0 : a >= 1 ? 255 : (int) (a * 255f + 0.5f);

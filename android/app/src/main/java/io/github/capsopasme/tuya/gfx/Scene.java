@@ -53,6 +53,7 @@ public final class Scene {
     private final Burn burn = new Burn();
     private final SlimeSplash slimeSplash = new SlimeSplash();
     private final VioletArt violet = new VioletArt();
+    private final InkStarArt inkStar = new InkStarArt(hero);
     private final float[] spA = new float[20 * 4], spB = new float[20 * 4], spC = new float[20 * 4];
     private Object blur31Obj;
     private final AbyssLens lens = new AbyssLens();
@@ -212,6 +213,7 @@ public final class Scene {
         bossArt.warm(t);
         burn.warm(c, x, y);
         hero.dragon.warm(c);
+        inkStar.warm(p, x, y);
         themes.visitor.warm(c);
         hero.slime.warm(c);
         hero.warm3(c);
@@ -563,6 +565,8 @@ public final class Scene {
     }
 
     private boolean vDash;
+    private float vStroke = -1;
+    private final float[] vStrokeA = new float[1];
 
     /** 踩中正中心：砖面正中竖着劈开一线紫光，往两边切开（告诉人“就是这里”） */
     private void perfectMark(Game g) {
@@ -602,6 +606,10 @@ public final class Scene {
         return blinkY0;
     }
 
+    private static float zxOf(float x, float c, float z) {
+        return c + (x - c) * z;
+    }
+
     void doodler(Hero d, float a, boolean noBlink) {
         // 披上血铠的“聚气”阶段小海星还在（心跳、被粉末裹住），墨爆之后才变成彗星
         boolean gather = d.state == Hero.BLOOD && d.stateT < C.BLOOD_BURST;
@@ -610,6 +618,22 @@ public final class Scene {
         if (d.state == Hero.BLINK && d.blinkViolet) {
             // 紫影三折：蓄势和每段之间定住的那一瞬看得见人，突进时只剩刀光
             if (!vDash) heroAt(d, x, y);
+            else if (vStroke >= 0) {
+                // 极之身法走笔：人就在笔锋上，顺着笔势拉成长长一条，越到收笔越缩回原样
+                float w = 1 - vStroke, st = 1 + 1.5f * w * w;
+                Canvas c = pen.c;
+                float ga = pen.ga;
+                c.save();
+                c.translate(x, y - 24);
+                c.rotate(vStrokeA[0]);
+                c.scale(st, 1 / (float) Math.sqrt(st));
+                c.rotate(-vStrokeA[0]);
+                c.translate(-x, -(y - 24));
+                pen.ga = ga * (0.35f + 0.65f * vStroke);
+                heroAt(d, x, y);
+                pen.ga = ga;
+                c.restore();
+            }
             return;
         }
         if (d.state == Hero.BLINK) {
@@ -1264,6 +1288,11 @@ public final class Scene {
         int bar = mixHud(ThemeArt.HUD_BAR[g.themeFrom], ThemeArt.HUD_BAR[g.theme], tu);
         p.rectFill(v.x0, v.y0, v.x1 - v.x0, bh - v.y0, bar);
         p.rectFill(v.x0, bh - 1.2f, v.x1 - v.x0, 1.2f, mixHud(ThemeArt.HUD_EDGE[g.themeFrom], ThemeArt.HUD_EDGE[g.theme], tu));
+        float ip = InkStarArt.paper(g); // 世界成了一张宣纸，顶栏也跟着素下来
+        if (ip > 0) {
+            p.rectFill(v.x0, v.y0, v.x1 - v.x0, bh - v.y0, Pen.rgba(InkStarArt.PAPER, 0.96f * ip));
+            p.rectFill(v.x0, bh - 1.2f, v.x1 - v.x0, 1.2f, Pen.rgba(InkStarArt.INK, 0.45f * ip));
+        }
 
         // 右边：暂停键，左边挨着“畅快”标签
         float px = fitLeft(v.W - padR, 18) + 9;
@@ -1515,6 +1544,7 @@ public final class Scene {
             else if (st < C.DRAGON_BURST + 0.35f) k = 1 - (st - (float) C.DRAGON_BURST) / 0.35f;
             if (left < C.DRAGON_OUT_T) k = Math.max(k, 0.8f * (1 - Math.max(0, left) / (float) C.DRAGON_OUT_T));
         } else if (g.slowAfter > 0) k = 0.6f * (float) (g.slowAfter / g.slowAfterT);
+        if (!g.flashUlt || g.flashAge > C.ULT_LIFE) k = Math.max(k, 0.62f * clamp((float) (g.cineZoom - 1) / (float) C.GRAZE_ZOOM, 0, 1)); // 擦弹：四周跟着镜头一起暗下来
         return clamp(k, 0, 1);
     }
 
@@ -1631,6 +1661,7 @@ public final class Scene {
         blinkCharge = (float) g.blinkCharge;
         blinkChain = g.meteorChain;
         vDash = VioletArt.dashing(g);
+        vStroke = vDash ? VioletArt.stroking(g, vStrokeA) : -1;
         camLerp = cam - (float) g.camY;
         fxFrozen = frozen;
         themes.jade.state = g.jade;
@@ -1708,13 +1739,20 @@ public final class Scene {
         boolean burning = sweeping && g.burning;
         float waveR = sweeping && !burning ? (float) g.themeRadius() : 0;
         float front = burning ? (float) g.burnFront(g.themeT / g.themeDur) : 0;
-        // 斩杀瞬间的镜头推拉（以 Boss 为中心，只放大不缩小）
+        // 镜头推拉：斩杀瞬间以 Boss 为中心；神木演出；擦弹和极之身法（只放大不缩小，侧转按放大的余量封顶）
+        float tiltDeg = 0;
         float zoom = frozen ? 1f : killZoom(boss);
         float zcx = (float) boss.x, zcy = (float) boss.y;
         if (g.jade.on && !frozen && g.jade.zoom > 1.001 && zoom <= 1f) { // 神木演出的镜头推拉
             zoom = (float) g.jade.zoom;
             zcx = (float) g.jade.zoomX;
             zcy = (float) g.jade.zoomY;
+        }
+        if (zoom <= 1f && !frozen && g.cineZoom > 1.0008) {
+            zoom = (float) g.cineZoom;
+            zcx = (float) g.cineX;
+            zcy = (float) g.cineY;
+            tiltDeg = (float) Math.toDegrees(g.cineRoll);
         }
         float zx = v.ox + zcx * v.s, zy = v.oy + zcy * v.s;
 
@@ -1732,7 +1770,15 @@ public final class Scene {
             ((Blur31) blur31Obj).clearEffect();
         }
         boolean lensBg = false;
-        if (!blurBg && (aBlur > 0.02f || Math.abs(aShear) > 0.002f || aAmp > 0.02f)) {
+        boolean inkBg = false;
+        if (!blurBg) {
+            Canvas ic = inkStar.begin(c, g);
+            if (ic != null) {
+                bc = ic;
+                inkBg = true;
+            }
+        }
+        if (!blurBg && !inkBg && (aBlur > 0.02f || Math.abs(aShear) > 0.002f || aAmp > 0.02f)) {
             Canvas lc = lens.begin(c);
             if (lc != null) {
                 bc = lc;
@@ -1742,7 +1788,7 @@ public final class Scene {
         // 飞龙的双瞳尾迹：高温把背后这一层画面烤得扭起来
         boolean hazeBg = false;
         comet.haze(haze, g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), cam, g.t - (1 - a) * g.lastDt);
-        if (!blurBg && !lensBg) {
+        if (!blurBg && !lensBg && !inkBg) {
             Canvas hc = haze.begin(c);
             if (hc != null) {
                 bc = hc;
@@ -1753,7 +1799,10 @@ public final class Scene {
         try {
             p.c = bc;
             bc.save();
-            if (zoom > 1f) bc.scale(zoom, zoom, zx, zy);
+            if (zoom > 1f) {
+                bc.scale(zoom, zoom, zx, zy);
+                if (tiltDeg != 0) bc.rotate(tiltDeg, zx, zy);
+            }
             if (burning) burnBackdrop(bc, g, cam, shx, shy);
             else backdrop(bc, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
             if (sweeping && !burning) {
@@ -1769,7 +1818,7 @@ public final class Scene {
             enterLogical(bc);
             meteorSky(bc, g, cam);
             float vk = VioletArt.veil(g); // 紫影三折：天色一沉，刀光才亮得起来
-            if (vk > 0) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(g.flashUlt ? 0x150720 : VioletArt.VEIL, (g.flashUlt ? 0.78f : 0.66f) * vk));
+            if (vk > 0) p.rectFill(v.x0, v.y0, v.x1 - v.x0, v.y1 - v.y0, Pen.rgba(VioletArt.VEIL, 0.66f * vk));
             if (g.gazeT >= 0 && !sweeping) themes.gaze(g.theme, v, clock, (float) g.gazeT, ix(d.px, d.x, a), ix(d.py, d.y, a) - cam - 24,
                     (float) g.gazeFearT, g.gazeFearBlood, g.gazeSeed);
             bc.save();
@@ -1904,6 +1953,10 @@ public final class Scene {
                 float reach = (float) Math.hypot(themes.visitor.sourceX() - 160, themes.visitor.sourceY() - v.H * 0.46f) * v.s;
                 lens.end(c, aBlur * 4.6f * v.s, aShear, cxp, cyp, reach * (0.35f + 1.5f * Math.max(0, aRing)), aAmp * 11f * v.s, (float) clock);
                 p.c = c;
+            } else if (inkBg) {
+                float ix0 = v.ox + zxOf((float) (g.flashStill ? ix(d.px, d.x, a) : g.ultFromX()), zcx, zoom) * v.s, iy0 = v.oy + zxOf((float) (g.flashStill ? ix(d.py, d.y, a) - cam - C.CENTER : g.ultFromY()), zcy, zoom) * v.s;
+                inkStar.end(c, g, ix0, iy0, v.ox + zxOf((float) g.ultCx, zcx, zoom) * v.s, v.oy + zxOf((float) g.ultCy, zcy, zoom) * v.s, v.s, (float) clock);
+                p.c = c;
             } else if (hazeBg) {
                 haze.end(c, v, (float) clock);
                 p.c = c;
@@ -1918,7 +1971,10 @@ public final class Scene {
             eldritch.drawHeroFocus(p, v, hx, hy, focusSpot, focusRimCol, (float) clock);
         }
         c.save();
-        if (zoom > 1f) c.scale(zoom, zoom, zcx, zcy);
+        if (zoom > 1f) {
+            c.scale(zoom, zoom, zcx, zcy);
+            if (tiltDeg != 0) c.rotate(tiltDeg, zcx, zcy);
+        }
         c.save();
         c.translate(shx, shy);
         c.clipRect(0, 0, v.W, v.H);
@@ -1980,6 +2036,7 @@ public final class Scene {
         LocalArt.iceTrack(p, g, (float) clock);
         LocalArt.skipTrail(p, g, hero, d, (float) clock);
         violet.slashes(p, g, mx, my, cam, v.H, (float) clock);
+        inkStar.draw(p, g, mx, my, cam, v.H, v.s, (float) clock);
         if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, true);
         doodler(d, a, g.theme == C.TH_LAVA);
         if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, false);

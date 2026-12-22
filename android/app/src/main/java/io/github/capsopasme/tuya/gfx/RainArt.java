@@ -166,6 +166,7 @@ final class RainArt {
         pond();
         bridge();
         lotus();
+        if (vista.on(C.TH_RAIN)) vista.rainVeil(H, x0, x1, y1);
         willow(x0 + 6, 1);
         willow(x1 - 6, -1);
         rain(600, 42, 15, 560, 0x78e8f6ff, 1.15f, 0.22f);
