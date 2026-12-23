@@ -20,8 +20,9 @@ final class Ui {
     static final int MENU = 0, PLAY = 1, PAUSE = 2, OVER = 3, SCORES = 4, SETTINGS = 5;
     // 按钮
     static final int B_PLAY = 1, B_SCORES = 2, B_SETTINGS = 3, B_RESUME = 4, B_MENU = 5, B_AGAIN = 6, B_BACK = 7,
-            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_HERO = 11, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16, B_DEER = 17, B_DRAGON = 18, B_BLOOD = 19, B_ABYSS = 20,
-            B_VISTA = 21, B_LOCAL = 22, B_ULT = 23;
+            B_CHILL = 8, B_SOUND = 9, B_SENS = 10, B_FPS = 12, B_PERF = 13, B_VIBE = 14, B_BOSS = 15, B_JADE = 16, B_DEER = 17, B_DRAGON = 18, B_BLOOD = 19, B_ABYSS = 20,
+            B_VISTA = 21, B_LOCAL = 22, B_ULT = 23,
+            B_STAR3 = 24, B_SLIME3 = 25, B_STAR2 = 26, B_SLIME2 = 27;
     static final String[] SENS_LABEL = {"低", "中", "高"};
 
     static final class Btn {
@@ -29,14 +30,16 @@ final class Ui {
         String label;
         float x, y, w, h;
         boolean big, small;
+        /** 单选格子：0 = 普通按钮，1 = 选中，2 = 没选中（素一点） */
+        int pick;
     }
 
     int screen = MENU;
     double t, dt, tIn = 1;
     int pressed;
-    final Btn[] buttons = new Btn[20];
+    final Btn[] buttons = new Btn[24];
     int nButtons;
-    final float[] springX = new float[24], springV = new float[24];
+    final float[] springX = new float[28], springV = new float[28];
     /** 设备有没有振动马达（没有就在设置里显示“不支持”） */
     boolean vibSupported = true;
     float meterX;
@@ -50,7 +53,7 @@ final class Ui {
     final Hero fake = new Hero();
     private LinearGradient[] btnGrad = new LinearGradient[9];
     private float[] btnGradH = new float[9];
-    private boolean[] btnGradP = new boolean[9];
+    private boolean[] btnGradP = new boolean[9], btnGradS = new boolean[9];
     private int nBtnGrad;
 
     Ui(Scene scene, Store store, Tilt tilt) {
@@ -81,7 +84,7 @@ final class Ui {
         return Math.min(base, (float) Math.floor((H - H * setY(H) - tail) / SET_N));
     }
 
-    /** 设置页的行数（内测版多三行测试入口："直达邪神 / 神木 / 灵鹿"、"直达飞龙 / 血铠 / 深渊" 和 "试极身法 / 试新怪 / 试彩蛋"） */
+    /** 设置页的行数：角色占两行（两栏 x 3D / 2D），帧率和性能信息并一行（内测版多三行测试入口："直达邪神 / 神木 / 灵鹿"、"直达飞龙 / 血铠 / 深渊" 和 "试极身法 / 试新怪 / 试彩蛋"） */
     static final int SET_N = C.BOSS_BETA ? 10 : 7;
 
     /** 切换界面：所有进场动画从头开始。quiet = 不要进场动画 */
@@ -97,6 +100,7 @@ final class Ui {
     void tick(double dt) {
         this.dt = dt;
         tIn += dt;
+        pickT += dt;
         int n = Math.max(1, (int) Math.ceil(dt / 0.004));
         float h = (float) dt / n;
         for (int i = 0; i < nButtons; i++) {
@@ -119,6 +123,15 @@ final class Ui {
         b.h = h;
         b.big = big;
         b.small = small;
+        b.pick = 0;
+    }
+
+    /** 一行里的左 / 右半格 */
+    private void half(int id, String label, float y, float h, boolean right, int pick) {
+        btn(id, label, y, 140, h, false, true);
+        Btn b = buttons[nButtons - 1];
+        b.x += right ? 74 : -74;
+        b.pick = pick;
     }
 
     void layout() {
@@ -147,10 +160,22 @@ final class Ui {
             btn(B_SOUND, "声音：" + (store.sound ? "开" : "关"), y0 + R, 190, bh, false, false);
             btn(B_VIBE, vibSupported ? "震动：" + (store.vibrate ? "开" : "关") : "震动：不支持", y0 + R * 2, 190, bh, false, !vibSupported);
             btn(B_SENS, "灵敏度：" + SENS_LABEL[store.sens], y0 + R * 3, 190, bh, false, false);
-            String heroLabel = "主角：" + (store.skin == 1 ? "史莱姆" : "海星") + (store.hero3d && has3d ? " 3D" : " 2D");
-            btn(B_HERO, heroLabel, y0 + R * 4, 190, bh, false, store.skin == 1);
-            btn(B_FPS, store.fps == 60 ? "帧率：60（省电）" : "帧率：120", y0 + R * 5, 190, bh, false, store.fps == 60);
-            btn(B_PERF, "性能信息：" + (store.perf ? "开" : "关"), y0 + R * 6, 190, bh, false, false);
+            // 角色：左栏海星、右栏史莱姆，点哪个就是哪个
+            int now = store.skin * 2 + (store.hero3d && has3d ? 0 : 1);
+            String fps = store.fps == 60 ? "帧率：60 省电" : "帧率：120", perf = "性能信息：" + (store.perf ? "开" : "关");
+            if (has3d) {
+                half(B_STAR3, "海星 3D", y0 + R * 4, bh, false, now == 0 ? 1 : 2);
+                half(B_SLIME3, "史莱姆 3D", y0 + R * 4, bh, true, now == 2 ? 1 : 2);
+                half(B_STAR2, "海星 2D", y0 + R * 5, bh, false, now == 1 ? 1 : 2);
+                half(B_SLIME2, "史莱姆 2D", y0 + R * 5, bh, true, now == 3 ? 1 : 2);
+                half(B_FPS, fps, y0 + R * 6, bh, false, 0);
+                half(B_PERF, perf, y0 + R * 6, bh, true, 0);
+            } else { // 不支持 3D 的手机：角色只要一行
+                half(B_STAR2, "海星", y0 + R * 4, bh, false, now == 1 ? 1 : 2);
+                half(B_SLIME2, "史莱姆", y0 + R * 4, bh, true, now == 3 ? 1 : 2);
+                btn(B_FPS, fps, y0 + R * 5, 190, bh, false, false);
+                btn(B_PERF, perf, y0 + R * 6, 190, bh, false, false);
+            }
             if (C.BOSS_BETA) {
                 btn(B_BOSS, "直达邪神", y0 + R * 7, 92, bh, false, true);
                 buttons[nButtons - 1].x -= 98;
@@ -190,12 +215,13 @@ final class Ui {
         return 1 - (float) Math.pow(1 - p, 3);
     }
 
-    private LinearGradient btnGradient(float h, boolean pressed) {
-        for (int i = 0; i < nBtnGrad; i++) if (btnGradH[i] == h && btnGradP[i] == pressed) return btnGrad[i];
-        LinearGradient g = pressed ? Grad.linear(0, 0, 0, h, 0xff8fcb4a, 0xff4f9a26) : Grad.linear(0, 0, 0, h, 0xffb4ea66, 0xff5fb331);
+    private LinearGradient btnGradient(float h, boolean pressed, boolean pale) {
+        for (int i = 0; i < nBtnGrad; i++) if (btnGradH[i] == h && btnGradP[i] == pressed && btnGradS[i] == pale) return btnGrad[i];
+        LinearGradient g = pale ? Grad.linear(0, 0, 0, h, pressed ? 0xffdfe7cc : 0xfffbfcf1, pressed ? 0xffc3d0a4 : 0xffdfe8cb) : pressed ? Grad.linear(0, 0, 0, h, 0xff8fcb4a, 0xff4f9a26) : Grad.linear(0, 0, 0, h, 0xffb4ea66, 0xff5fb331);
         if (nBtnGrad < btnGrad.length) {
             btnGradH[nBtnGrad] = h;
             btnGradP[nBtnGrad] = pressed;
+            btnGradS[nBtnGrad] = pale;
             btnGrad[nBtnGrad++] = g;
         }
         return g;
@@ -214,10 +240,19 @@ final class Ui {
         c.translate(cx, cy + (1 - e) * 10);
         c.scale(sc, sc);
         c.translate(-b.w / 2, -b.h / 2);
-        pen.rrShader(0, 0, b.w, b.h, 9, btnGradient(b.h, isPressed), 1);
-        pen.rrStroke(0, 0, b.w, b.h, 9, 0xff2f6b17, 2.4f);
-        pen.line(12, 6, b.w - 12, 6, 0x73ffffff, 2);
-        pen.text(b.label, b.w / 2, b.h / 2 + 1, b.big ? 25 : b.small ? 16 : 21, INK, Paint.Align.CENTER, Pen.BOLD);
+        boolean pale = b.pick == 2;
+        pen.rrShader(0, 0, b.w, b.h, 9, btnGradient(b.h, isPressed, pale), 1);
+        pen.rrStroke(0, 0, b.w, b.h, 9, pale ? 0xff93a878 : 0xff2f6b17, pale ? 1.6f : 2.4f);
+        if (!pale) pen.line(12, 6, b.w - 12, 6, 0x73ffffff, 2);
+        float tx = b.w / 2;
+        if (b.pick == 1) { // 选中的打个勾
+            tx += 9;
+            float gx = 19, gy = b.h / 2;
+            pen.circle(gx, gy, 8.5f, 0xfffbfcf1);
+            pen.line(gx - 4, gy, gx - 1.2f, gy + 3.4f, 0xff2f8a17, 2.6f);
+            pen.line(gx - 1.2f, gy + 3.4f, gx + 4.4f, gy - 3.4f, 0xff2f8a17, 2.6f);
+        }
+        pen.text(b.label, tx, b.h / 2 + 1, b.big ? 25 : b.pick > 0 ? 18 : b.small ? 16 : 21, pale ? 0xff6f7a5e : INK, Paint.Align.CENTER, Pen.BOLD);
         pen.ga = ga0;
         c.restore();
     }
@@ -240,6 +275,19 @@ final class Ui {
 
     void text(String s, float x, float y, float size, int color, Paint.Align align) {
         pen.text(s, x, y, size, color, align, Pen.BOLD);
+    }
+
+    /** 刚点过角色：预览里的小家伙蹦两下 */
+    double pickT = 9;
+    private static final double HOP = 0.62;
+
+    /** 设置页标题旁边站着现在选的那位 */
+    private void preview(float x, float y) {
+        scene.platformAt(pen.c, Entities.P_NORMAL, x, y);
+        boolean hop = pickT < HOP * 2;
+        double u = hop ? (pickT % HOP) / HOP : 0, h = pickT < HOP ? 26 : 12;
+        fake.fake(x, y - (hop ? h * 4 * u * (1 - u) : 0), -1, hop ? (u < 0.5 ? -1 : 1) * 260 * Math.abs(1 - 2 * u) : 0, hop ? u * HOP : 9, hop ? pickT : 0.4);
+        scene.heroAt(fake, x, (float) fake.y);
     }
 
     void menuScene(Canvas c) {
@@ -351,6 +399,7 @@ final class Ui {
         } else if (s == SETTINGS) {
             float R = setRow(H);
             text("设置", W / 2, H * setY(H) - (R < 50 ? 42 : 52), R < 50 ? 34 : 38, INK, Paint.Align.CENTER);
+            preview(W / 2 + 110, H * setY(H) - 22);
             float yb = H * setY(H) + R * SET_N + 4;
             boolean low = H < 520;
             text("左右倾斜手机移动，点击屏幕射击", W / 2, yb + (low ? 50 : 58), 14, 0xff6b6b60, Paint.Align.CENTER);
@@ -392,6 +441,6 @@ final class Ui {
     boolean still(boolean newBest) {
         if (tIn <= 1.4 || pressed != 0) return false;
         if (screen == PAUSE || screen == SCORES || (screen == OVER && !newBest)) return true;
-        return screen == SETTINGS && meterSettled;
+        return screen == SETTINGS && meterSettled && pickT > HOP * 2 + 0.3;
     }
 }

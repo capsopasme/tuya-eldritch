@@ -383,17 +383,15 @@ final class GameView extends View implements Choreographer.FrameCallback {
                     if (store.vibrate) hap.confirm(); // 打开时震一下，让人知道这台手机能震
                 }
                 break;
-            case Ui.B_HERO: { // 海星 3D → 海星 2D → 史莱姆 3D → 史莱姆 2D → 回到海星 3D（不支持 3D 的手机跳过 3D 那两档）
-                boolean can3d = scene.has3d();
-                if (store.hero3d && can3d) {
-                    store.hero3d = false;
-                } else {
-                    store.skin = 1 - store.skin;
-                    store.hero3d = can3d;
-                }
+            case Ui.B_STAR3:
+            case Ui.B_STAR2:
+            case Ui.B_SLIME3:
+            case Ui.B_SLIME2:
+                store.skin = id == Ui.B_SLIME3 || id == Ui.B_SLIME2 ? 1 : 0;
+                store.hero3d = id == Ui.B_STAR3 || id == Ui.B_SLIME3;
+                ui.pickT = 0;
                 changed();
                 break;
-            }
             case Ui.B_CHILL:
                 store.chill = !store.chill; // 下一局开始生效
                 changed();
@@ -500,7 +498,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
                 int ev = game.events[i];
                 if (ev == Snd.ABYSS_SURGE || ev == Snd.ABYSS_PULL) sfx.play(ev, (float) Math.cos(Abyss.dir(game.gazeSeed)));
                 else sfx.play(ev);
-                hap.add(game.events[i], game.dd.octoTier);
+                hap.add(game.events[i], Hero.flying(game.dd.state));
             }
             hap.end();
             game.nEvents = 0;

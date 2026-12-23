@@ -169,12 +169,12 @@ final class DullahanArt {
     /** 后台线程里准备好的一份（网格解析完、蒙皮和排序都空跑过几十遍），第一次出场时直接拿来用，不在主线程上卡一下 */
     private static volatile DullahanArt ready;
 
-    private static final int BODY = 0, NECK = 1, SKULL = 2, FORE = 3, CANNON = 4, HOOF = 5, THIGH = 6, GASKIN = 7, TORSO = 8, ARM = 9, HAND = 10, CUISSE = 11, GREAVE = 12, AXE = 13, BLADE = 14;
+    private static final int BODY = 0, NECK = 1, FORE = 2, CANNON = 3, HOOF = 4, THIGH = 5, GASKIN = 6, TORSO = 7, ARM = 8, HAND = 9, CUISSE = 10, GREAVE = 11, AXE = 12, BLADE = 13;
     /** 骨头：马身、颈、头、四条腿 x 4 段、上身、右臂、右手、左臂、左手、腿 x 2、小腿 x 2、斧 */
     private static final int B_BODY = 0, B_NECK = 1, B_HEAD = 2, B_LEG = 3, B_TORSO = 19, B_ARMR = 20, B_HANDR = 21, B_ARML = 22, B_HANDL = 23, B_THIGHR = 24, B_THIGHL = 25, B_SHINR = 26, B_SHINL = 27, B_AXE = 28, B_N = 29;
     /** 每一件：{哪个部件, 跟哪根骨头, 1 = 左右翻过来} */
     private static final int[][] INST = {
-            {BODY, B_BODY, 0}, {NECK, B_NECK, 0}, {SKULL, B_HEAD, 0}, {TORSO, B_TORSO, 0}, {AXE, B_AXE, 0}, {BLADE, B_AXE, 0},
+            {BODY, B_BODY, 0}, {NECK, B_NECK, 0}, {TORSO, B_TORSO, 0}, {AXE, B_AXE, 0}, {BLADE, B_AXE, 0},
             {THIGH, B_LEG, 1}, {GASKIN, B_LEG + 1, 1}, {CANNON, B_LEG + 2, 1}, {HOOF, B_LEG + 3, 1},
             {FORE, B_LEG + 4, 1}, {CANNON, B_LEG + 6, 1}, {HOOF, B_LEG + 7, 1},
             {THIGH, B_LEG + 8, 0}, {GASKIN, B_LEG + 9, 0}, {CANNON, B_LEG + 10, 0}, {HOOF, B_LEG + 11, 0},
@@ -192,8 +192,8 @@ final class DullahanArt {
     private int[] key, bucket = new int[1025];
 
     /** 布和鬃尾：现算的格子 */
-    private static final int CU = 73, CV = 27, TU = 11, TV = 14, RU = 4, RV = 10;
-    private int cloakAt, tailAt, reinAt;
+    private static final int CU = 73, CV = 27, TU = 11, TV = 14, RU = 4, RV = 10, ML = 26, MU = 4, MV = 9;
+    private int cloakAt, tailAt, reinAt, maneAt;
 
     /** ItemArt 的后台线程读完 res/raw/dullahan.bin 就交给这里 */
     static void prepare(byte[] b) {
@@ -230,6 +230,7 @@ final class DullahanArt {
         cloakAt = d.cloakAt;
         tailAt = d.tailAt;
         reinAt = d.reinAt;
+        maneAt = d.maneAt;
         System.arraycopy(d.cu, 0, cu, 0, cu.length);
         System.arraycopy(d.cv, 0, cv, 0, cv.length);
         System.arraycopy(d.rest, 0, rest, 0, rest.length);
@@ -276,8 +277,9 @@ final class DullahanArt {
         cloakAt = nv;
         tailAt = cloakAt + CU * CV;
         reinAt = tailAt + TU * TV;
-        nv = reinAt + RU * RV * 2;
-        nt += (CU - 1) * (CV - 1) * 2 + (TU - 1) * (TV - 1) * 2 + (RU - 1) * (RV - 1) * 4;
+        maneAt = reinAt + RU * RV * 2;
+        nv = maneAt + ML * MU * MV;
+        nt += ML * (MU - 1) * (MV - 1) * 2 + (CU - 1) * (CV - 1) * 2 + (TU - 1) * (TV - 1) * 2 + (RU - 1) * (RV - 1) * 4;
         xy = new float[nv * 2];
         dep = new float[nv];
         c1 = new int[nv];
@@ -299,7 +301,8 @@ final class DullahanArt {
         k = gridIdx(all, k, cloakAt, CU, CV);
         k = gridIdx(all, k, tailAt, TU, TV);
         k = gridIdx(all, k, reinAt, RU, RV);
-        gridIdx(all, k, reinAt + RU * RV, RU, RV);
+        k = gridIdx(all, k, reinAt + RU * RV, RU, RV);
+        for (int i = 0; i < ML; i++) k = gridIdx(all, k, maneAt + i * MU * MV, MU, MV);
         drape();
         tri = all;
     }
@@ -521,7 +524,7 @@ final class DullahanArt {
         float na = 0.30f + 0.055f * w * sin(c2 + 2.3f) + 0.015f * sin(time * 0.9), ha = 0.66f + 0.07f * w * sin(c2 + 1.5f) + 0.02f * sin(time * 0.7);
         bend -= 0.62f * look(tt - 0.35f);
         bone(B_NECK, bx(B_BODY, 1.62f, 0.52f, 0), by(B_BODY, 1.62f, 0.52f, 0), bz(B_BODY, 1.62f, 0.52f, 0), na, -bend * 0.6f, 0);
-        bone(B_HEAD, bx(B_NECK, 1.55f, 2.06f, 0), by(B_NECK, 1.55f, 2.06f, 0), bz(B_NECK, 1.55f, 2.06f, 0), ha, -bend * 1.3f, 0);
+        bone(B_HEAD, bx(B_NECK, POLL_X, POLL_Y, 0), by(B_NECK, POLL_X, POLL_Y, 0), bz(B_NECK, POLL_X, POLL_Y, 0), ha, -bend * 1.3f, 0);
         // 骑手：随着步子微微晃；停下以后上身慢慢拧过来
         float lk = look(tt);
         twist = 1.62f * lk;
@@ -616,6 +619,26 @@ final class DullahanArt {
 
     private float hz;
 
+    /** 静止时头比颈多垂下去多少、枕骨在颈坐标里的位置（和 model.c 的 HEAD_A / POLL 一样） */
+    private static final float HEAD_REST = 0.36f, POLL_X = 1.55f, POLL_Y = 2.06f;
+
+    /** 颈和头是一整块皮：从耳后到喉咙慢慢从“跟着颈”过渡到“跟着头” */
+    private void neck(int at, int a, int n, float c, float s, float D0) {
+        int o = B_NECK * 12, e = B_HEAD * 12;
+        float ca = cos(HEAD_REST), sa = sin(HEAD_REST);
+        for (int i = 0; i < n; i++) {
+            int q = (a + i) * 3, mat = mm[a + i];
+            float w = (mat & 0xff) / 255f, v = 1 - w, x = mp[q], y = mp[q + 1], z = mp[q + 2], nx = mn[q], ny = mn[q + 1], nz = mn[q + 2];
+            float hx = ca * (x - POLL_X) - sa * (y - POLL_Y), hy = sa * (x - POLL_X) + ca * (y - POLL_Y), mx = ca * nx - sa * ny, my = sa * nx + ca * ny;
+            emit(at + i, v * (M[o] * x + M[o + 1] * y + M[o + 2] * z + M[o + 3]) + w * (M[e] * hx + M[e + 1] * hy + M[e + 2] * z + M[e + 3]),
+                    v * (M[o + 4] * x + M[o + 5] * y + M[o + 6] * z + M[o + 7]) + w * (M[e + 4] * hx + M[e + 5] * hy + M[e + 6] * z + M[e + 7]),
+                    v * (M[o + 8] * x + M[o + 9] * y + M[o + 10] * z + M[o + 11]) + w * (M[e + 8] * hx + M[e + 9] * hy + M[e + 10] * z + M[e + 11]),
+                    v * (M[o] * nx + M[o + 1] * ny + M[o + 2] * nz) + w * (M[e] * mx + M[e + 1] * my + M[e + 2] * nz),
+                    v * (M[o + 4] * nx + M[o + 5] * ny + M[o + 6] * nz) + w * (M[e + 4] * mx + M[e + 5] * my + M[e + 6] * nz),
+                    v * (M[o + 8] * nx + M[o + 9] * ny + M[o + 10] * nz) + w * (M[e + 8] * mx + M[e + 9] * my + M[e + 10] * nz), ms[a + i], mat & 0xffff00, c, s, D0);
+        }
+    }
+
     private void skin() {
         gx0 = gy0 = 1e9f;
         gx1 = gy1 = -1e9f;
@@ -624,6 +647,10 @@ final class DullahanArt {
         for (int k = 0; k < INST.length; k++) {
             int part = INST[k][0], o = INST[k][1] * 12, a = vAt[part], n = vN[part], at = iAt[k];
             float f = INST[k][2] == 1 ? -1 : 1;
+            if (part == NECK) {
+                neck(at, a, n, c, s, D0);
+                continue;
+            }
             float m0 = M[o], m1 = M[o + 1], m2 = M[o + 2] * f, m3 = M[o + 3], m4 = M[o + 4], m5 = M[o + 5], m6 = M[o + 6] * f, m7 = M[o + 7], m8 = M[o + 8], m9 = M[o + 9], m10 = M[o + 10] * f, m11 = M[o + 11];
             for (int i = 0; i < n; i++) {
                 int q = (a + i) * 3;
@@ -636,6 +663,56 @@ final class DullahanArt {
         tail(c, s, D0);
         rein(0, c, s, D0);
         rein(1, c, s, D0);
+        mane(c, s, D0);
+    }
+
+    /** 颈脊（颈坐标，和 model.c 的 CREST 一样）：鬃毛长在这条线上，过了枕骨接着长到额头上 */
+    private static final float[] CX = {-0.98f, -0.34f, 0.62f, 1.66f}, CY = {0.34f, 1.10f, 2.86f, 2.41f};
+    private final float[] mw = new float[ML * MU * MV * 3];
+
+    /** 鬃：一绺一绺收尖的长带子，从颈脊翻到右边，被风往后带；只有梢上那一点化进黑气里 */
+    private void mane(float c, float s, float D0) {
+        float time = (float) (clock % 600), w = gaitK, c2 = cyc * 4 * PI, ca = cos(HEAD_REST), sa = sin(HEAD_REST);
+        for (int k = 0; k < ML; k++) {
+            float r1 = hash(k * 13 + 5), r2 = hash(k * 7 + 41), r3 = hash(k * 29 + 3), mid = 0.09f + 1.03f * (k + 0.35f + 0.3f * r3) / ML, fore = sm((mid - 0.97f) / 0.09f);
+            float L = lerp((0.86f + 0.74f * r1) * (0.72f + 0.48f * sin(PI * Math.min(1, mid * 1.05f))), 0.62f, fore);
+            float back = lerp(0.20f + 0.26f * w + 0.34f * r2, -0.34f, fore), side = lerp((k % 4 == 3 ? 0.20f : 0.42f) + 0.28f * (1 - Math.min(1, mid)), 0.22f, fore), wide = 0.062f + 0.026f * r1;
+            for (int i = 0; i < MU; i++) {
+                float e = 2 * i / (float) (MU - 1) - 1;
+                for (int j = 0; j < MV; j++) {
+                    float v = j / (float) (MV - 1), v2 = v * v, U = mid + e * wide * (1 - 0.35f * v) * (1 - v2 * v), u = Math.min(U, 1), v0 = 1 - u;
+                    float a0 = v0 * v0 * v0, a1 = 3 * v0 * v0 * u, a2 = 3 * v0 * u * u, a3 = u * u * u;
+                    float x = a0 * CX[0] + a1 * CX[1] + a2 * CX[2] + a3 * CX[3], y = a0 * CY[0] + a1 * CY[1] + a2 * CY[2] + a3 * CY[3];
+                    float X = bx(B_NECK, x, y, 0), Y = by(B_NECK, x, y, 0), Z = bz(B_NECK, x, y, 0), hw = sm((U - 0.86f) / 0.14f); // 靠近枕骨的跟着头走
+                    if (hw > 0) {
+                        float out = Math.max(0, U - 1), hx = ca * (x - POLL_X) - sa * (y - POLL_Y) + out * 2.6f, hy = sa * (x - POLL_X) + ca * (y - POLL_Y) - out * 0.25f;
+                        X = lerp(X, bx(B_HEAD, hx, hy, 0), hw);
+                        Y = lerp(Y, by(B_HEAD, hx, hy, 0), hw);
+                        Z = lerp(Z, bz(B_HEAD, hx, hy, 0), hw);
+                    }
+                    float gust = sin(time * 1.9 - v * 3.1f + k * 0.9f) * 0.11f * v + sin(time * 3.3 - v * 5 + k * 1.7f) * 0.04f * v + w * 0.10f * v * sin(c2 - v * 2.6f + 0.6f);
+                    int o = ((k * MV + j) * MU + i) * 3;
+                    mw[o] = X - L * (back * v + 0.14f * v2 - 0.10f * v2 * v) + gust * 0.7f;
+                    mw[o + 1] = Y - 0.05f + 0.13f * sin(PI * Math.min(1, v * 1.7f)) * (1 - 0.5f * fore) - L * (0.16f * v + 0.78f * v2) + gust * 0.55f + 0.02f * (1 - e * e);
+                    mw[o + 2] = Z + side * (float) Math.pow(v, 0.48) + (r2 - 0.5f) * 0.20f * v + 0.035f * (1 - e * e) + 0.012f * (k & 1) + gust * 0.4f;
+                }
+            }
+        }
+        for (int k = 0; k < ML; k++)
+            for (int j = 0; j < MV; j++)
+                for (int i = 0; i < MU; i++) {
+                    int o = ((k * MV + j) * MU + i) * 3, l = i > 0 ? o - 3 : o, r = i < MU - 1 ? o + 3 : o, up = j > 0 ? o - MU * 3 : o, dn = j < MV - 1 ? o + MU * 3 : o;
+                    float ax = mw[r] - mw[l], ay = mw[r + 1] - mw[l + 1], az = mw[r + 2] - mw[l + 2], ex = mw[dn] - mw[up], ey = mw[dn + 1] - mw[up + 1], ez = mw[dn + 2] - mw[up + 2];
+                    float al = 1 / (float) Math.sqrt(ax * ax + ay * ay + az * az + 1e-9f), v = j / (float) (MV - 1), e = 2 * i / (float) (MU - 1) - 1;
+                    float nx = ay * ez - az * ey, ny = az * ex - ax * ez, nz = ax * ey - ay * ex, m = 1 / (float) Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-9f);
+                    if (nz * c - nx * s < 0) m = -m;
+                    nx = nx * m + ax * al * e * 0.75f; // 带子中间鼓、两边塌
+                    ny = ny * m + ay * al * e * 0.75f;
+                    nz = nz * m + az * al * e * 0.75f;
+                    m = 1 / (float) Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-9f);
+                    int shade = (int) (255 * clamp((0.20f + 0.50f * v) * (1.15f - 0.55f * e * e) + 0.10f * hash(k * 3 + 1), 0, 1));
+                    emit(maneAt + (k * MV + j) * MU + i, mw[o], mw[o + 1], mw[o + 2], nx * m, ny * m, nz * m, shade, 26 << 16 | (int) (255 * 0.75f * sm((v - 0.88f) / 0.12f)), c, s, D0);
+                }
     }
 
     // ---------- 披风 ----------

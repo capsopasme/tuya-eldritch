@@ -70,7 +70,7 @@ static float body(V p, int *m) {
     d = smin(d, ell(q, v3(-1.70f, .22f, .30f), v3(1.02f, .90f, .52f)), .16f);            // 两瓣臀，中间一道沟（背面看得见）
     d = smin(d, ell(q, v3(-2.28f, .10f, .28f), v3(.46f, .72f, .34f)), .16f);
     d = smin(d, ell(p, v3(.98f, .94f, 0), v3(.85f, .32f, .22f)), .26f);                  // 鬐甲
-    d = smin(d, fcone(p, v3(1.45f, .30f, 0), v3(2.42f, 1.42f, 0), .82f, .54f, .62f), .26f); // 颈根
+    d = smin(d, fcone(p, v3(1.45f, .30f, 0), v3(2.10f, 1.02f, 0), .82f, .58f, .60f), .26f); // 颈根
     d = smax(d, -ell(p, v3(-.62f, -1.52f, 0), v3(1.45f, .92f, 1.4f)), .30f);              // 收腹
     d = smin(d, fcone(p, v3(-2.5f, .62f, 0), v3(-3.0f, .30f, 0), .16f, .10f, 1), .14f);    // 尾根
     // 肌肉一块压一块：肩胛、三角肌、肱三头、胸前；臀中、股二头、半腱
@@ -105,35 +105,79 @@ static float body(V p, int *m) {
     return d;
 }
 
+// 颈的侧影：上面一条颈脊、下面一条喉线，各是一条三次贝塞尔。颈脊从鬐甲一路拱到耳后，中间没有折角；两条线之间一圈圈套着椭圆截面。
+static const V CREST[4] = {{-.98f, .34f, 0}, {-.34f, 1.10f, 0}, {.62f, 2.86f, 0}, {1.66f, 2.41f, 0}};
+static const V THROAT[4] = {{.98f, -.62f, 0}, {.98f, .30f, 0}, {.92f, 1.22f, 0}, {1.50f, 1.66f, 0}};
+#define POLL_X 1.55f
+#define POLL_Y 2.06f
+#define HEAD_A .36f // 静止时头比颈多垂下去多少（DullahanArt.HEAD_REST）
+static V bez(const V *b, float u) {
+    float v = 1 - u, a0 = v * v * v, a1 = 3 * v * v * u, a2 = 3 * v * u * u, a3 = u * u * u;
+    return add(add(mul(b[0], a0), mul(b[1], a1)), add(mul(b[2], a2), mul(b[3], a3)));
+}
+static float horsehead(V p, int *m);
+/** 顶点跟着头走几成：耳后到喉咙这一段慢慢交过去 */
+static float headWeight(V p) {
+    V h = rz(sub(p, v3(POLL_X, POLL_Y, 0)), -HEAD_A);
+    return ss(-.42f, .34f, h.x + .10f * h.y);
+}
+
 static float neck(V p, int *m) {
-    // 天鹅一样拱起来的颈：背线绷成一张弓，下缘往里收
-    float d = 9;
-    V last = v3(-.10f, -.05f, 0);
-    float lr = .82f;
-    for (int i = 1; i <= 7; i++) {
-        float u = i / 7.f;
-        V c = v3(-.10f + 1.72f * u + .30f * sinf(u * 3.1416f) * -.55f, -.05f + 2.17f * (1 - powf(fmaxf(1 - u, 0), 1.45f)), 0);
-        float rr = mixf(.80f, .325f, powf(fmaxf(u, 0), .72f));
-        d = smin(d, fcone(p, last, c, lr, rr, .56f), .10f);
-        last = c;
-        lr = rr;
-    }
-    d = smin(d, fcone(p, v3(-.42f, .55f, 0), v3(.62f, 2.02f, 0), .22f, .18f, .50f), .22f); // 颈脊
-    d = smin(d, fcone(p, v3(.62f, 2.02f, 0), v3(1.46f, 2.30f, 0), .18f, .14f, .55f), .18f);
     V q = v3(p.x, p.y, fabsf(p.z));
-    d = smin(d, cone(q, v3(.42f, .02f, .30f), v3(1.42f, 1.86f, .17f), .15f, .085f), .05f); // 胸锁乳突肌
-    d = smin(d, cone(q, v3(.02f, .62f, .34f), v3(1.02f, 1.86f, .19f), .19f, .11f), .06f);
-    d = smax(d, -cone(q, v3(.30f, .40f, .58f), v3(1.22f, 1.92f, .40f), .09f, .06f), .08f);
-    // 鬃：一绺绺贴着颈脊垂下来
-    for (int i = 0; i < 11; i++) {
-        float u = i / 10.f, sd = i % 3 == 0 ? -1.f : 1.f;
-        V a = v3(mixf(-.50f, 1.42f, u), .62f + 1.78f * (1 - powf(fmaxf(1 - u, 0), 1.7f)) , 0), b = v3(a.x - .34f, a.y - .52f - .16f * sinf(i * 2.1f), sd * (.38f - .14f * u)), e = v3(b.x - .20f, b.y - .50f, sd * (.46f - .14f * u));
-        d = smin(d, fminf(cone(p, a, b, .10f, .085f), cone(p, b, e, .085f, .012f)), .045f);
+    float d = 9;
+    enum { N = 18 };
+    V lc = v3(0, 0, 0);
+    float lr = 0, lw = 0;
+    for (int i = 0; i <= N; i++) {
+        float u = i / (float)N;
+        V a = bez(CREST, u), b = bez(THROAT, u), c = mul(add(a, b), .5f), t = sub(a, b);
+        float r = len(t) * .5f, w = mixf(.50f, .245f, powf(u, .62f)); // w：左右有多厚
+        if (i) {
+            V k = p;
+            // 横截面上窄下宽：越靠近颈脊越薄
+            float up = cl(dot(sub(p, c), t) / (dot(t, t) + 1e-6f), -.5f, .5f), fz = mixf(lw / lr, w / r, .5f) * (1 - .52f * ss(-.1f, .5f, up));
+            k.z /= fz;
+            d = fminf(d, cone(k, lc, c, lr, r) * fminf(1, fz * 1.15f));
+        }
+        lc = c;
+        lr = r;
+        lw = w;
     }
-    d += .016f * (fbm(mul(p, 2.4f)) - .45f);
+    // 肌肉：顺着颈走的两条长带和中间的颈静脉沟，都是贴着侧影弯的弧线
+    float cord = 9, groove = 9, strap = 9;
+    V p0 = v3(0, 0, 0), g0 = p0, s0 = p0;
+    for (int i = 0; i <= 10; i++) {
+        float u = .06f + .88f * i / 10.f;
+        V a = bez(CREST, u), b = bez(THROAT, u);
+        float w = mixf(.50f, .245f, powf(u, .62f));
+        V p1 = add(mul(b, .80f), mul(a, .20f)), g1 = add(mul(b, .66f), mul(a, .34f)), s1 = add(mul(b, .36f), mul(a, .64f));
+        p1.z = w * .74f;
+        g1.z = w * 1.12f;
+        s1.z = w * .70f;
+        if (i) {
+            cord = fminf(cord, cone(q, p0, p1, .115f, .115f));
+            groove = fminf(groove, cone(q, g0, g1, .050f, .050f));
+            strap = fminf(strap, cone(q, s0, s1, .15f, .15f));
+        }
+        p0 = p1;
+        g0 = g1;
+        s0 = s1;
+    }
+    d = smin(d, cord, .10f);
+    d = smin(d, strap, .12f);
+    d = smax(d, -groove, .10f);
+    d += .012f * (fbm(mul(p, 2.4f)) - .45f);
+    // 头长在颈上：圆圆地融过去
+    int hm;
+    float h = horsehead(rz(sub(p, v3(POLL_X, POLL_Y, 0)), -HEAD_A), &hm), gr = grooveK;
     *m = 0;
     grooveK = 0;
-    return d;
+    if (hm != 0 && h < d) {
+        *m = hm;
+        grooveK = gr;
+        return h;
+    }
+    return smin(d, h, .20f);
 }
 
 static float horsehead(V p, int *m) { // 头的轴线朝 +x，枕骨在原点；皮包着骨头
@@ -154,7 +198,6 @@ static float horsehead(V p, int *m) { // 头的轴线朝 +x，枕骨在原点；
     float ear = ell(e, v3(0, .24f, 0), v3(.105f, .34f, .075f));
     ear = smax(ear, -ell(e, v3(.02f, .26f, .07f), v3(.06f, .24f, .05f)), .03f);
     d = smin(d, ear, .07f);
-    for (int i = 0; i < 3; i++) d = smin(d, cone(p, v3(.02f + .06f * i, .36f, .04f * (i - 1)), v3(.62f + .10f * i, .26f - .10f * i, .09f * (i - 1)), .06f, .012f), .04f); // 额鬃
     d += .010f * (fbm(mul(p, 3.5f)) - .45f);
     *m = 0;
     grooveK = 0;
@@ -366,6 +409,8 @@ static float map(int part, V p, int *m) {
     return d;
 }
 
+float weight(float x, float y, float z) { return headWeight(v3(x, y, z)); }
+
 /** 距离场取样：out[k][j][i] */
 void grid(int part, float x0, float y0, float z0, float h, float hz, int nx, int ny, int nz, float *out) {
 #pragma omp parallel for schedule(dynamic, 1)
@@ -396,6 +441,7 @@ void attr(int part, int n, const float *in, float *out) {
         ao = cl(1 - 1.5f * ao, 0, 1);
         float alb = m == 0 ? .5f + .5f * (fbm(mul(p, 2.4f)) - .45f) : m == 3 ? .30f + .85f * fbm(v3(p.x * 2.2f + p.y * .8f, p.y * 9, p.z)) : m == 1 ? .62f + .4f * (fbm(mul(p, 5.0f)) - .45f) : m == 5 ? 0 : .5f + .4f * (fbm(v3(p.x * 6, p.y * 6, p.z * 3)) - .45f);
         float *o = out + i * 10;
+        if (part == 1) alb = .5f + .5f * (fbm(mul(p, 2.4f)) - .45f), alb = m == 0 ? alb : m == 1 ? .62f : .5f;
         o[0] = p.x; o[1] = p.y; o[2] = p.z; o[3] = g.x; o[4] = g.y; o[5] = g.z; o[6] = ao; o[7] = m; o[8] = gr; o[9] = alb;
     }
 }

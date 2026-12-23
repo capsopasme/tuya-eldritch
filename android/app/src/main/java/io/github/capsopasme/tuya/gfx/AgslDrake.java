@@ -16,7 +16,7 @@ uniform float4 uO[4];    // 16 个结点上身子拧了多少（弧度）：0 = 
 uniform float4 uA;       // 总长（以当地半径计）, 一个像素多大, 透明度, 时间
 uniform float4 uB;       // 鳞流过去多少（半径）, 雷光, 亮光走到哪, 亮光强度
 uniform float4 uD;       // 光的方向 x, y（世界）, 雷的方向 x, y
-uniform float4 uT;       // 雾的颜色 rgb, 没用
+uniform float4 uT;       // 雾的颜色 rgb, 水墨有几成
 uniform float4 uK;       // 从头顶飞过去的那位身上的光 rgb, 强度
 
 float fall(float x) { return exp(-min(x, 24.0)); }
@@ -32,6 +32,20 @@ float vn(float2 x) {
     float2 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+}
+
+// 焦、浓、重、淡、清：明暗落进五层墨里，层与层之间渗开，边上积一道水痕
+float3 wash(float x, float2 p) {
+    x += (vn(p * 0.030) - 0.5) * 0.17 + (vn(p * 0.11 + 7.0) - 0.5) * 0.09;
+    x = clamp(x, 0.0, 1.0);
+    float s = x * 4.0;
+    float f = fract(s);
+    float t = mix(x, (floor(s) + smoothstep(0.22, 0.78, f)) * 0.25, 0.62);
+    t -= 0.030 * fall(sq((f - 0.30) / 0.10)) * step(0.08, x);
+    float3 c = mix(float3(0.016, 0.023, 0.030), float3(0.082, 0.112, 0.130), smoothstep(0.0, 0.25, t));
+    c = mix(c, float3(0.225, 0.285, 0.310), smoothstep(0.22, 0.50, t));
+    c = mix(c, float3(0.500, 0.580, 0.600), smoothstep(0.47, 0.75, t));
+    return mix(c, float3(0.860, 0.905, 0.890), smoothstep(0.72, 1.0, t));
 }
 
 half4 main(float2 p) {
@@ -166,6 +180,12 @@ half4 main(float2 p) {
     float3 col = alb * tone * (float3(0.34, 0.42, 0.46) * (0.35 + 0.65 * n.z) + key * dif * 1.85) * occ;
     col += key * (rim * 0.80 + spec * 0.62) * mix(0.45, 1.0, occ);
     col += key * tipK * 0.16 * (0.4 + dif);
+    // 和头一样落进水墨里：层层渍出来的墨色，鳞缝里积着焦墨
+    {
+        float lum = dot(col, float3(0.30, 0.58, 0.12));
+        float3 ink = wash(pow(clamp(lum * 1.30, 0.0, 1.0), 0.70) * mix(0.62, 1.0, occ), float2(along, a0) * 38.0);
+        col = mix(col, ink, uT.w);
+    }
     // 雷：从云里反打过来，整条身子的边一下白了，鳞尖一片片闪
     float3 fl = float3(0.70, 0.86, 1.00);
     col += fl * uB.y * (dfb * (0.10 + alb * 2.6) + fr * fr * max(dot(n.xy, B.xy) + 0.1, 0.0) * 1.35 + sb * sb * 0.55) * occ;

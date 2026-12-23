@@ -1,4 +1,5 @@
-// 墨蛟的头：离线雕好的三维模型烘成法线图，这里跟着云缝里的光和闪电实时打光。鬃毛在水汽里慢慢飘；只有眼睛是有颜色的。
+// 墨蛟的头：离线雕好的三维模型烘成法线图和白描的墨线，这里跟着云缝里的光和闪电实时打光，再把明暗化成水墨——
+// 墨分五色、层层渍出来的水痕、纸的颗粒，鬃梢是干笔擦出去的飞白。鬃毛在水汽里慢慢飘；只有眼睛是有颜色的。
 uniform shader uN;       // 法线 xy, 轮廓
 uniform shader uM;       // 环境光遮蔽, 固有色, 0.5 = 鬃毛 / 1 = 眼珠
 uniform float4 uA;       // 透明度, 时间, 雾, 雷光
@@ -11,6 +12,31 @@ uniform float2 uKd;      // 它在哪个方向（贴图坐标系里）
 
 float fall(float x) { return exp(-min(x, 24.0)); }
 float sq(float x) { return x * x; }
+float h2(float2 p) {
+    p = fract(p * float2(0.1031, 0.1130));
+    p += dot(p, p.yx + 33.33);
+    return fract((p.x + p.y) * p.y * 7.13);
+}
+float vn(float2 x) {
+    float2 i = floor(x);
+    float2 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+}
+// 焦、浓、重、淡、清：明暗落进五层墨里，层与层之间渗开，边上积一道水痕
+float3 wash(float x, float2 p) {
+    x += (vn(p * 0.030) - 0.5) * 0.17 + (vn(p * 0.11 + 7.0) - 0.5) * 0.09;
+    x = clamp(x, 0.0, 1.0);
+    float s = x * 4.0;
+    float f = fract(s);
+    float t = mix(x, (floor(s) + smoothstep(0.22, 0.78, f)) * 0.25, 0.62);
+    t -= 0.030 * fall(sq((f - 0.30) / 0.10)) * step(0.08, x);
+    t *= 1.0 - 0.10 * vn(p * 0.45) * smoothstep(0.35, 0.8, t);
+    float3 c = mix(float3(0.016, 0.023, 0.030), float3(0.082, 0.112, 0.130), smoothstep(0.0, 0.25, t));
+    c = mix(c, float3(0.225, 0.285, 0.310), smoothstep(0.22, 0.50, t));
+    c = mix(c, float3(0.500, 0.580, 0.600), smoothstep(0.47, 0.75, t));
+    return mix(c, float3(0.860, 0.905, 0.890), smoothstep(0.72, 1.0, t));
+}
 
 half4 main(float2 p) {
     // 鬃、髯、须梢离头骨越远飘得越开
@@ -41,11 +67,14 @@ half4 main(float2 p) {
     sp *= sp;
     sp *= sp;
     float3 key = float3(0.70, 0.82, 0.86);
-    float3 base = mix(float3(0.24, 0.285, 0.31), float3(0.17, 0.215, 0.245), hair) * alb;
-    float3 col = base * (float3(0.42, 0.52, 0.57) * (0.4 + 0.6 * n.z) + key * dif * 1.9) * mix(0.30, 1.0, ao);
-    col += key * (rim * 0.66 + sp * sp * 0.42) * mix(0.25, 1.0, ao);
+    // 先当素描算一遍明暗，再交给水墨
+    float occ = mix(0.10, 1.0, ao);
+    float lum = alb * (0.34 * (0.35 + 0.65 * n.z) + 0.95 * dif) * occ + (rim * 0.42 + sp * sp * 0.30) * mix(0.15, 1.0, ao);
+    lum *= mix(1.42, 1.55, hair);
     float back = max(dot(n, B), 0.0);
-    col += float3(0.70, 0.86, 1.00) * uA.w * (back * alb * 0.62 + fr * fr * max(dot(n.xy, B.xy) + 0.15, 0.0) * 1.25) * mix(0.35, 1.0, ao);
+    float bolt = uA.w * (back * alb * 0.62 + fr * fr * max(dot(n.xy, B.xy) + 0.15, 0.0) * 1.25) * mix(0.25, 1.0, ao);
+    float3 col = wash(pow(clamp(lum * 1.12, 0.0, 1.0), 0.74), q);
+    col += float3(0.70, 0.86, 1.00) * bolt;
 
     if (uK.w > 0.001) {
         float3 K = normalize(float3(uKd, 0.28));
@@ -69,10 +98,14 @@ half4 main(float2 p) {
         ec += float3(0.95) * smoothstep(0.17, 0.08, length(e - float2(-0.22, -0.34))) * 0.8;
         float lidY = mix(0.95, -1.15, uE.w);            // 上眼睑落到哪
         float lid = smoothstep(lidY - 0.10, lidY + 0.10, e.y + 0.22 * e.x);
-        float3 skin = float3(0.085, 0.105, 0.118) * (0.7 + 0.9 * dif) + key * 0.10 * fall(sq((e.y + 0.22 * e.x - lidY) / 0.10));
+        float3 skin = wash(0.32 + 0.46 * dif, q) + key * 0.10 * fall(sq((e.y + 0.22 * e.x - lidY) / 0.10));
         col = mix(col, mix(skin, ec, lid), eye);
     }
     col = mix(col, uT.rgb, clamp(uA.z + 0.22 * uA.z * far, 0.0, 1.0));
-    float a = smoothstep(0.10, 0.90, t.b) * uA.x * (1.0 - 0.45 * far * hair);
+    // 鬃梢：笔上的墨用完了，一丝一丝地擦出去
+    float tip = smoothstep(0.42, 0.72, alb) * hair;
+    float streak = vn(float2(q.x * 0.022 + q.y * 0.012, q.y * 0.42 - q.x * 0.05)) * 0.7 + vn(q * 0.6) * 0.3;
+    float dry = 1.0 - tip * smoothstep(0.62, 0.30, streak) * 0.80;
+    float a = smoothstep(0.10, 0.90, t.b) * uA.x * dry * (1.0 - 0.35 * far * hair);
     return half4(half3(clamp(col, 0.0, 1.0) * a), half(a));
 }

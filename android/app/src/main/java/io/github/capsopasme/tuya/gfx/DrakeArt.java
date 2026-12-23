@@ -8,7 +8,6 @@ import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.os.Build;
@@ -249,7 +248,7 @@ final class DrakeArt {
         s.setFloatUniform("uA", len, px, p.ga * k, clock % 200f);
         s.setFloatUniform("uB", -t * 0.17f, li, glint, gk);
         s.setFloatUniform("uD", -0.42f, -0.91f, dx / dl, dy / dl);
-        s.setFloatUniform("uT", HAZE[0], HAZE[1], HAZE[2], 0);
+        s.setFloatUniform("uT", HAZE[0], HAZE[1], HAZE[2], 0.55f);
         float[] kc = KIN[kin];
         s.setFloatUniform("uK", kc[0], kc[1], kc[2], 0.85f * down * kinPulse());
         // 致意时最前面这一截（脖子和头）留到尾迹画完以后再画，见 near()
@@ -278,8 +277,11 @@ final class DrakeArt {
         nearFrom = -1;
         if (!c.isHardwareAccelerated()) return;
         float hx = sx[SEG], hy = sy[SEG];
-        // 身后先垫一团云气：近景和远景之间隔着一层雾，边缘才不像剪纸
-        p.glowOval(hx + 34, hy + 34, 170, 92, Grad.glow(0x0b141b), 0.55f * nK * nDown);
+        // 烘云托月：头不勾白边，先在它身后渍一片淡淡的雾，墨才跳得出来
+        for (int i = 0; i < 4; i++) {
+            float a = clock * 0.16f + i * 2.1f, X = hx - 74 + i * 52 + 9 * sin(a), Y = hy - 20 + 16 * cos(a * 0.8f) - (i == 1 || i == 2 ? 26 : 0);
+            p.glowOval(X, Y, 128 - i * 9, 86 - i * 7, Grad.glow(0xa9bcc1), 0.25f * nK * nDown);
+        }
         c.drawVertices(Canvas.VertexMode.TRIANGLES, COL * ROW * 2, vert, 0, tex, 0, null, 0, idx, from * per, n * per, body);
         head(c, hx, hy, nK, nLi, nDown, nBow, nGaze, nDx, nDy);
         breath(hx, hy);
@@ -294,7 +296,7 @@ final class DrakeArt {
     private void breath(float hx, float hy) {
         float u = (nod - 2.15f) / 1.7f;
         if (u <= 0 || u >= 1) return;
-        float a = (float) Math.toRadians(nRot), ca = cos(a), sa = sin(a), ox = (122 - NX) * nSc, oy = (338 - NY) * nSc;
+        float a = (float) Math.toRadians(nRot), ca = cos(a), sa = sin(a), ox = (BX - NX) * nSc, oy = (BY - NY) * nSc;
         float x = hx + ox * ca - oy * sa, y = hy + ox * sa + oy * ca;
         for (int i = 0; i < 9; i++) {
             float v = u * 1.5f - i * 0.075f;
@@ -330,9 +332,10 @@ final class DrakeArt {
     }
 
     // ---------- 头 ----------
-    private static final float TW = 768, TH = 656, NX = 452, NY = 372, EX = 317, EY = 327;
+    private static final float TW = 1024, TH = 851, NX = 599, NY = 464, EX = 430, EY = 405.5f;
+    /** 两根须长在哪（上唇外侧那个肉瘤上）、鼻孔在哪；head.c 会把这些点打印出来 */
+    private static final float WNX = 268, WNY = 475, WFX = 199, WFY = 465, BX = 200, BY = 442;
     private final Matrix inv = new Matrix();
-    private final Path path = new Path();
 
     private void head(Canvas c, float x, float y, float k, float li, float down, float bow, float gaze, float dx, float dy) {
         Bitmap bn = ItemArt.drakeN, bm = ItemArt.drakeM;
@@ -345,7 +348,7 @@ final class DrakeArt {
             s.setInputBuffer("uM", data(bm));
             s.setFloatUniform("uZ", TW, TH);
         }
-        float sc = lerp(0.150f, 0.300f, down), rot = lerp(4, 0, down) + 13 * gaze - 17 * bow + 1.6f * sin(clock * 0.7f);
+        float sc = lerp(0.135f, 0.272f, down), rot = lerp(4, 0, down) + 13 * gaze - 17 * bow + 1.6f * sin(clock * 0.7f);
         nRot = rot;
         nSc = sc;
         float a = (float) Math.toRadians(-rot), ca = cos(a), sa = sin(a);
@@ -359,7 +362,7 @@ final class DrakeArt {
         float lx = -0.42f, ly = -0.91f, l = (float) Math.hypot(dx, dy) + 1;
         float bx = nodBack ? 0.35f : dx / l, by = nodBack ? -0.9f : dy / l;
         s.setFloatUniform("uD", lx * ca - ly * sa, lx * sa + ly * ca, bx * ca - by * sa, bx * sa + by * ca);
-        s.setFloatUniform("uE", EX, EY, 24, clamp(1 - bow * 1.05f, 0, 1));
+        s.setFloatUniform("uE", EX, EY, 27, clamp(1 - bow * 1.05f, 0, 1));
         s.setFloatUniform("uT", HAZE[0], HAZE[1], HAZE[2], 0.45f + 0.55f * down);
         float[] kc = KIN[kin];
         s.setFloatUniform("uK", kc[0], kc[1], kc[2], 1.05f * down * kinPulse());
@@ -384,36 +387,61 @@ final class DrakeArt {
 
     private boolean nodBack;
 
-    /** 两根长须：从鼻翼两侧甩出来，在水汽里慢慢地荡，梢上慢半拍 */
+    /**
+     * 两根长须：从上唇外侧的须根长出来，先往前送，再兜一个大弧往后飘——近的那根从下颌底下绕过去，远的那根翻过鼻梁往上走；
+     * 梢上慢半拍地荡，最后回一个小勾。中间亮、两边压墨，是一笔有骨力的线，不是一根棍。
+     */
     private void whiskers(float x, float y, float sc, float rot, float k, float li, boolean near) {
         if (k <= 0.02f) return;
-        float a = (float) Math.toRadians(rot), ca = cos(a), sa = sin(a), ox = (near ? 128 : 112) - NX, oy = (near ? 362 : 352) - NY;
-        float bx = x + (ox * ca - oy * sa) * sc, by = y + (ox * sa + oy * ca) * sc, s = sc * 4.1f;
-        int n = 26;
-        Path q = path;
-        q.rewind();
-        float ph = clock * 1.15f + (near ? 0 : 1.9f), qx = bx, qy = by, dir = a + (float) Math.PI * (near ? 0.93f : 1.06f);
-        for (int i = 0; i <= n; i++) {
-            float u = i / (float) n;
+        float a = (float) Math.toRadians(rot), ca = cos(a), sa = sin(a), ox = (near ? WNX : WFX) - NX, oy = (near ? WNY : WFY) - NY;
+        float qx = x + (ox * ca - oy * sa) * sc, qy = y + (ox * sa + oy * ca) * sc, s = sc * 3.6f, ph = clock * 1.05f + (near ? 0 : 1.9f);
+        float dir = a + (float) Math.PI * (near ? 0.85f : 1.15f), sg = near ? -1 : 1, step = (near ? 6.4f : 5.8f) * s;
+        for (int i = 0; i < WN; i++) {
+            float u = i / (float) (WN - 1);
             wx[i] = qx;
             wy[i] = qy;
-            float turn = (near ? -0.135f : 0.10f) * (1 - u * 1.5f) + 0.085f * sin(ph - u * 5.2f) * u;
-            dir += turn * (near ? 1 : 1);
-            qx += cos(dir) * 4.4f * s;
-            qy += sin(dir) * 4.4f * s;
+            // 前三成几乎直着送出去，中间一个大弯，梢上反着勾一下
+            float bend = (near ? 0.020f : 0.026f) + 0.121f * sm((u - 0.14f) / 0.22f) * (1 - sm((u - 0.46f) / 0.26f)) - 0.066f * sm((u - 0.68f) / 0.28f);
+            dir += sg * bend + 0.052f * sin(ph - u * 5.4f) * u + 0.018f * sin(ph * 2.1f - u * 9) * u;
+            qx += cos(dir) * step;
+            qy += sin(dir) * step;
         }
-        for (int z = 0; z < 2; z++)
-            for (int j = 0; j <= n; j++) {
-                int i = z == 0 ? j : n - j, i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1);
-                float tx = wx[i1] - wx[i0], ty = wy[i1] - wy[i0], l = (float) Math.sqrt(tx * tx + ty * ty) + 1e-4f, u = i / (float) n;
-                float w = (z == 0 ? 0.5f : -0.5f) * s * (4.4f * (1 - u) * (1 - u) + 0.75f) / l;
-                if (z == 0 && j == 0) q.moveTo(wx[i] - ty * w, wy[i] + tx * w);
-                else q.lineTo(wx[i] - ty * w, wy[i] + tx * w);
+        int edge = 0x060a0e, core = Pen.mixRgb(near ? 0x9db1b8 : 0x6f8690, 0xe6f4ff, 0.6f * li);
+        for (int i = 0; i < WN; i++) {
+            int i0 = Math.max(0, i - 1), i1 = Math.min(WN - 1, i + 1);
+            float tx = wx[i1] - wx[i0], ty = wy[i1] - wy[i0], l = (float) Math.sqrt(tx * tx + ty * ty) + 1e-4f, u = i / (float) (WN - 1);
+            float w = s * (0.30f + 2.5f * (float) Math.pow(1 - u, 2.2) + 0.75f * sm((u - 0.34f) / 0.14f) * (1 - sm((u - 0.52f) / 0.25f))) * sm(0.35f + (1 - u) * 9) / l; // 提按：弯上再按一下
+            float al = k * (near ? 1 : 0.80f) * (1 - 0.55f * sm((u - 0.72f) / 0.28f));
+            for (int j = 0; j < 4; j++) {
+                float o = j == 0 ? -1 : j == 1 ? -0.42f : j == 2 ? 0.30f : 1;
+                int q = i * 4 + j;
+                wv[q * 2] = wx[i] - ty * w * o;
+                wv[q * 2 + 1] = wy[i] + tx * w * o;
+                // 根上和皮一个颜色，越往外越亮；背光那边重
+                int c = j == 0 || j == 3 ? edge : Pen.mixRgb(edge, core, (j == 1 ? 0.92f : 0.55f) * sm((u + 0.05f) / 0.22f) + 0.12f);
+                wc[q] = Pen.rgba(c, clamp(al * (j == 0 || j == 3 ? 0.80f : 1), 0, 1) * p.ga);
             }
-        q.close();
-        int base = Pen.mixRgb(0x2a3944, 0x8fa9b4, near ? 0.22f : 0.40f);
-        p.fill(q, Pen.rgba(Pen.mixRgb(base, 0xdcf0ff, 0.6f * li), k * (near ? 0.95f : 0.7f)));
+        }
+        p.c.drawVertices(Canvas.VertexMode.TRIANGLES, WN * 8, wv, 0, null, 0, wc, 0, WI, 0, WI.length, whisk);
     }
 
-    private final float[] wx = new float[27], wy = new float[27];
+    private static final int WN = 44;
+    private static final short[] WI = new short[(WN - 1) * 18];
+
+    static {
+        for (int i = 0, k = 0; i < WN - 1; i++)
+            for (int j = 0; j < 3; j++) {
+                int q = i * 4 + j;
+                WI[k++] = (short) q;
+                WI[k++] = (short) (q + 1);
+                WI[k++] = (short) (q + 4);
+                WI[k++] = (short) (q + 1);
+                WI[k++] = (short) (q + 5);
+                WI[k++] = (short) (q + 4);
+            }
+    }
+
+    private final Paint whisk = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] wx = new float[WN], wy = new float[WN], wv = new float[WN * 8];
+    private final int[] wc = new int[WN * 4];
 }
