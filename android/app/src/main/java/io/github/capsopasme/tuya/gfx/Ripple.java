@@ -37,6 +37,7 @@ final class Ripple {
             + "uniform float3 uC3;\n"
             + "uniform float4 uHit;\n" // 爆心 x, y（像素）、距开炸的秒数（负 = 还在蓄力）、强度
             + "uniform float3 uHitCol;\n"
+            + "uniform float uHitInk;\n" // 1 = 赤黑的冲击帧（血铠起冲）
             + "void wave(float2 p, float4 w, float3 col, inout float2 off, inout float2 tilt, inout float3 tint, inout float3 glow, inout float dark) {\n"
             + "  if (w.w <= 0.002) return;\n"
             + "  float2 d = p - w.xy;\n"
@@ -131,9 +132,12 @@ final class Ripple {
             + "    float w = 1.0 - abs(fract(ang) - 0.5) * 2.0;\n"
             + "    float from = 45.0 + 170.0 * h + uHit.z * 620.0;\n"
             + "    float m = step(0.6, h) * w * w * smoothstep(from, from + 110.0, r);\n"
-            + "    rgb = mix(rgb, mix(float3(1.0), uHitCol, 0.3), clamp(m * lines * 0.95, 0.0, 1.0));\n"
+            + "    rgb = mix(rgb, mix(float3(1.0), uHitCol, 0.3 + 0.4 * uHitInk), clamp(m * lines * 0.95, 0.0, 1.0));\n"
             + "  }\n"
-            + "  if (flash > 0.01) rgb = mix(rgb, mix(float3(1.0), uHitCol, 0.28), clamp(flash * (0.7 * exp(-r / 170.0) + 0.22), 0.0, 1.0));\n"
+            + "  if (flash > 0.01 && uHitInk > 0.5) {\n"
+            + "    rgb = mix(rgb, rgb * float3(0.62, 0.13, 0.18), clamp(flash, 0.0, 1.0) * 0.88 * smoothstep(50.0, 270.0, r));\n"
+            + "    rgb += (uHitCol * 0.75 + 0.25) * clamp(flash, 0.0, 1.0) * 0.85 * exp(-r * r / 7000.0);\n"
+            + "  } else if (flash > 0.01) rgb = mix(rgb, mix(float3(1.0), uHitCol, 0.28), clamp(flash * (0.7 * exp(-r / 170.0) + 0.22), 0.0, 1.0));\n"
             + "  return half4(half3(clamp(rgb, 0.0, 1.0)), 1.0);\n"
             + "}\n";
 
@@ -222,7 +226,7 @@ final class Ripple {
 
     /** 冲击帧只给最新的那一下：闪光、集中线、缩放都以它的爆心为准 */
     private static void hit(Game g, float ox, float oy, float s, int themeCol, RuntimeShader sh) {
-        float x = 0, y = 0, age = 9, power = 0;
+        float x = 0, y = 0, age = 9, power = 0, ink = 0;
         int col = 0xffffff;
         for (int i = 0; i < Game.RIPPLES; i++) {
             float a = (float) (g.rippleT[i] - Game.RIPPLE_PRE);
@@ -231,6 +235,7 @@ final class Ripple {
                 x = (float) g.rippleX[i];
                 y = (float) g.rippleY[i];
                 col = g.rippleCol[i];
+                ink = g.rippleInk[i] ? 1 : 0;
                 power = 1;
             }
         }
@@ -240,8 +245,10 @@ final class Ripple {
             x = (float) g.themeX;
             y = (float) g.themeY;
             col = themeCol;
+            ink = 0;
             power = 0.85f;
         }
+        sh.setFloatUniform("uHitInk", ink);
         sh.setFloatUniform("uHit", ox + x * s, oy + y * s, age, power);
         sh.setFloatUniform("uHitCol", ((col >> 16) & 255) / 255f, ((col >> 8) & 255) / 255f, (col & 255) / 255f);
     }

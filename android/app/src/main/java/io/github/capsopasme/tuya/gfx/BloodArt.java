@@ -188,17 +188,25 @@ final class BloodArt {
         // 凝成的进度：血从心口往外流，流到哪儿哪儿凝成刀羽（着色器里就是退场那一套倒着放）
         float raw = u0 < 0.74f ? 1 - 0.95f * sm(0, 0.74f, u0) : 0, gone = Math.max(out, raw);
         float speed = clamp((Math.abs(vy) - 300f) / 1900f, 0, 1);
+        // 收墨：最后一小段越缩越快；冲出去：整个被拉长、双翼往后掠，再弹回来
+        float coil = clamp((s - (float) C.BLOOD_UNFOLD) / (float) C.BLOOD_COIL, 0, 1), go = st - (float) C.BLOOD_GO;
+        coil = coil * coil * (0.35f + 0.65f * coil);
+        float dash = go <= 0 ? 0 : (float) (Math.exp(-go / 0.13f) * Math.cos(go * 9));
+        if (go > 0) coil = 0;
         p.ga = alpha;
 
         c.save();
         c.translate(x, y);
         c.rotate(deg(tilt));
 
-        // 0. 展开时垫在后面的一团血墨
-        if (u0 < 1.4f) bloom(c, u0, t, alpha);
+        // 0. 展开时垫在后面的一团血墨；双翼撑满以后骤然缩回心口
+        if (go < 0) bloom(c, u0, t, alpha, coil);
+        if (coil > 0.02f) suck(coil, t);
+        c.scale(1 + 0.10f * coil - 0.26f * dash, 1 - 0.13f * coil + 0.42f * dash);
+        c.translate(0, 7 * coil);
 
         // 1. 护身邪气：从每条刃口、每个尖角渗出来的煞烟，被风压着往下拖
-        drawSmog(c, t, alpha * sm(0.55f, 1.25f, u0), b, out, speed);
+        drawSmog(c, t, alpha * sm(0.55f, 1.25f, u0) * (1 - coil), b, out, speed);
 
         // 2. 血环：呼气时浮起、舒张，吸气时落回翼后
         Bitmap h = ItemArt.bloodHalo;
@@ -266,6 +274,11 @@ final class BloodArt {
             p.glowCircle(0, -1, (16f + 52f * pop) * beat, coreGlow, 0.95f * dim);
             p.glowOval(0, -1, 120f * pop, 5f + 5f * pop, coreGlow, 0.65f * dim * pop);
         }
+        if (coil > 0) { // 墨全挤进心口，亮到发白
+            core();
+            p.glowCircle(0, -1, 26f + 60f * coil, coreGlow, coil);
+            p.glowOval(0, -1, 150f * coil, 5f * coil + 1, coreGlow, 0.9f * coil);
+        }
         // 5. 心口的血光：吸得越满越亮
         p.glowCircle(0, -1, 15f + 13f * (1 - b), heart, 0.35f + 0.60f * (1 - b));
 
@@ -295,7 +308,17 @@ final class BloodArt {
     private final SoftLayer bloomLayer = new SoftLayer();
     private static final float BR = 128;
 
-    private void bloom(Canvas c, float u, float t, float a) {
+    /** 收墨时四面八方往心口抽的线：越靠近越快、越细 */
+    private void suck(float k, float t) {
+        for (int i = 0; i < 30; i++) {
+            float h1 = Bolt.hash(i * 3.1f, 1.7f), h2 = Bolt.hash(i * 5.3f, 4.1f), a = (i + 0.6f * h1) * 6.2832f / 30, ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+            float far = 230 + 90 * h2, r = far * (1 - k * (0.85f + 0.3f * h1)), l = (26 + 74 * h2) * (0.4f + k);
+            if (r < 6) r = 6;
+            p.line(ca * r, sa * r, ca * (r + l), sa * (r + l), Pen.rgba(i % 3 == 0 ? 0xff6070 : i % 3 == 1 ? 0x9a0a20 : 0x1a040a, (0.35f + 0.6f * k) * p.ga), (1.0f + 2.2f * h1) * (1 - 0.4f * k));
+        }
+    }
+
+    private void bloom(Canvas c, float u, float t, float a, float zip) {
         if (u <= 0 || a <= 0.01f) return;
         if (!bloomBad && Build.VERSION.SDK_INT >= 33 && c.isHardwareAccelerated()) {
             try {
@@ -306,7 +329,7 @@ final class BloodArt {
                 RuntimeShader f = (RuntimeShader) bloomFx;
                 float e = BR * 1.45f;
                 f.setFloatUniform("uA", u, t % 500f, a, BR);
-                f.setFloatUniform("uB", 11.3f, 0.6f);
+                f.setFloatUniform("uB", 11.3f, zip);
                 Canvas lc = bloomLayer.begin(c, e * 2, e * 2, 1.7f), q = lc == null ? c : lc;
                 q.save();
                 if (lc != null) q.translate(e, e);
@@ -320,7 +343,8 @@ final class BloodArt {
             }
         }
         float g = 1 - (1 - Math.min(1, u / 0.6f)) * (1 - Math.min(1, u / 0.6f));
-        p.glowOval(0, 0, BR * g, BR * 0.9f * g, Grad.glow(0x4a0612), a * 0.8f * (1 - sm(0.5f, 1.3f, u)));
+        g *= 1 - zip;
+        p.glowOval(0, 0, BR * g, BR * 0.9f * g, Grad.glow(0x4a0612), a * 0.8f);
     }
 
     private void core() {

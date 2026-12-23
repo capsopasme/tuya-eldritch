@@ -46,11 +46,17 @@ public final class Cine {
         return z;
     }
 
-    /** 披血铠（t = 游戏秒）：聚气时慢慢推近，墨爆后贴着看心核点亮，双翼张开时镜头跟着退开，正好把翼展装满屏幕 */
-    public static double bloodZoom(double t) {
+    /**
+     * 披血铠（t = 游戏秒，go = 冲出去多久了，真实秒）：聚气时慢慢推近，墨爆后贴着看心核点亮，双翼张开时镜头跟着退开，正好把翼展装满屏幕；
+     * 收墨时猛地往里一扎，定格，冲出去的一瞬弹开。
+     */
+    public static double bloodZoom(double t, double go) {
         double b = C.BLOOD_BURST;
         if (t < b) return 1 + 0.17 * s5(t / b);
-        return 1.17 - 0.17 * s5(((t - b) / C.BLOOD_UNFOLD - 0.16) / 0.84);
+        double z = 1.17 - 0.17 * s5(((t - b) / C.BLOOD_UNFOLD - 0.16) / 0.84), q = (t - b - C.BLOOD_UNFOLD) / C.BLOOD_COIL;
+        if (q > 0) z += 0.20 * Math.pow(Math.min(1, q), 2.2);
+        if (go > 0) z = 1 + 0.20 * Math.exp(-go * 13);
+        return z;
     }
 
     /** 五笔里每一笔镜头跟着侧一下（弧度） */

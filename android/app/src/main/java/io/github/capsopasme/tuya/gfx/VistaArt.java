@@ -72,7 +72,7 @@ final class VistaArt {
         if (th == C.TH_RAIN) drake.near();
     }
 
-    // ================= 沼泽 · 杜拉汉（见 DullahanArt，由 SwampArt 直接调） =================
+    // ================= 沼泽 · 无头骑士（见 DullahanArt，由 SwampArt 直接调） =================
     final DullahanArt dullahan;
     float rideT = -1;
 

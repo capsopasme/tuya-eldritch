@@ -129,6 +129,10 @@ public final class C {
 
     /** 沼泽·月铃蟾：喉囊一鼓一收的周期；鼓到这个程度以上时踩下去，弹起的速度是平常踩怪的这么多倍 */
     public static final double TOAD_T = 2.3, TOAD_READY = 0.85, TOAD_BIG = 1.5;
+    // 大的月铃蟾不冬眠：每隔几秒蓄 SPIT_CHARGE 秒的毒（最后 SPIT_LOCK 秒不再追着瞄），朝主角吐一支毒箭。
+    // 中箭不当场要命：POISON_T 秒里跳得低一点（仍够得着最宽的一档台阶）、左右发沉；还没解毒又中一箭，才和撞上怪物一样
+    public static final double ELDER_P = 0.36, ELDER_SCALE = 1.5, SPIT_CHARGE = 0.75, SPIT_LOCK = 0.17, SPIT_MIN = 2.3, SPIT_MAX = 5.2;
+    public static final double DART_V = 330, DART_R = 5, POISON_T = 4, POISON_JUMP = 0.90, POISON_DRAG = 0.80;
     // 各主题自己的小怪（顶掉紫团子，碰撞不变），踩掉以后各有一个小机制
     /** 雪原·冰晶雪怪：踩碎后贴着一道冰坡滑出去这么多秒，途中无敌 */
     public static final double ICE_T = 0.85;
@@ -237,7 +241,7 @@ public final class C {
     public static final double[] TRICK_TURNS = {1, 1};
     // 暗红血铠：与赤焰飞龙并列的顶级道具（约 8000 分）。化作暗红光遁，沿途一切化作墨粉：怪物、黑洞、平台
     public static final double BLOOD_V = 2400;
-    public static final double BLOOD_T = 8.0;
+    public static final double BLOOD_T = 7.82;
     public static final double BLOOD_VX = 1.6;
     public static final double BLOOD_ACCEL = 1.4;
     public static final double BLOOD_SHIELD_T = 2.4;
@@ -256,7 +260,13 @@ public final class C {
     /** 墨爆之后血铠展开这么久（游戏秒，仍是慢动作，真实约 1.4 秒）：心核点亮 -> 血往外凝成刀羽 -> 双翼由内到外张开 -> 血袍垂落、血环描完 -> 一振 */
     public static final double BLOOD_UNFOLD = 0.42;
     public static final double BLOOD_OPEN_REAL = BLOOD_UNFOLD / BLOOD_SLOW;
-    public static final double BLOOD_HOVER = BLOOD_BURST + BLOOD_UNFOLD - 0.02; // 披甲后先悬停（聚气 + 墨爆 + 展开），再冲出去
+    // 刀羽撑满以后：洇开的墨在 BLOOD_COIL 秒里骤然缩回心口（人往下一沉，蓄住），定格一瞬，然后以 BLOOD_KICK 倍的速度猛地冲上去
+    public static final double BLOOD_COIL = 0.066, BLOOD_GO = BLOOD_BURST + BLOOD_UNFOLD + BLOOD_COIL;
+    public static final double BLOOD_KICK = 2.05, BLOOD_KICK_T = 0.17;
+    // 音效和震动对拍用的真实时刻（从吃到道具算起）：吃到、墨爆、冲出去这三下各有一记冲击帧，世界定住 BLOOD_PRE 秒（= Game.RIPPLE_PRE）
+    public static final double BLOOD_PRE = 0.09, BLOOD_AT_BURST = BLOOD_INTRO_REAL + BLOOD_PRE, BLOOD_AT_OPEN = BLOOD_AT_BURST + BLOOD_PRE,
+            BLOOD_AT_COIL = BLOOD_AT_OPEN + BLOOD_OPEN_REAL, BLOOD_AT_GO = BLOOD_AT_COIL + BLOOD_COIL / BLOOD_SLOW;
+    public static final double BLOOD_HOVER = BLOOD_GO; // 披甲后先悬停（聚气 + 墨爆 + 展开 + 收墨），再冲出去
     // 散去转场：飞行最后 BLOOD_OUT_T 秒（游戏时间）速度和时间一起降下来，雷爆在慢动作里放，结束后慢动作再持续 BLOOD_OUT_AFTER 真实秒
     public static final double BLOOD_RAMP = 1.5; // 最后这么多秒速度慢慢降下来
     public static final double BLOOD_OUT_SLOW = 0.3;

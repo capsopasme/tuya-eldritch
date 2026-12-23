@@ -2492,8 +2492,8 @@ public final class Sim {
         java.util.Random hand = new java.util.Random(7);
         for (int mode = 0; mode < 4; mode++) {
             boolean chill = mode >= 2, dodge = (mode & 1) == 1;
-            // 会躲的那个机器人一半时候会自己踩空摔下去，胜率约五成：场数少了光靠运气就能掉到门槛以下
-            int win = 0, die = 0, fall = 0, n = dodge ? 160 : 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
+            // 会躲的那个机器人一半时候会自己踩空摔下去，胜率约 47%（2400 场实测）：场数少了光靠运气就能掉到门槛以下（160 场约有 3% 的机会）
+            int win = 0, die = 0, fall = 0, n = dodge ? 480 : 40, hitsTaken = 0, rebirths = 0, reached2 = 0;
             double[] stageT = new double[2];
             int[] stageHits = new int[2];
             double sum = 0;
@@ -2935,6 +2935,153 @@ public final class Sim {
         if (slow > all * 0.01) fails.add("没擦到却总在变慢：" + slow + " / " + all);
     }
 
+    /** 换成小的月铃蟾 */
+    static void small(Monster m) {
+        m.elder = false;
+        m.scale = 1;
+        m.w = 52;
+        m.h = 44;
+        m.hp = 1;
+    }
+
+    /** 主角钉在 (x, y)，一只大月铃蟾钉在 (160, 200)：走一步 */
+    static void duel(Game g, Monster m, double x, double y) {
+        g.camY = 0;
+        g.platforms.clear();
+        g.holes.clear();
+        g.monsters.clear();
+        if (m != null) g.monsters.add(m);
+        g.dd.x = x;
+        g.dd.y = g.dd.prevY = y;
+        g.dd.vx = g.dd.vy = 0;
+        g.update(DT, 0);
+    }
+
+    /** 大的月铃蟾：刷出的比例、多久吐一次、预警多长、中箭 / 护盾 / 打掉 / 擦过去各是什么下场 */
+    static void elderTests(List<String> fails) {
+        int big = 0, all = 0;
+        for (int s = 0; s < 12; s++) {
+            Game q = bare(1300 + s);
+            q.reset();
+            q.changeTheme(160, 300, C.TH_SWAMP);
+            int m0 = q.monsters.size();
+            while (q.scoreAtY(q.topY) < 9000) q.genRow();
+            for (int i = m0; i < q.monsters.size(); i++) {
+                Monster m = q.monsters.get(i);
+                if (m.kind != M_BLOB) continue;
+                all++;
+                if (m.elder) big++;
+                if (m.elder && (m.x0 < m.w / 2 || m.x0 > C.W - m.w / 2)) fails.add("大月铃蟾伸到屏幕外面了：" + m.x0);
+            }
+        }
+        // 对峙 60 秒：主角有护盾，箭箭都被挡下
+        Game g = bare(1320);
+        g.reset();
+        g.theme = g.themeFrom = C.TH_SWAMP;
+        Monster m = g.makeMonster(M_BLOB, 160, 200);
+        g.setElder(m);
+        m.amp = 0;
+        int spits = 0, hurt = 0;
+        double aimAt = -1, warn = 9, clock = 0;
+        for (int i = 0; i < 120 * 60; i++) {
+            g.dd.shield = 5;
+            duel(g, m, 90, 560);
+            clock += DT;
+            for (int e = 0; e < g.nEvents; e++) {
+                if (g.events[e] == Snd.TOAD_AIM) aimAt = clock;
+                if (g.events[e] == Snd.TOAD_SPIT) {
+                    spits++;
+                    warn = Math.min(warn, clock - aimAt);
+                }
+            }
+            g.nEvents = 0;
+            if (g.dd.state != Hero.NORMAL || g.dd.poisonT > 0) hurt++;
+            if (g.darts.size() > 2) fails.add("一只大月铃蟾同时飞着太多箭：" + g.darts.size());
+        }
+        System.out.printf(Locale.ROOT, "大月铃蟾：占 %.0f%%（%d 只里），一分钟吐 %d 箭，预警 %.2f 秒，箭速 %.0f%n", 100.0 * big / all, all, spits, warn, C.DART_V);
+        if (all < 40 || big < all * 0.25 || big > all * 0.48) fails.add("大月铃蟾的比例不对：" + big + "/" + all);
+        if (spits < 10 || spits > 20 || warn < C.SPIT_CHARGE - 0.02) fails.add("大月铃蟾吐箭的节奏不对：" + spits + " " + warn);
+        if (hurt > 0) fails.add("有护盾还被毒箭伤到");
+        // 没有护盾、站着不动：头一箭中毒，毒没解又中一箭才要命；解了毒再中还是中毒
+        for (int k = 0; k < 2; k++) {
+            g = bare(1330 + k);
+            g.reset();
+            g.theme = g.themeFrom = C.TH_SWAMP;
+            m = g.makeMonster(M_BLOB, 160, 200);
+            g.setElder(m);
+            m.amp = 0;
+            boolean poisoned = false, died = false;
+            for (int i = 0; i < 120 * 14 && !died; i++) {
+                m.spitIn = Math.min(m.spitIn, 1.0);
+                boolean clean = g.dd.poisonT <= 0;
+                if (k == 1 && !clean) m.spitIn = 1.5; // 等它解毒
+                duel(g, m, 90, 560);
+                g.nEvents = 0;
+                if (g.dd.state != Hero.NORMAL) {
+                    died = true;
+                    if (clean) fails.add("头一箭就要了命");
+                }
+                poisoned |= g.dd.poisonT > 0;
+            }
+            if (!poisoned || died != (k == 0)) fails.add("中毒的规则不对：" + k + " " + poisoned + " " + died);
+        }
+        // 子弹能把箭打掉；从箭边上擦过去算一次完美身法
+        for (int k = 0; k < 2; k++) {
+            g = bare(1340 + k);
+            g.reset();
+            g.theme = g.themeFrom = C.TH_SWAMP;
+            g.nEvents = 0;
+            Dart d = new Dart();
+            d.x = d.px = k == 0 ? 160 : 160 + C.DART_R + 13 * C.HS + 6;
+            d.y = d.py = 300;
+            d.vy = C.DART_V;
+            g.darts.add(d);
+            for (int i = 0; i < 120 && g.dd.state == Hero.NORMAL; i++) {
+                if (k == 0 && i == 5) {
+                    Bullet b = new Bullet();
+                    b.x = b.px = 160;
+                    b.y = b.py = 480;
+                    b.vy = -600;
+                    b.life = 2;
+                    g.bullets.add(b);
+                }
+                duel(g, null, 160, 600);
+            }
+            if (g.dd.poisonT > 0 || g.dd.state != Hero.NORMAL) fails.add(k == 0 ? "毒箭应该能被子弹打掉" : "擦着毒箭过去不该中毒");
+            if (k == 1 && g.grazes != 1) fails.add("从毒箭边上擦过去应算一次擦弹：" + g.grazes);
+        }
+        // 中着毒也够得着最宽的一档台阶
+        double v = C.JUMP_V * C.POISON_JUMP, h = v * v / (2 * C.GRAVITY);
+        if (h < 138 + 10) fails.add("中毒以后跳不上去了：" + h);
+        // 离开沼泽：变回普通个头，箭也没了
+        g = bare(1350);
+        g.reset();
+        g.theme = g.themeFrom = C.TH_SWAMP;
+        g.monsters.clear();
+        m = g.makeMonster(M_BLOB, 160, 200);
+        g.setElder(m);
+        g.monsters.add(m);
+        g.darts.add(new Dart());
+        g.changeTheme(160, 300, C.TH_NIGHT);
+        if (m.elder || m.w != 52 || g.darts.size() != 0) fails.add("离开沼泽后大月铃蟾应变回普通小怪");
+        // 机器人在沼泽里照样爬得动
+        int far = 0;
+        for (int s = 0; s < 10; s++) {
+            g = bare(1360 + s);
+            g.reset();
+            g.changeTheme(160, 300, C.TH_SWAMP);
+            for (int i = 0; i < 120 * 90 && g.phase == Game.PLAY; i++) {
+                g.themeT = 9;
+                Bot.shoot(g);
+                g.update(DT, Bot.axis(g));
+                g.nEvents = 0;
+            }
+            if (g.score > 1500) far++;
+        }
+        System.out.println("沼泽里的机器人：10 局有 " + far + " 局爬过 1500 分");
+        if (far < 4) fails.add("沼泽太难了：" + far + "/10");
+    }
+
     static void grazeTests(List<String> fails) {
         double edge = 26 + C.HALF_W - 4; // 紫团子的横向碰撞距离
         double[] gap = {6, 9.5, 14, -2.5, -9};
@@ -3084,6 +3231,7 @@ public final class Sim {
             g.monsters.clear();
             g.platforms.clear();
             Monster m = g.makeMonster(M_BLOB, 160, 300);
+            small(m);
             m.amp = 0;
             while (k == 0 ? Game.puff(m) < 1 : Game.puff(m) > 0) m.t += 0.01;
             if (k == 0) for (double t0 = m.t; m.t < t0 + C.TOAD_T; m.t += DT) {
@@ -3116,6 +3264,7 @@ public final class Sim {
         }
         System.out.printf(Locale.ROOT, "月铃蟾：鼓满时弹起 %.0f 分，平时 %.0f 分；%.1f 秒一轮，其中 %.2f 秒是鼓满的%n", rise[0], rise[1], period, full);
         if (rise[0] < rise[1] * 1.8 || full < 0.6 || full > period * 0.6) fails.add("月铃蟾的弹跳 / 时间窗不对");
+        elderTests(fails);
         // 故障虫躲第一发、挨第二发
         Game g = bare(280);
         g.reset();
@@ -3160,7 +3309,7 @@ public final class Sim {
     /** 远景彩蛋：六张图都会演、演得完、有水晶球时不演；飞龙 / 血铠经过雨天时墨蛟一定颔首 */
     static void vistaTests(List<String> fails) {
         int[] th = {C.TH_RAIN, C.TH_DESERT, C.TH_SAKURA, C.TH_SNOW, C.TH_NEON, C.TH_SWAMP};
-        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "银河列车", "沼泽杜拉汉"};
+        String[] nm = {"雨天墨蛟", "大漠蜃楼", "百鬼夜行", "北冥光鲸", "银河列车", "沼泽骑士"};
         for (int k = 0; k < th.length; k++) {
             Game g = bare(290 + k);
             g.reset();
@@ -3616,6 +3765,19 @@ public final class Sim {
         if (!(minScale < 0.35)) fails.add("披甲转场应该是慢动作：时间流速 " + minScale);
         if (!(introReal > 0.85 && introReal < 1.2)) fails.add("披甲聚气应该约 1 个真实秒：" + introReal);
         if (!(midScale > 0.99)) fails.add("冲出去之后时间应该恢复正常：" + midScale);
+        // 收完墨猛地冲出去：起步就比巡航快得多，而且是从几乎不动一下子蹦上去的
+        Game kick = bare(97);
+        kick.debugGive(I_BLOOD);
+        double top = 0, rest = 0, goAt = -1;
+        for (int i = 0; i < 120 * 4; i++) {
+            kick.update(DT, 0);
+            kick.nEvents = 0;
+            if (kick.dd.stateT > 0.1 && kick.dd.stateT < C.BLOOD_GO - 0.004) rest = Math.max(rest, -kick.dd.vy);
+            else if (goAt < 0 && kick.dd.vy < -3000) goAt = i * DT;
+            top = Math.max(top, -kick.dd.vy);
+        }
+        System.out.printf(Locale.ROOT, "血铠冲刺：披上后 %.2f 秒起冲，起步 %.0f（巡航 %.0f），之前最快 %.0f%n", goAt, top, C.BLOOD_V, rest);
+        if (top < C.BLOOD_V * 1.8 || rest > 200 || Math.abs(goAt - C.BLOOD_AT_GO) > 0.03) fails.add("血铠的冲刺不对：" + top + " " + rest + " " + goAt);
         if (hoverDy > 200) fails.add("披甲后应该先悬停一下再冲出去：聚气阶段就飞了 " + hoverDy);
         if (g.debris.size() > 0) fails.add("血遁里平台应该化作墨粉，不该有碎片");
         if (y0 - g.dd.y < 3000) fails.add("血遁飞得太慢");

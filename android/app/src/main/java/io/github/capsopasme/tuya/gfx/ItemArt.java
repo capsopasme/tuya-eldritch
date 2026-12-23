@@ -36,6 +36,8 @@ final class ItemArt {
     static volatile Bitmap drakeN, drakeM;
     /** 沼泽的月铃蟾（tools/swamp_art/toad.c） */
     static volatile Bitmap toad;
+    /** 大的月铃蟾：睁着眼蹲着 / 张嘴吐毒箭 */
+    static volatile Bitmap[] toadBig;
     /** 银河夜行列车：侧面 / 发光层 / 车顶，车头和车尾的端面 */
     static volatile Bitmap train, trainEnd;
     /** 百鬼夜行的九位客人（背影，水彩） */
@@ -82,6 +84,7 @@ final class ItemArt {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inScaled = false;
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            byte[] ride = null;
             try {
                 int[] cid = {R.drawable.catfish0, R.drawable.catfish1, R.drawable.catfish2};
                 int[] jid = {R.drawable.jerboa0, R.drawable.jerboa1, R.drawable.jerboa2};
@@ -95,15 +98,21 @@ final class ItemArt {
                 }
                 catfish = cf;
                 jerboa = jb;
-                DullahanArt.nMap = BitmapFactory.decodeResource(res, R.drawable.dullahan_n, o);
-                DullahanArt.mMap = BitmapFactory.decodeResource(res, R.drawable.dullahan_m, o);
+                try (java.io.InputStream in = res.openRawResource(R.raw.dullahan)) {
+                    byte[] b = new byte[in.available()];
+                    int n = 0, k;
+                    while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k;
+                    ride = b;
+                }
                 SwampArt.near = BitmapFactory.decodeResource(res, R.drawable.swamp_near, o);
                 toad = BitmapFactory.decodeResource(res, R.drawable.swamp_toad, o);
+                Bitmap tb = BitmapFactory.decodeResource(res, R.drawable.swamp_toad2, o);
+                toadBig = new Bitmap[]{Bitmap.createBitmap(tb, 0, 0, tb.getWidth() / 2, tb.getHeight()), Bitmap.createBitmap(tb, tb.getWidth() / 2, 0, tb.getWidth() / 2, tb.getHeight())};
                 SwampArt.mid = BitmapFactory.decodeResource(res, R.drawable.swamp_mid, o);
                 SwampArt.far = BitmapFactory.decodeResource(res, R.drawable.swamp_far, o);
                 SwampArt.moss = BitmapFactory.decodeResource(res, R.drawable.swamp_moss, o);
                 SwampArt.stone = BitmapFactory.decodeResource(res, R.drawable.swamp_stone, o);
-                SwampArt.lit = BitmapFactory.decodeResource(res, R.drawable.swamp_lit, o);
+                CrowArt.sheet = BitmapFactory.decodeResource(res, R.drawable.swamp_crow, o);
                 yeti = BitmapFactory.decodeResource(res, R.drawable.yeti, o);
                 parade = BitmapFactory.decodeResource(res, R.drawable.night_parade, o);
                 trainEnd = BitmapFactory.decodeResource(res, R.drawable.night_train_end, o);
@@ -113,6 +122,7 @@ final class ItemArt {
                 lantern = BitmapFactory.decodeResource(res, R.drawable.lantern, o);
                 anglerLamp = BitmapFactory.decodeResource(res, R.drawable.angler_lamp, o);
                 angler = BitmapFactory.decodeResource(res, R.drawable.angler, o);
+                DullahanArt.prepare(ride);
             } catch (Throwable e) {
                 Log.w(TAG, "鲇鱼 / 飞鼠贴图解码失败", e);
             }

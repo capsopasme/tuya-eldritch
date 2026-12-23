@@ -175,21 +175,26 @@ final class Haptics {
         return l;
     }
 
-    /** 杜拉汉的马蹄：远远那一趟若有若无，近处那一趟一步比一步实（和画面、声音同一份步子） */
+    /** 骑士的马蹄：一步一下，近的时候沉，走远了就摸不着了（和画面、声音同一份步子） */
     private static Cue riderCue() {
-        double[] at = new double[64];
-        int n = 0;
-        for (int far = 1; far >= 0; far--)
-            for (double ph : Vista.RIDE_PHASE)
-                for (int k = -60; k < 60 && n < at.length; k++) {
-                    double t = far == 1 ? Vista.RIDE_FAR + (k - ph) / Vista.RIDE_FAR_RATE : 40 + (k - ph) / Vista.RIDE_RATE;
-                    if (t > (far == 1 ? Vista.RIDE_FAR + 0.8 : Vista.RIDE_IN) && t < (far == 1 ? Vista.RIDE_FAR + 3.2 : Vista.RIDE_REAR - 0.15)) at[n++] = t;
-                }
-        java.util.Arrays.sort(at, 0, n);
         Pat p = new Pat();
-        for (int i = 0; i < n; i++) {
-            double u = (at[i] - Vista.RIDE_IN) / (Vista.RIDE_REAR - Vista.RIDE_IN);
-            p.pauseUntil((long) (1000 * (at[i] - Vista.RIDE_BELL))).add(9, u < 0 ? 16 : (int) (26 + 110 * u * u));
+        for (double at : Vista.rideSteps()) {
+            double d = Vista.RIDE_D / (Vista.RIDE_D + Vista.rideZ(at)), a = 105 * d * d * Math.min(1, (at - Vista.RIDE_IN + 0.3) / 2);
+            if (a < 14 || at > Vista.RIDE_DEEP) continue;
+            p.pauseUntil((long) (1000 * (at - Vista.RIDE_BELL))).add(14, (int) a);
+        }
+        return new Cue(1, 0, NONE, p.build());
+    }
+
+    /** 他转过身来：心跳，越来越急，越来越重；眼睛亮起来以后底下多一层抖 */
+    private static Cue lookCue() {
+        Pat p = new Pat();
+        double at = Vista.RIDE_LOOK - Vista.RIDE_DEEP + 0.5, cut = Vista.RIDE_BLINK - Vista.RIDE_DEEP;
+        for (int k = 0; at < cut - 0.12; k++) {
+            int a = Math.min(220, 60 + 34 * k);
+            p.pauseUntil((long) (1000 * at)).add(26, a);
+            p.pauseUntil((long) (1000 * (at + 0.17))).add(20, a * 2 / 3);
+            at += Math.max(0.42, 0.92 - 0.10 * k);
         }
         return new Cue(1, 0, NONE, p.build());
     }
@@ -354,10 +359,15 @@ final class Haptics {
         cues[Snd.V_NOD] = new Cue(2, 0, NONE, 300, 0, 160, 35, 160, 55, 200, 40, 160, 0, 220, 28);
         cues[Snd.V_WHISTLE] = new Cue(1, 0, NONE, 60, 20, 90, 40, 60, 0, 220, 30);
         cues[Snd.V_TRAIN] = trainCue();
-        // 杜拉汉：马蹄由远到近；勒马一顿、举灯时光漫开的一阵长长的颤、前蹄落回水里
+        // 无头骑士：一步一步的马蹄；转过身来时越来越急的心跳；整片黑下去的那一声闷响
         cues[Snd.V_RIDER] = riderCue();
-        cues[Snd.V_REAR] = new Cue(1, 0, NONE, 24, 120, 700, 0, 60, 90, 120, 60, 200, 40, 260, 22, 1540, 0, 30, 170, 60, 0, 26, 110);
+        cues[Snd.V_REAR] = lookCue();
+        cues[Snd.V_RIDEOFF] = new Cue(3, 0, HEAVY, 60, 255, 50, 0, 70, 130, 60, 0, 60, 60);
         // 月铃蟾：普通一下是软的，踩在鼓满的喉囊上先陷进去、再狠狠弹出来
+        // 大的那只：蓄毒时一阵越来越紧的细颤、吐出来“噗”地一顶；中箭是一记闷的，后面跟着两下发软的
+        cues[Snd.TOAD_AIM] = new Cue(1, 0, NONE, 60, 14, 60, 24, 60, 0, 60, 38, 50, 0, 60, 56, 40, 0, 70, 80);
+        cues[Snd.TOAD_SPIT] = new Cue(1, 0, CLICK, 18, 120);
+        cues[Snd.POISON] = new Cue(3, 0, NONE, 34, 230, 60, 0, 40, 110, 80, 0, 40, 60);
         cues[Snd.TOAD] = new Cue(2, 0, CLICK, 18, 130, 24, 0, 12, 60);
         cues[Snd.TOAD_BIG] = new Cue(3, 0, NONE, 26, 90, 14, 150, 24, 255, 40, 0, 12, 110, 40, 0, 10, 80, 40, 0, 8, 55);
         cues[Snd.CHEST] = new Cue(4, 0, NONE, 16, 200, 60, 0, 12, 120, 40, 0, 12, 140, 40, 0, 12, 160, 40, 0, 16, 190);
@@ -452,22 +462,25 @@ final class Haptics {
      */
     private static Cue bloodIn() {
         // 心跳（咚—咚）：每一下的间隔越来越短、越来越重
-        int[] t = {80, 420, 750, 900, 960}; // 和画面里小海星的三记心跳、音效的心跳对齐
+        int[] t = {170, 510, 840, 990, 1050}; // 和画面里小海星的三记心跳、音效的心跳对齐
         int[] a = {80, 115, 155, 190, 215};
         Pat p = new Pat();
         for (int i = 0; i < t.length; i++) {
             p.pauseUntil(t[i]);
             p.add(22, a[i]).add(46, 0).add(18, a[i] * 3 / 4);
         }
-        p.pauseUntil((long) (io.github.capsopasme.tuya.game.C.BLOOD_INTRO_REAL * 1000));
+        p.pauseUntil((long) (io.github.capsopasme.tuya.game.C.BLOOD_AT_BURST * 1000 + 40));
         // 墨爆：一记重锤
         p.add(70, 255).add(40, 0).add(40, 120);
         // 刀羽一片接一片撑开：越来越密、越来越实
-        double o = io.github.capsopasme.tuya.game.C.BLOOD_INTRO_REAL, w = io.github.capsopasme.tuya.game.C.BLOOD_OPEN_REAL;
+        double o = io.github.capsopasme.tuya.game.C.BLOOD_AT_OPEN, w = io.github.capsopasme.tuya.game.C.BLOOD_OPEN_REAL;
         for (int i = 0; i < 13; i++) p.pauseUntil((long) (1000 * (o + w * (0.30 + 0.56 * Math.pow(i / 12.0, 0.82))))).add(9, 40 + 9 * i);
         // 撑满绷紧的一下，接着一振
         p.pauseUntil((long) (1000 * (o + w * 0.90))).add(16, 235);
-        p.pauseUntil((long) (1000 * (o + w))).add(60, 255).add(30, 0).add(60, 150).add(40, 0).add(50, 70);
+        // 收墨：越来越紧地一缩；断一瞬；冲出去的一记最重的，后面一串推背的余震
+        double go = io.github.capsopasme.tuya.game.C.BLOOD_AT_GO;
+        for (int i = 0; i < 6; i++) p.pauseUntil((long) (1000 * (o + w + (go - o - w - 0.06) * i / 6.0))).add(18, 60 + 30 * i);
+        p.pauseUntil((long) (1000 * go)).add(90, 255).add(24, 0).add(60, 220).add(30, 0).add(50, 160).add(36, 0).add(44, 105).add(42, 0).add(40, 60);
         return new Cue(4, 0, NONE, p.build());
     }
 
@@ -490,7 +503,7 @@ final class Haptics {
     /** 血遁散去的雷爆：一记炸雷 + 长长的余震渐渐散掉 */
     private static Cue bloodEnd() {
         return new Cue(4, 0, HEAVY,
-                90, 255, 40, 0, 80, 220, 60, 0, 70, 170, 70, 0, 60, 130, 80, 0, 50, 90, 90, 0, 40, 60);
+                26, 255, 18, 0, 70, 235, 56, 0, 22, 235, 16, 0, 58, 170, 74, 0, 20, 190, 14, 0, 50, 125, 60, 0, 44, 90, 80, 0, 36, 55); // 和三回劈雷对着拍
     }
 
     /** 水墨雷电：一记最脆的炸响（“啪”），紧跟一阵闷雷的余震一次比一次弱 */

@@ -99,6 +99,8 @@ public final class Hero {
     public int kata, kataDir = 1, face;
     public double kataK, brush, faceK, faceX, faceY;
     /** 神木：被甩飞后还能撞边反弹多久 / 眼冒金星还要晕多久 / 上一次撞边过了多久、撞的是不是左右墙（画 Q 弹的挤压） */
+    /** 中了毒箭：还剩多久 */
+    public double poisonT;
     public double ricoT, dizzyT, squashT = 9;
     public boolean squashWall;
 
@@ -113,6 +115,7 @@ public final class Hero {
         look = armPose = stretch = spin = appear = 0;
         scale = 1;
         warp = 0;
+        poisonT = 0;
         shield = 0;
         shieldKind = 0;
         lean = leanV = roll = rollV = 0;

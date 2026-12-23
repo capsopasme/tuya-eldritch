@@ -1,5 +1,7 @@
 // 用法见 build_toad.py。
-// 沼泽的小怪【月铃蟾】：蹲在一片浮叶上的胖蟾蜍，背上长着苔和几朵铃铛菇。SDF 建模、直接打好光渲成彩图（喉囊由运行时画）。
+// 沼泽的小怪【月铃蟾】：蹲在一片浮叶上的胖蟾蜍。SDF 建模、直接打好光渲成彩图（喉囊由运行时画）。
+// 小的（elder = 0）闭着眼冬眠，背上长着苔和几朵铃铛菇；大的（elder = 1）醒着：睁着一双毒绿的眼，眼上顶着骨角，
+// 耳后两团鼓胀的毒腺，背上一排刺；elder = 2 是它张开嘴吐毒箭的那一下。
 #include <math.h>
 #include <omp.h>
 #include <stdio.h>
@@ -55,7 +57,8 @@ static float warts(V p, float s) {
     }
     return b;
 }
-// 0 皮 1 眼 2 叶 3 菇伞 4 菇柄 5 苔 6 须根
+static int elder;
+// 0 皮 1 眼 2 叶 3 菇伞 4 菇柄 5 苔 6 须根 7 毒腺 8 骨刺 9 嘴里
 static float map(V p, int *m) {
     V q = v3(fabsf(p.x), p.y, p.z);
     float d = ell(p, v3(0, .02f, -.10f), v3(1.12f, .80f, .92f));
@@ -69,20 +72,47 @@ static float map(V p, int *m) {
     float mouth = fabsf(p.y - (.235f + .10f * p.x * p.x)) - .012f;                          // 一条又宽又平的嘴，嘴角往上
     d = smax(d, -fmaxf(mouth, fmaxf(.30f - p.z, fabsf(p.x) - .74f)), .035f);
     for (int s = -1; s <= 1; s += 2) d = smax(d, -(len(sub(p, v3(.085f * s, .50f, .985f))) - .028f), .02f);
-    d -= .055f * warts(p, 3.6f) * ss(-.35f, .15f, p.y + .35f * p.z * -1 + .35f);
+    if (elder == 2) { // 嘴猛地张开
+        d = smin(d, ell(p, v3(0, .10f, .62f), v3(.74f, .52f, .50f)), .10f);
+        float in = ell(p, v3(0, .14f, 1.06f), v3(.56f, .34f, .52f));
+        d = smax(d, -in, .05f);
+    }
+    d -= (elder ? .075f : .055f) * warts(p, elder ? 3.0f : 3.6f) * ss(-.35f, .15f, p.y + .35f * p.z * -1 + .35f);
     d += .012f * (fbm(mul(p, 4)) - .45f);
     *m = 0;
+    if (elder == 2 && ell(p, v3(0, .14f, 1.06f), v3(.59f, .37f, .55f)) < .02f) *m = 9;
     // 眼
     float e = len(sub(q, v3(.545f, .845f, .52f))) - .235f;
-    float lid = smax(len(sub(q, v3(.545f, .845f, .52f))) - .262f, -(q.y - .885f + .30f * (q.x - .545f)), .02f); // 上眼睑耷拉着，一副没睡醒的样子
+    float lid = len(sub(q, v3(.545f, .845f, .52f))) - .262f;
+    if (elder) { // 醒着：眉骨压下来，往中间斜，凶
+        e -= .018f;
+        lid = smax(lid - .02f, -(q.y - 1.000f - .62f * (q.x - .545f)), .02f);
+        d = smin(d, cone(q, v3(.34f, .985f, .60f), v3(.80f, 1.17f, .44f), .055f, .075f), .05f);
+    } else { // 冬眠：两片眼皮合得严严的，留一道往下弯的缝
+        float cr = fabsf(q.y - .775f - .55f * (q.x - .545f) * (q.x - .545f)) - .014f;
+        lid = smax(lid, -fmaxf(cr, .56f - q.z), .012f);
+        e += .05f;
+    }
     if (lid < d) d = smin(d, lid, .02f);
     if (e < d) { d = e; *m = 1; }
     // 背上的苔
     float mo = ell(p, v3(-.06f, .50f, -.40f), v3(.80f, .46f, .52f)) - .07f * fbm(mul(p, 6)) - .05f * vn(mul(p, 15));
     if (mo < d) { d = mo; *m = 5; }
+    if (elder) {
+        float gl = ell(q, v3(.86f, .55f, -.02f), v3(.27f, .33f, .44f)) - .035f * warts(p, 6.0f); // 耳后的毒腺
+        if (gl < d) { d = smin(d, gl, .03f); *m = 7; }
+        float hn = cone(q, v3(.60f, 1.10f, .40f), v3(.80f, 1.36f, .22f), .105f, .062f);            // 眼上的骨角，往后弯
+        hn = smin(hn, cone(q, v3(.80f, 1.36f, .22f), v3(.80f, 1.62f, -.06f), .062f, .008f), .03f);
+        for (int i = 0; i < 6; i++) { // 背上的刺
+            float x = (i % 2 ? .30f : -.02f) + .10f * (i / 2), z = -.18f - .20f * (i / 2);
+            V a = v3(x, .74f - .10f * (i / 2), z);
+            hn = fminf(hn, cone(v3(i % 2 ? q.x : p.x, p.y, p.z), a, v3(a.x * 1.35f, a.y + .56f - .06f * i, a.z - .22f), .080f, .006f));
+        }
+        if (hn < d) { d = smin(d, hn, .02f); *m = 8; }
+    }
     // 铃铛菇三朵
     float C[3][5] = {{-.34f, .90f, -.36f, .52f, .235f}, {.10f, .92f, -.44f, .66f, .27f}, {.42f, .82f, -.42f, .36f, .18f}};
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3 && !elder; i++) {
         V b = v3(C[i][0], C[i][1], C[i][2]), t = v3(b.x + (i - 1) * .10f, b.y + C[i][3], b.z + .04f);
         float st = cone(p, b, t, .045f, .034f);
         if (st < d) { d = st; *m = 4; }
@@ -116,6 +146,7 @@ static V normal(V p) {
 }
 int main(int argc, char **argv) {
     int W = atoi(argv[1]), AA = atoi(argv[2]);
+    elder = argc > 4 ? atoi(argv[4]) : 0;
     float X0 = -1.78f, X1 = 1.78f, Y0 = -1.62f, Y1 = 1.90f;
     int H = (int)(W * (Y1 - Y0) / (X1 - X0));
     float *o = calloc((size_t)W * H * 4, 4), tilt = .26f, ct = cosf(tilt), st = sinf(tilt), yw = .22f, cy = cosf(yw), sy = sinf(yw);
@@ -159,7 +190,36 @@ int main(int argc, char **argv) {
                 c = mixv(c, v3(.80f, .86f, .52f), .65f * cl(w * 2.4f, 0, 1));
                 c = mixv(c, v3(.86f, .84f, .64f), belly * .85f);
                 if (fabsf(p.y - (.235f + .10f * p.x * p.x)) < .03f && p.z > .4f && fabsf(p.x) < .74f) c = mul(c, .45f);
+                if (elder) { // 大的一身警告色：近乎黑的底，毒绿的斑纹
+                    float v = fabsf(fbm(add(mul(p, 1.9f), v3(3, 7, 1))) - .47f);
+                    c = mixv(v3(.070f, .125f, .120f), v3(.150f, .240f, .190f), ss(.3f, .65f, f));
+                    c = mixv(c, v3(.66f, .92f, .16f), .92f * ss(.050f, .022f, v) * ss(-.30f, .10f, p.y));
+                    c = mixv(c, v3(.86f, .60f, .16f), .8f * cl(w * 2.6f, 0, 1));
+                    c = mixv(c, v3(.62f, .66f, .34f), belly * .80f);
+                    if (elder == 1 && fabsf(p.y - (.235f + .10f * p.x * p.x)) < .03f && p.z > .4f && fabsf(p.x) < .74f) c = mul(c, .30f);
+                }
                 gl = .55f;
+            } else if (m == 7) {
+                float f = fbm(mul(p, 5));
+                c = mixv(v3(.40f, .72f, .10f), v3(.90f, 1.0f, .36f), ss(.35f, .62f, f));
+                em = mul(v3(.20f, .42f, .04f), .8f);
+                gl = 1.0f;
+            } else if (m == 8) {
+                c = mixv(v3(.30f, .30f, .26f), v3(.88f, .88f, .72f), ss(.80f, 1.45f, p.y + .5f * fbm(mul(p, 6))));
+                gl = .5f;
+            } else if (m == 9) {
+                c = mixv(v3(.36f, .06f, .16f), v3(.09f, .02f, .06f), ss(1.0f, .62f, p.z));
+                em = mul(v3(.24f, .52f, .04f), ss(.40f, .0f, hypotf(p.x, p.y - .12f)) * .9f);
+                gl = .8f;
+            } else if (m == 1 && elder) {
+                V q = v3(fabsf(p.x) - .545f, p.y - .845f, p.z - .52f);
+                float ex = q.x + .035f, ey = q.y + .010f, r = hypotf(ex, ey);
+                c = mixv(v3(.98f, 1.0f, .30f), v3(.30f, .62f, .06f), ss(.05f, .21f, r));
+                c = mul(c, .82f + .18f * sinf(atan2f(ey, ex) * 26));
+                if (powf(ex / .046f, 2) + powf(ey / .150f, 2) < 1) c = v3(.02f, .03f, .02f); // 竖着的瞳孔
+                c = mul(c, 1 - .75f * ss(.20f, .25f, r));
+                em = mul(v3(.26f, .36f, .04f), 1 - ss(.08f, .22f, r));
+                gl = 1.8f;
             } else if (m == 1) {
                 V q = v3(fabsf(p.x) - .545f, p.y - .845f, p.z - .52f);
                 float ex = q.x + .02f, ey = q.y - .005f, r = hypotf(ex, ey);

@@ -8,7 +8,7 @@ package io.github.capsopasme.tuya.game;
  * <li>樱花 · 百鬼夜行：月亮底下一条花瓣铺的路，客人们背对着我们由近及远走进月光；</li>
  * <li>雪原 · 北冥光鲸：极光拧成一大一小两只鲸，慢慢游过去，再散回极光里；</li>
  * <li>霓虹 · 银河夜行列车：星光铺的铁轨横过落日，一列亮着灯的夜车开过去，开进银河变成一颗星。</li>
- * <li>沼泽 · 杜拉汉：无头的骑士提着自己的头当灯，从林子后面跑过，再踏着水面来到近前，勒马举灯，把整片沼泽照亮。</li>
+ * <li>沼泽 · 无头骑士：披黑披风的无头魂体，浑身冒着黑气，扛一把巨大的血斧，从侧身慢慢转成背身，走向沼泽深处；停下，微微回过身来。</li>
  * </ul>
  * 时间表放在这里，画面、音效、震动按它对拍。
  */
@@ -27,7 +27,7 @@ public final class Vista {
         T[C.TH_SAKURA] = 15;
         T[C.TH_SNOW] = 13.5;
         T[C.TH_NEON] = 14.4;
-        T[C.TH_SWAMP] = 16.8;
+        T[C.TH_SWAMP] = 23.6;
         P[C.TH_SWAMP] = 0.6;
         P[C.TH_RAIN] = 0.6;
         P[C.TH_DESERT] = 0.6;
@@ -54,16 +54,80 @@ public final class Vista {
     public static final double[] WHISTLE = {1.1, 9.6};
     public static final double TRAIN_AT = 1.9;
 
-    /** 沼泽：丧钟响、远远地跑过去、从近处冲进来、勒马人立、举灯睁眼、落下来、调头走开 */
-    public static final double RIDE_BELL = 0.4, RIDE_FAR = 1.5, RIDE_IN = 5.7, RIDE_REAR = 8.1, RIDE_LIFT = 8.85, RIDE_LAND = 11.0, RIDE_LEAVE = 12.6;
+    /**
+     * 沼泽 · 无头骑士：丧钟响、侧着身慢慢骑进来、马头一转背过身去、一步步往沼泽深处走、停住、上身慢慢转过来、
+     * 领口的黑里亮起两点红、整片沼泽黑了一下——再亮起来，人已经不在了。
+     */
+    public static final double RIDE_BELL = 0.4, RIDE_IN = 1.3, RIDE_TURN = 5.2, RIDE_AWAY = 9.6, RIDE_STOP = 16.8, RIDE_LOOK = 17.9, RIDE_EYES = 19.5, RIDE_BLINK = 21.5, RIDE_GONE = 21.72;
 
-    /** 马的步子：每秒几个步幅，四条腿（远后、远前、近后、近前）各在一个步幅的哪儿落地；画面和马蹄声用同一份 */
-    public static final double RIDE_RATE = 0.92, RIDE_FAR_RATE = RIDE_RATE * 1.05;
-    public static final double[] RIDE_PHASE = {0.10, 0.50, 0, 0.36};
+    /** 骑士骑得多快（模型单位 / 秒，1 单位约 0.45 米）、一个完整的步子走多远；四条腿（左后、左前、右后、右前）各在一步的哪儿落地 */
+    public static final double RIDE_V = 2.1, RIDE_STRIDE = 3.7;
+    public static final double[] RIDE_PHASE = {0.0, 0.25, 0.5, 0.75};
+    /** 离镜头多远（单位）、镜头多高、焦距（逻辑像素） */
+    public static final double RIDE_D = 12, RIDE_EYE = 4.8, RIDE_F = 306;
 
-    /** 跑到第几个步幅了（far = 林子后面那一趟） */
-    public static double stride(double t, boolean far) {
-        return far ? RIDE_FAR_RATE * (t - RIDE_FAR) : RIDE_RATE * (t - 40);
+    /** 走到一半换第二段声音 */
+    public static final double RIDE_DEEP = 11.4;
+
+    private static final int RN = 480;
+    private static final double[] rideX = new double[RN + 1], rideZ = new double[RN + 1], rideS = new double[RN + 1];
+
+    static {
+        double x = -11.9, z = 0, d = 0, h = T[C.TH_SWAMP] / RN;
+        for (int i = 0; i <= RN; i++) {
+            rideX[i] = x;
+            rideZ[i] = z;
+            rideS[i] = d;
+            double t = (i + 0.5) * h, v = RIDE_V * rideGait(t), a = rideYaw(t);
+            x += v * Math.cos(a) * h;
+            z += v * Math.sin(a) * h;
+            d += v * h;
+        }
+    }
+
+    private static double smooth(double u) {
+        u = Math.max(0, Math.min(1, u));
+        return u * u * u * (u * (6 * u - 15) + 10);
+    }
+
+    /** 马头朝哪儿（弧度）：0 = 朝右（我们看见侧身），π/2 = 背对着我们 */
+    public static double rideYaw(double t) {
+        return Math.toRadians(-4 + 99 * smooth((t - RIDE_TURN) / (RIDE_AWAY - RIDE_TURN)));
+    }
+
+    /** 迈步迈得多开 0..1（最后慢慢停下来） */
+    public static double rideGait(double t) {
+        return t < RIDE_IN - 0.4 ? 0 : 1 - smooth((t - RIDE_STOP + 1.6) / 1.6);
+    }
+
+    private static double ride(double[] a, double t) {
+        double u = Math.max(0, Math.min(RN - 1e-6, t / T[C.TH_SWAMP] * RN));
+        int i = (int) u;
+        return a[i] + (a[i + 1] - a[i]) * (u - i);
+    }
+
+    /** 每一只蹄子落地的时刻（从早到晚），画面、马蹄声、震动用同一份 */
+    public static double[] rideSteps() {
+        double[] a = new double[96];
+        int n = 0;
+        double h = 1 / 240.0;
+        for (double t = RIDE_IN; t < RIDE_STOP && n < a.length; t += h)
+            for (double ph : RIDE_PHASE)
+                if (n < a.length && rideGait(t) > 0.1 && Math.floor(rideS(t + h) / RIDE_STRIDE - ph) > Math.floor(rideS(t) / RIDE_STRIDE - ph)) a[n++] = t;
+        return java.util.Arrays.copyOf(a, n);
+    }
+
+    /** 走到哪儿了：x（0 = 画面正中的那条纵深线）、往里走了多深、一共走了多远 */
+    public static double rideX(double t) {
+        return ride(rideX, t);
+    }
+
+    public static double rideZ(double t) {
+        return ride(rideZ, t);
+    }
+
+    public static double rideS(double t) {
+        return ride(rideS, t);
     }
 
     /** 雷光此刻的亮度 0..1（先一闪，隔一下再回闪） */

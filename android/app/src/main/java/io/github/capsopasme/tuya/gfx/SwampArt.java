@@ -11,7 +11,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.RuntimeShader;
@@ -24,16 +23,17 @@ import io.github.capsopasme.tuya.game.C;
  * 禁地沼泽：雾是亮的，月亮是暖白的，水面静得像一面镜子——好看，可是哪儿都不对劲：枯柏的树洞像一张张脸，
  * 你不看它的时候里面会睁开眼睛；刻着漩涡的界石一明一灭，像在呼吸；鬼火在水面上飘，跟着它们走就出不去了。
  * <p>
- * 天、水、雾是一个着色器的三种用法（marsh.agsl，低分辨率离屏层）；枯柏、悬苔、界石是离线雕好、打好光的图（tools/swamp_art）。
- * 远景彩蛋【杜拉汉】走在中景和近景之间（{@link DullahanArt}），他举起灯的时候，树和石头用另一张“被灯照亮”的图叠亮。
+ * 天、水、雾是一个着色器的三种用法（marsh.agsl，低分辨率离屏层）；枯木、悬苔、界石、乌鸦是离线雕好、打好光的图（tools/swamp_art）。
+ * 远景彩蛋【无头骑士】走在中景和近景之间（{@link DullahanArt}）；他往深处走的时候镜头跟着推进去，近的树退得快、远的退得慢。
  */
 final class SwampArt {
     private static final String TAG = "tuya";
-    static volatile Bitmap near, mid, far, moss, stone, lit;
+    static volatile Bitmap near, mid, far, moss, stone;
 
     private final Pen p;
     private final float[] r;
     private final VistaArt vista;
+    private final CrowArt crows;
     private float x0, x1, y0, y1, H, cam, px;
     private double time;
 
@@ -41,8 +41,7 @@ final class SwampArt {
         p = pen;
         r = rnd;
         this.vista = vista;
-        add.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
-        add.setColorFilter(new PorterDuffColorFilter(0xffffe2a0, PorterDuff.Mode.MULTIPLY));
+        crows = new CrowArt(pen);
     }
 
     private float rnd(int i) {
@@ -78,6 +77,8 @@ final class SwampArt {
     }
 
     /** 水平线、两棵近树和中景扎进水里的地方（占画面高的几成） */
+    /** 右边那棵树的图从哪儿开始铺 */
+    private static final float RIGHT_X = 66;
     static final float HORIZON = 0.700f, MID = 0.735f, NEAR_L = 0.845f, NEAR_R = 0.868f;
     static final float MOON_X = 222, MOON_Y = 0.235f, MOON_R = 45;
     /** 界石：{x, 底 y, 大小} */
@@ -122,7 +123,7 @@ final class SwampArt {
 
     private LinearGradient waterG;
 
-    /** 水面上随便哪儿冒个泡、落一滴露，荡开一圈；杜拉汉走在水上时换成马蹄踏出来的 */
+    /** 水面上随便哪儿冒个泡、落一滴露，荡开一圈；无头骑士在场时换成马蹄踏出来的 */
     private void ripples() {
         if (vista.dullahan.ripples(rip)) return;
         for (int i = 0; i < 3; i++) {
@@ -139,7 +140,7 @@ final class SwampArt {
     // ---------- 贴图 ----------
     private final Rect src = new Rect();
     private final RectF dst = new RectF();
-    private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG), add = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     private void put(Bitmap b, int sx, int sy, int sw, int sh, float x, float y, float w, float h, float a, Paint q) {
         if (b == null || a <= 0.004f) return;
@@ -149,18 +150,31 @@ final class SwampArt {
         p.c.drawBitmap(b, src, dst, q);
     }
 
+    /** 镜头往里推：以骑士走向的那个消失点为中心放大，k = 这一层离得多近 */
+    private void dolly(float k) {
+        float z = 1 + k * vista.dullahan.dolly;
+        p.c.save();
+        p.c.scale(z, z, 160, HORIZON * H);
+    }
+
     void back(View2 v, float camY, double clock) {
         begin(v, camY, clock);
         Canvas c = p.c;
         DullahanArt g = vista.dullahan;
         g.stage(vista.on(C.TH_SWAMP), H, clock, vista.rideT);
+        crows.step(clock, g.hush, g.lampX, g.spook());
         ripples();
         float hz = HORIZON * H;
+        dolly(0.02f);
         if (!pass(0, y0, 0.34f)) { // 旧系统：渐变的天已经由外面铺好，这里补一轮月亮
             p.glowCircle(MOON_X, MOON_Y * H, 130, Grad.glow(0xf4fbd4), 0.55f);
             p.circle(MOON_X, MOON_Y * H, MOON_R, 0xfff8fad8);
         }
-        put(far, 0, 0, 465, 408, -34, hz + 3 - 332, 388, 340, 1 - 0.55f * g.cold, bmp);
+        crows.flock(H, time, g.cold);
+        c.restore();
+        dolly(0.06f);
+        put(far, 0, 0, 543, 475, -34, hz + 3 - 332, 388, 340, 1 - 0.42f * g.cold, bmp);
+        c.restore();
         if (!pass(1, hz - 2, 0.50f)) {
             if (waterG == null) waterG = Grad.linear(0, 0, 0, 1, 0xff9cc4ac, 0xff3e6a70);
             c.save();
@@ -169,17 +183,18 @@ final class SwampArt {
             p.rrShader(0, 0, 1, 1, 0, waterG, 1);
             c.restore();
         }
+        dolly(0.16f);
         // 倒影：中景的树倒过来，压扁一点、淡淡的
         c.save();
         c.translate(0, MID * H);
         c.scale(1, -0.42f);
-        put(mid, 0, 0, 698, 792, -34, -428, 388, 440, 0.20f, bmp);
+        put(mid, 0, 0, 776, 880, -34, -428, 388, 440, 0.24f, bmp);
         c.restore();
-        g.draw(p, true, x0, y0, x1, y1, px); // 第一趟：从林子后面跑过去
-        put(mid, 0, 0, 698, 792, -34, MID * H - 428, 388, 440, 1, bmp);
-        light(495, 0, 427, 484, -34, MID * H - 428, 388, 440, 1.15f);
+        put(mid, 0, 0, 776, 880, -34, MID * H - 428, 388, 440, 1, bmp);
         stones();
+        crows.draw(0, H, time, g.stare());
         lilies(0);
+        c.restore();
         // 他来的时候雾涨起来，在他身后；脚下只留薄薄一层
         if (g.fog > 0.01f) {
             float ga = p.ga;
@@ -187,16 +202,17 @@ final class SwampArt {
             pass(2, hz - 74 - 120 * g.fog, 0.30f);
             p.ga = ga;
         }
-        g.draw(p, false, x0, y0, x1, y1, px);
+        g.draw(p, x0, y0, x1, y1, px);
         // 近处的两棵
-        put(near, 0, 0, 387, 1540, -24, NEAR_L * H - 668, 176, 700, 1, bmp);
-        put(near, 395, 0, 585, 1540, 80, NEAR_R * H - 668, 266, 700, 1, bmp);
-        light(0, 0, 194, 770, -24, NEAR_L * H - 668, 176, 700, 1);
-        light(198, 0, 293, 770, 80, NEAR_R * H - 668, 266, 700, 1);
+        dolly(0.36f);
+        put(near, 0, 0, 457, 1820, -24, NEAR_L * H - 668, 176, 700, 1, bmp);
+        put(near, 465, 0, 691, 1820, RIGHT_X, NEAR_R * H - 668, 266, 700, 1, bmp);
         hollows();
         beards();
+        crows.draw(1, H, time, g.stare());
         shrooms();
         lilies(1);
+        c.restore();
         boolean ok;
         float ga = p.ga;
         p.ga = ga * (1 - g.fog);
@@ -211,14 +227,15 @@ final class SwampArt {
             }
         }
         wisps();
+        dolly(0.50f);
         reeds(x0 + 4, 1);
         reeds(x1 - 4, -1);
-    }
-
-    /** 被灯照亮的那一层（叠加） */
-    private void light(int sx, int sy, int sw, int sh, float x, float y, float w, float h, float k) {
-        float a = vista.dullahan.lamp * k;
-        if (a > 0.01f) put(lit, sx, sy, sw, sh, x, y, w, h, Math.min(1, a), add);
+        c.restore();
+        // 整片沼泽黑了一下，只剩那两点红
+        if (g.dark > 0.005f) {
+            p.rectFill(x0, y0, x1 - x0, y1 - y0, Pen.rgba(0x02070a, 0.90f * g.dark));
+            g.ember(p);
+        }
     }
 
     private static final int GLYPH = 0x8effd0;
@@ -236,7 +253,6 @@ final class SwampArt {
             put(stone, i * 216, 0, 216, 288, x, -112 * s, w, h, 0.22f, bmp);
             c.restore();
             put(stone, i * 216, 0, 216, 288, x, y - 112 * s, w, h, 1, bmp);
-            light(495 + i * 99, 488, 99, 132, x, y - 112 * s, w, h, 0.9f);
             // 刻纹：平时像在呼吸，三块依次亮；他来了就一起亮透
             float breath = 0.5f + 0.5f * sin(time * 0.9 - i * 1.5), k = lerp(0.34f + 0.46f * breath * breath, 1, g.rune);
             put(stone, i * 216, 288, 216, 288, x, y - 112 * s, w, h, k, glyph());
@@ -257,7 +273,7 @@ final class SwampArt {
 
     // ---------- 树洞里的眼睛 ----------
     /** {x, y（相对那棵树的底）, 大小, 哪棵树, 错开的相位} */
-    private static final float[][] EYES = {{17, -142, 2.6f, 0, 0}, {290, -184, 2.1f, 1, 7.4f}, {304, -187, 1.9f, 1, 7.46f}};
+    private static final float[][] EYES = {{14, -102, 2.6f, 0, 0}, {290, -198, 2.1f, 1, 7.4f}, {305, -202, 1.9f, 1, 7.46f}};
 
     private void hollows() {
         DullahanArt g = vista.dullahan;
@@ -277,8 +293,8 @@ final class SwampArt {
     // ---------- 悬苔 ----------
     /** {挂点 x, 挂点 y（相对那棵树的底）, 宽, 长, 哪一束, 哪棵树} */
     private static final float[][] BEARDS = {
-            {60, -374, 30, 92, 0, 0}, {80, -362, 18, 50, 2, 0}, {58, -474, 20, 58, 1, 0}, {99, -455, 16, 44, 3, 0},
-            {256, -397, 34, 104, 1, 1}, {215, -381, 30, 96, 0, 1}, {182, -367, 24, 72, 3, 1}, {236, -389, 18, 56, 2, 1}, {222, -262, 20, 50, 2, 1}, {252, -266, 24, 60, 3, 1}, {186, -592, 26, 74, 0, 1}, {232, -548, 22, 66, 1, 1}, {150, -588, 18, 46, 2, 1}};
+            {48, -330, 20, 60, 0, 0}, {72, -334, 15, 42, 2, 0}, {30, -224, 15, 40, 3, 0},
+            {262, -331, 20, 46, 3, 1}, {238, -353, 26, 80, 1, 1}, {215, -366, 20, 62, 0, 1}, {198, -374, 14, 40, 2, 1}, {262, -522, 26, 78, 0, 1}, {232, -538, 22, 64, 1, 1}, {206, -550, 15, 42, 3, 1}};
     private static final int MR = 8;
     private final float[] mv = new float[(MR + 1) * 4], mt = new float[(MR + 1) * 4];
     private final short[] mi = new short[MR * 6];
@@ -394,15 +410,10 @@ final class SwampArt {
             double t = time * (0.16 + 0.05 * rnd(i + 210));
             float x = 160 + 150 * sin(t * TAU * 0.31 + i * 2.2) * (0.6f + 0.4f * rnd(i + 220)), y = H * (0.735f + 0.16f * dep) - 26 - 20 * s * (1 + sin(t * 5.1 + i * 1.3)) + 6 * sin(time * 1.9 + i);
             float vx = cos(t * TAU * 0.31 + i * 2.2), on = 0.35f + 0.65f * sm(0.5f + 0.75f * sin(time * 0.37 + i * 1.9));
-            if (g.call > 0) {
-                float a = i * TAU / 6 + (float) time * 0.9f, R = 74 + 16 * sin(time * 1.3 + i);
-                x = lerp(x, g.lampX + R * cos(a), g.call);
-                y = lerp(y, g.lampY + R * 0.62f * sin(a), g.call);
-                on = lerp(on, 1, g.call);
-            }
+            on *= 1 - g.hush; // 他一来，一盏盏暗下去
             float f = 0.85f + 0.15f * sin(time * 9 + i * 3), wy = H * (0.735f + 0.16f * dep) + 6;
             int hue = (i & 1) == 0 ? 0xd8ff9c : 0x9cffd8;
-            p.glowOval(x, wy, 20 * s, 3.4f * s, Grad.glow(hue), 0.45f * on * (1 - g.call));
+            p.glowOval(x, wy, 20 * s, 3.4f * s, Grad.glow(hue), 0.45f * on);
             p.glowCircle(x, y, 24 * s * f, Grad.glow(hue), 0.60f * on);
             for (int k = 1; k <= 4; k++) p.glowCircle(x - vx * k * 2.6f * s, y - k * 3.6f * s, (6.4f - 1.2f * k) * s, Grad.glow(hue), 0.55f * on * (1 - k * 0.2f));
             p.circle(x, y, 2.5f * s * f, Pen.rgba(0xfbffe8, on));

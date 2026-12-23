@@ -47,6 +47,7 @@ public final class Scene {
     final EldritchArt eldritch = new EldritchArt();
     public final HeroArt hero = new HeroArt(pen, sprites);
     final CometArt comet = new CometArt(pen);
+    private final StormArt storm = new StormArt(pen);
     final ThemeArt themes = new ThemeArt(pen, eldritch);
     private final BossArt bossArt = new BossArt(pen, eldritch);
     private final DinoSprite dinoSprite = new DinoSprite();
@@ -213,6 +214,7 @@ public final class Scene {
         bossArt.warm(t);
         burn.warm(c, x, y);
         hero.dragon.warm(c);
+        storm.warm(c);
         inkStar.warm(p, x, y);
         themes.visitor.warm(c);
         hero.slime.warm(c);
@@ -1549,7 +1551,8 @@ public final class Scene {
             float st = (float) d.stateT, left = (float) (C.BLOOD_T - d.stateT);
             if (st < C.BLOOD_BURST) k = st / (float) C.BLOOD_BURST;
             else if (st < C.BLOOD_BURST + C.BLOOD_UNFOLD) k = 1 - 0.35f * (st - (float) C.BLOOD_BURST) / (float) C.BLOOD_UNFOLD;
-            else k = 0.65f * Math.max(0, 1 - (st - (float) (C.BLOOD_BURST + C.BLOOD_UNFOLD)) / 0.3f);
+            else if (st < C.BLOOD_GO) k = 0.65f + 0.35f * (st - (float) (C.BLOOD_BURST + C.BLOOD_UNFOLD)) / (float) C.BLOOD_COIL;
+            else k = Math.max(0, 1 - (float) g.launchT / 0.22f);
             if (left < C.BLOOD_OUT_T) k = Math.max(k, 0.85f * (1 - Math.max(0, left) / (float) C.BLOOD_OUT_T));
         } else if (d.state == Hero.DRAGON) {
             // 化龙：聚气时四周越来越暗，破身而出后散开；退场收势再暗下来
@@ -1931,6 +1934,7 @@ public final class Scene {
                     Art.monster(p, m, mx, my, heroLookX, heroLookY, form, local);
                 }
             }
+            LocalArt.darts(p, g, a, top, bot);
             for (int i = 0, n = g.debris.size(); i < n; i++) {
                 Debris q = g.debris.get(i);
                 if (q.y > top - 40 && q.y < bot + 40) Art.debris(p, (float) q.x, (float) q.y, (float) q.w, (float) q.h, (float) q.rot, q.type, (float) q.hot);
@@ -2015,6 +2019,8 @@ public final class Scene {
             near.run();
         } else if (CometArt.visible(g, d, now)) {
             boolean act = Hero.comet(d.state);
+            if (d.state == Hero.BLOOD && g.launchT > 0) // 冲出去那一下，身后喷到画面底的血浪
+                storm.jet(ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER + 10, bot + 20, (float) g.launchT, (float) (clock % 600), p.ga);
             comet.draw(g, g.cometKind, act, act ? (float) d.stateT : 99f, ix(d.px, d.x, a), ix(d.py, d.y, a) - (float) C.CENTER, (float) d.vx, (float) d.vy, now, v.W, top, bot, near);
         } else near.run();
         if (g.warp.on) { // 虫洞（屏幕坐标，跟着镜头走）：压在主角下面——被吸进去时主角是从洞口上方缩进去的
@@ -2056,7 +2062,9 @@ public final class Scene {
         if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, true);
         doodler(d, a, g.theme == C.TH_LAVA);
         if (marked) violet.marks(p, marks, gold, (float) g.perfectT, mx, my, (float) clock, false);
+        LocalArt.poison(p, g, mx, my, (float) (clock % 600));
         violet.goldLost(p, g.goldLost, (float) g.goldLostT, mx, my);
+        storm.draw(g, (float) g.stormX, (float) g.stormY, (float) (clock % 600), v.x0 - 400, top - 400, v.x1 + 400, bot + 400);
         if (g.grazeT < 0.42) violet.graze(p, (float) g.grazeX, (float) g.grazeY, (float) g.grazeA, (float) g.grazeT, g.streak != 1);
         perfectMark(g);
         if (eyes && CometArt.visible(g, d, now)) comet.drawEyes(g, d, hero.dragon, ix(d.px, d.x, a), ix(d.py, d.y, a), now, v.W, true);

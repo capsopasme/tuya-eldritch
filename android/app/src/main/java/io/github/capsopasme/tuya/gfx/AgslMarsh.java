@@ -10,11 +10,11 @@ final class AgslMarsh {
 // 0 = 天：雾光、暖白的月亮和它的晕、月前横着的几缕薄云；
 // 1 = 水：从水平线往下，映着天光和月路，细细的横纹，一圈圈涟漪；
 // 2 = 贴着水面流动的雾（半透明，压在树根和石头前面）。
-// 杜拉汉来的时候（uD.x），月亮转冷、雾涨起来；他举起灯（uL），水和雾被照亮。
+// 无头骑士来的时候（uD.x），月亮转冷、雾涨起来；血斧（uL）在水和雾里映出一点暗红。
 uniform float4 uE;    // 透明度, 画面高, 时间, 哪一层
 uniform float4 uM;    // 月亮 x, y, 半径, 水平线 y
 uniform float4 uD;    // 幽冥的程度 0..1, 雾涨多高 0..1, 1 = 只要脚下那一层（压在人马前面）, 没用
-uniform float4 uL;    // 灯 x, y, 亮度, 照多远
+uniform float4 uL;    // 血斧 x, y, 亮度, 照多远
 uniform float4 uR[3]; // 涟漪：圆心 x, y, 走到多远, 强弱
 
 float hs(float2 p) {
@@ -70,7 +70,7 @@ half4 main(float2 p) {
         float band = smoothstep(0.46, 0.78, f) * smoothstep(0.02, 0.25, p.y / hz) * (0.55 + 0.45 * smoothstep(1.0, 0.5, p.y / hz));
         float3 fc = mix(float3(0.760, 0.880, 0.780), float3(0.560, 0.820, 0.780), cold);
         c = mix(c, fc, 0.50 * band);
-        c += uL.z * float3(1.00, 0.88, 0.60) * 0.09 * fall(length(p - uL.xy) / (uL.w * 1.6));
+        c += uL.z * float3(0.80, 0.10, 0.08) * 0.05 * fall(length(p - uL.xy) / (uL.w * 1.6));
         return half4(half3(c * uE.x), half(uE.x));
     }
     if (uE.w < 1.5) {
@@ -104,10 +104,10 @@ half4 main(float2 p) {
         c += mc * gl * 0.55 * (1.0 - 0.45 * k);
         c += mc * 0.10 * smoothstep(0.26, 0.50, w) * (1.0 - k);
         c += mc * 0.30 * max(rip, 0.0);
-        // 灯的光路
+        // 血斧映在水里的光路
         if (uL.z > 0.001) {
             float lx = (p.x - uL.x - w * amp * 2.6) / (16.0 + dy * 0.42);
-            c += uL.z * 0.62 * float3(1.00, 0.88, 0.58) * (fall(lx * lx) * (0.16 + 0.75 * smoothstep(0.0, 0.42, w + rip * 0.6 + 0.12)) + 0.20 * fall(length((p - uL.xy) * float2(1.0, 0.8)) / uL.w));
+            c += uL.z * 0.62 * float3(0.85, 0.06, 0.08) * (fall(lx * lx) * (0.16 + 0.75 * smoothstep(0.0, 0.42, w + rip * 0.6 + 0.12)) + 0.20 * fall(length((p - uL.xy) * float2(1.0, 0.8)) / uL.w));
         }
         c = mix(skyAt(float2(p.x, hz), cold), c, smoothstep(-1.0, 16.0, dy));   // 水天相接处化在雾里
         return half4(half3(c * uE.x), half(uE.x));
@@ -127,7 +127,7 @@ half4 main(float2 p) {
     c = mix(c, float3(0.690, 0.680, 0.840), 0.30 * smoothstep(0.45, 0.75, n1) * (1.0 - 0.5 * cold));    // 一抹淡紫
     if (uL.z > 0.001) {
         float l = fall(length((p - uL.xy) * float2(1.0, 1.25)) / uL.w);
-        c += uL.z * float3(0.42, 0.34, 0.16) * l;
+        c += uL.z * float3(0.34, 0.02, 0.03) * l;
         a = min(1.0, a * (1.0 + 0.25 * uL.z * l));
     }
     a *= uE.x;

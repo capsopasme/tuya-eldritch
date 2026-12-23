@@ -140,6 +140,9 @@ public final class Entities {
         public int tier;
         /** 擦弹：贴得最近的距离 */
         public double near = FAR;
+        /** 月铃蟾里大的那种（醒着，会吐毒箭）：还有多久吐下一支、这一口蓄了多久（< 0 = 没在蓄）、吐出去没有、朝哪儿瞄 */
+        public boolean elder, spat;
+        public double spitIn, spitT = -1, aim;
         /** 故障虫：躲过第一发子弹没有、上一次闪开过了多久、从哪儿闪开的 */
         public boolean dodged;
         public double dodgeT = 99, dodgeX;
@@ -178,6 +181,12 @@ public final class Entities {
         public double x, y, vx, vy, life, px, py;
         public boolean fire; // 飞龙的龙息火球：一下就烧死怪物
         public int dmg = 1; // 打在 Boss 身上的伤害（小恐龙喷的火球是 2）
+    }
+
+    /** 大月铃蟾吐出来的毒箭（世界坐标） */
+    public static final class Dart {
+        public double x, y, px, py, vx, vy, t, near = FAR;
+        public boolean gone;
     }
 
     public static final class Debris {

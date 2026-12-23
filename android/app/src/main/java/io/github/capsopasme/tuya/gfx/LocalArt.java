@@ -84,7 +84,8 @@ final class LocalArt {
                 lantern(p, m, mt, flash, lx, ly);
                 break;
             case Entities.L_TOAD:
-                toad(p, m, mt, flash);
+                if (m.elder && ItemArt.toadBig != null) elder(p, m, mt, flash, lx, ly);
+                else toad(p, m, mt, flash);
                 break;
             default:
                 angler(p, m, mt, flash, lx, ly);
@@ -493,6 +494,13 @@ final class LocalArt {
 
     // ================= 月铃蟾 =================
     private static final float TU = 64f / 290, TX = 145, TY = 158, SACX = 141, SACY = 183;
+    /** 小的那只睡着：鼻尖一个泡，跟着呼吸一大一小 */
+    private static void snore(Pen p, float t, float k) {
+        float r = 3 + 11 * k * (0.9f + 0.1f * sin(t * 2.1f));
+        p.ovalFill(34 + r * 0.7f, -16 - r * 0.6f, r, r, 0x66d8fff0);
+        p.circle(34 + r * 0.4f, -16 - r * 0.95f, r * 0.22f, 0xd0ffffff);
+    }
+
     /** 喉囊鼓到几成（网格变形要用） */
     private static float puffK;
 
@@ -547,12 +555,150 @@ final class LocalArt {
             p.ovalFill(0.45f, 0.52f, 0.22f, 0.08f, 0x50ffffff);
             c.restore();
             p.ga = ga;
+            if (!m.dead) snore(p, t, k);
             if (ready > 0) p.glowCircle(x, y, r * 1.9f, Grad.glow(0xfff0b0), 0.45f * ready * (0.75f + 0.25f * sin(t * 12)));
         }
         c.restore();
     }
 
     private static android.graphics.RadialGradient sacG;
+
+    // ================= 大的那只：醒着，吐毒箭 =================
+    private static final float EU = 1.5f * TU * 290 / 420, EX = 210, EY = 229;
+    private static android.graphics.RadialGradient venomG;
+
+    private static final Warp ELDER = (x, y, t, o) -> {
+        // 一呼一吸；蓄毒的时候两腮往外撑，身子往后坐
+        float body = clamp((330 - y) / 58f, 0, 1) * clamp((y - 60) / 40f, 0, 1), br = 0.5f + 0.5f * sin(t * 1.9f);
+        o[0] += (x - EX) * (0.018f * br + 0.075f * puffK) * body;
+        o[1] -= (330 - y) * (0.014f * br - 0.030f * puffK) * clamp((330 - y) / 58f, 0, 1);
+        float root = clamp((y - 348) / 66f, 0, 1);
+        if (root > 0) o[0] += root * root * 13 * sin(t * 2.1f + x * 0.02f);
+    };
+
+    private static void elder(Pen p, Monster m, float t, boolean flash, float lx, float ly) {
+        Canvas c = p.c;
+        float s = (float) m.spitT, ch = (float) C.SPIT_CHARGE, k = m.dead ? 0 : (float) Game.puff(m), ca = cos((float) m.aim), sa = sin((float) m.aim);
+        // 吐出去的那一下：先往后缩，再朝箭的方向猛地一顶，然后弹回来
+        float pull = s >= 0 && s < ch ? clamp((s - ch * 0.35f) / (ch * 0.6f), 0, 1) : 0, a = s - ch, kick = a >= 0 ? (float) Math.exp(-a * 9) * (1 - 0.6f * sin(a * 24)) : 0;
+        puffK = k;
+        boolean open = !m.dead && a > -0.03f && a < 0.24f;
+        if (!m.dead) {
+            p.glowOval(0, 2, 58, 46, Grad.glow(0x9be82c), 0.16f + 0.42f * k);
+            if (k > 0.02f) { // 毒往嘴里聚
+                for (int i = 0; i < 7; i++) {
+                    float u = t * 1.9f + i * 0.143f, q = u - (float) Math.floor(u), an = i * 2.4f + (float) Math.floor(u) * 1.7f, r = 46 * (1 - q);
+                    p.glowCircle(-6 + r * cos(an), 3 + r * 0.8f * sin(an), 3.2f, Grad.glow(0xc8ff50), 0.9f * k * q);
+                }
+                // 嘴前一小截毒光：这一口要往哪儿去
+                float al = k * clamp((s - ch * 0.45f) / 0.2f, 0, 1);
+                if (al > 0 && s < ch) for (int i = 0; i < 6; i++) p.glowCircle(-6 + ca * (34 + 11 * i), 2 + sa * (30 + 11 * i), 4.6f - 0.5f * i, Grad.glow(0xc8ff50), al * (0.85f - 0.12f * i));
+            }
+        }
+        c.save();
+        c.translate(ca * (7 * kick - 4 * pull), (m.dead ? 0 : sin(t * 1.3f) * 1.8f) + sa * (6 * kick - 3 * pull));
+        c.rotate(sin(t * 0.9f) * 1.4f + clamp(lx / 160, -1, 1) * 3);
+        c.scale(EU * (1 + 0.10f * kick), EU * (1 - 0.08f * kick));
+        mesh(c, ItemArt.toadBig[open ? 1 : 0], ELDER, t, EX, EY, flash, p.ga);
+        if (!flash) {
+            // 耳后的毒腺一明一暗，蓄毒时亮透
+            float gl = 0.35f + 0.20f * sin(t * 2.4f) + 0.6f * k;
+            p.glowOval(108, -66, 46, 62, Grad.glow(0xc8ff50), gl);
+            p.glowOval(-122, -84, 30, 58, Grad.glow(0xc8ff50), gl * 0.8f);
+            for (int i = 0; i < 2; i++) p.glowCircle(i == 0 ? -83 : 50, i == 0 ? -84 : -82, 40, Grad.glow(0xe8ff60), 0.10f + 0.35f * k);
+            // 眨眼：眼皮从上往下一盖
+            float b = (t * 0.27f + (float) m.x0 * 0.013f) % 1, lid = k > 0 || m.dead ? 0 : clamp(1 - Math.abs(b - 0.5f) / 0.016f, 0, 1);
+            if (lid > 0) for (int i = 0; i < 2; i++) {
+                float x = i == 0 ? -83 : 50, y = i == 0 ? -84 : -82;
+                p.ovalFill(x, y - 24 * (1 - lid), 31, 27 * lid, 0xff1d2f2b);
+                p.line(x - 26, y + 20 * lid, x + 26, y + 18 * lid, 0xff0a1614, 4);
+            }
+            if (k > 0.02f && !open) { // 喉囊鼓成一包毒
+                float r = 20 + 62 * k, x = -8 + 2 * sin(t * 31) * pull, y = 44 + 30 * k;
+                if (venomG == null) venomG = Grad.radial(-0.25f, -0.32f, 1.25f, new int[]{0xfff8ffc0, 0xf0c8ff40, 0xe070b818, 0xe8306010}, new float[]{0, 0.36f, 0.78f, 1});
+                c.save();
+                c.translate(x, y);
+                c.scale(r * 1.12f, r * 0.86f);
+                Path q = p.begin();
+                q.addCircle(0, 0, 1, Path.Direction.CW);
+                p.fillShader(q, venomG, 0.94f);
+                p.stroke(q, 0xff142410, 5.5f / r);
+                for (int i = 0; i < 5; i++) {
+                    float u = (t * 1.3f + i * 0.37f) % 1;
+                    p.ovalFill(0.6f * sin(i * 2.3f), 0.55f - 1.05f * u, 0.07f + 0.05f * (i % 3), 0.07f + 0.05f * (i % 3), Pen.rgba(0xf4ffb0, 0.7f * (1 - u)));
+                }
+                p.ovalFill(-0.36f, -0.48f, 0.24f, 0.13f, 0xd0ffffff);
+                c.restore();
+                p.glowCircle(x, y, r * 1.8f, Grad.glow(0xc8ff50), 0.40f * k);
+            }
+        }
+        c.restore();
+    }
+
+    /** 飞着的毒箭：一根带倒刺的骨针，裹着毒，一路往下滴 */
+    static void darts(Pen p, Game g, float a, float top, float bot) {
+        for (int i = 0, n = g.darts.size(); i < n; i++) {
+            Entities.Dart q = g.darts.get(i);
+            float x = (float) (q.px + (q.x - q.px) * a), y = (float) (q.py + (q.y - q.py) * a), t = (float) q.t;
+            if (q.gone || y < top - 40 || y > bot + 40) continue;
+            float an = (float) Math.atan2(q.vy, q.vx), ca = cos(an), sa = sin(an), in = clamp(t / 0.10f, 0, 1);
+            for (int k = 1; k <= 7; k++) { // 尾迹
+                float d = 7 * k * in, w = sin(t * 26 - k * 0.9f) * 0.35f * k;
+                p.glowCircle(x - ca * d - sa * w, y - sa * d + ca * w, 7.5f - 0.7f * k, Grad.glow(0x9be82c), 0.62f * (1 - k / 8f));
+            }
+            for (int k = 0; k < 4; k++) { // 甩下来的毒滴
+                float u = t * 3.1f + k * 0.25f, f = u - (float) Math.floor(u), back = f * 34 + 6;
+                if (t * 3.1f < f) continue;
+                p.circle(x - ca * back + 3 * sin(k * 2.7f + (float) Math.floor(u)), y - sa * back + 26 * f * f, 1.7f * (1 - f) + 0.3f, Pen.rgba(0xc4ff48, 0.9f * (1 - f)));
+            }
+            p.glowCircle(x, y, 24, Grad.glow(0x0c1a08), 0.55f); // 深色衬底：在亮的雾里也一眼看得见
+            p.glowCircle(x, y, 19, Grad.glow(0xc8ff50), 0.85f);
+            Canvas c = p.c;
+            c.save();
+            c.translate(x, y);
+            c.rotate(deg(an));
+            c.scale(1.22f, 1.22f);
+            Path b = p.begin();
+            b.moveTo(14, 0);
+            b.quadTo(4, -3.6f, -6, -2.6f);
+            b.lineTo(-13, -6.2f);
+            b.lineTo(-10, 0);
+            b.lineTo(-13, 6.2f);
+            b.lineTo(-6, 2.6f);
+            b.quadTo(4, 3.6f, 14, 0);
+            b.close();
+            p.stroke(b, 0xff13220c, 2.6f);
+            p.fill(b, 0xffe9f2b8);
+            Path v = p.begin(); // 裹在箭头上的毒
+            v.moveTo(14, 0);
+            v.quadTo(6, -3.2f, 0, -2.6f);
+            v.quadTo(3, 0, -1, 2.7f);
+            v.quadTo(6, 3.2f, 14, 0);
+            v.close();
+            p.fill(v, 0xff8fe01e);
+            p.line(-9, 0, 4, 0, 0x70304010, 1);
+            c.restore();
+        }
+    }
+
+    /** 主角中了毒：一圈发紫的光（小海星自己就是绿的，绿光看不出来），身上往外冒泡，往下滴 */
+    static void poison(Pen p, Game g, float x, float y, float clock) {
+        float left = (float) g.dd.poisonT;
+        if (left <= 0) return;
+        float in = clamp(((float) C.POISON_T - left) / 0.15f, 0, 1), k = in * clamp(left / 0.6f, 0, 1), beat = 0.75f + 0.25f * sin(clock * 7);
+        p.glowCircle(x, y, 40, Grad.glow(0x8a3cff), 0.80f * k * beat);
+        p.glowCircle(x, y, 24, Grad.glow(0xd060ff), 0.45f * k * beat);
+        for (int i = 0; i < 7; i++) {
+            float u = clock * (0.9f + 0.13f * i) + i * 0.31f, f = u - (float) Math.floor(u), h = hash(i * 7 + (int) Math.floor(u));
+            float bx = x + (h - 0.5f) * 34 + 2.5f * sin(u * 9), by = y + 12 - 36 * f, r = (1.6f + 2.4f * hash(i * 3 + 1)) * (0.4f + 0.6f * f);
+            p.circle(bx, by, r, Pen.rgba(0xa84cff, 0.75f * k * (1 - f * f)));
+            p.circle(bx - r * 0.3f, by - r * 0.35f, r * 0.32f, Pen.rgba(0xf4e0ff, 0.9f * k * (1 - f * f)));
+        }
+        for (int i = 0; i < 3; i++) {
+            float u = clock * 1.4f + i * 0.33f, f = u - (float) Math.floor(u);
+            p.ovalFill(x - 9 + 9 * i, y + 15 + 22 * f * f, 1.6f * (1 - 0.5f * f), 2.6f * (1 - 0.3f * f), Pen.rgba(0x8a34e8, 0.9f * k * (1 - f)));
+        }
+    }
 
     // ================= 冰封滑行：身后的冰轨 =================
     private static LinearGradient iceG;

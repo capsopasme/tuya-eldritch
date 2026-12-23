@@ -1001,8 +1001,8 @@ final class GameView extends View implements Choreographer.FrameCallback {
             case "vista-ride":
                 fastForward(6);
                 game.theme = game.themeFrom = s.endsWith("desert") ? C.TH_DESERT : s.endsWith("sakura") ? C.TH_SAKURA : s.endsWith("snow") ? C.TH_SNOW : s.endsWith("neon") ? C.TH_NEON : s.endsWith("swamp") || s.endsWith("ride") ? C.TH_SWAMP : C.TH_RAIN;
-                // 沼泽：swamp = 举灯睁眼，ride = 从近处的树后面冲进来
-                game.vistaT = s.endsWith("swamp") ? Vista.RIDE_LIFT + 0.6 : s.endsWith("ride") ? Vista.RIDE_REAR - 0.5 : s.endsWith("nod") ? 5.4 : s.endsWith("neon") ? 5.2 : s.endsWith("sakura") ? 7.0 : 5.0;
+                // 沼泽：swamp = 停下回望，ride = 侧身刚要转过去
+                game.vistaT = s.endsWith("swamp") ? Vista.RIDE_EYES + 1.2 : s.endsWith("ride") ? Vista.RIDE_TURN : s.endsWith("nod") ? 5.4 : s.endsWith("neon") ? 5.2 : s.endsWith("sakura") ? 7.0 : 5.0;
                 game.vistaNod = s.endsWith("nod") ? 2.4 : -1;
                 break;
             case "local-snow":
