@@ -4,7 +4,6 @@ import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 
 import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.LightingColorFilter;
 import android.graphics.Paint;
@@ -84,13 +83,11 @@ final class JadeArt {
             if (loading || res == null) return;
             loading = true;
         }
-        Thread t = new Thread(() -> load(res), "jade-art");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
+        Loader.run("神木", Loader.SOON, () -> load(res));
     }
 
     private static volatile Bitmap bgSoft;
-    private static Bitmap streaks;
+    private static volatile Bitmap streaks;
 
     /** 强风带的气流纹理：竖向拖长、左右两边虚掉，上下首尾相接 */
     private static Bitmap streakArt() {
@@ -121,18 +118,22 @@ final class JadeArt {
     }
 
     static void load(Resources res) {
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inScaled = false;
-        o.inPreferredConfig = Bitmap.Config.ARGB_8888;
         for (int i = 0; i < RES.length; i++) {
             try {
-                if (bmps[i] == null) bmps[i] = BitmapFactory.decodeResource(res, RES[i], o);
-                if (i == BG && bgSoft == null && bmps[i] != null) // 强风带里的“糊掉的背景”：缩到很小，画大时自然就是虚的
-                    bgSoft = Bitmap.createScaledBitmap(bmps[i], Math.max(8, bmps[i].getWidth() / 14), Math.max(8, bmps[i].getHeight() / 14), true);
+                if (bmps[i] != null) continue;
+                Bitmap b = Loader.soft(res, RES[i]);
+                if (i == BG && bgSoft == null) // 强风带里的“糊掉的背景”：缩到很小，画大时自然就是虚的
+                    bgSoft = Loader.gpu(Bitmap.createScaledBitmap(b, Math.max(8, b.getWidth() / 14), Math.max(8, b.getHeight() / 14), true));
+                bmps[i] = Loader.gpu(b);
             } catch (Throwable e) {
                 Log.w(TAG, "神木图片解码失败", e);
             }
         }
+        if (streaks == null) streaks = Loader.gpu(streakArt());
+    }
+
+    static boolean ready() {
+        return streaks != null;
     }
 
     private static Bitmap art(int i) {
@@ -273,6 +274,11 @@ final class JadeArt {
     }
 
     // ---------- 背景（天空渐变由 ThemeArt 画在最底下，图还没解码好时就看它） ----------
+    /** 这一帧的长卷会不会把整屏盖严实 */
+    boolean covers() {
+        return art(BG) != null && arenaK() < 1 && p.ga >= 1;
+    }
+
     void back(View2 v, float camY, double clock) {
         build();
         begin(v, camY, clock);
@@ -559,14 +565,13 @@ final class JadeArt {
             bmp.setAlpha(255);
         }
         p.rectFill(x - half, top, half * 2, bot - top, Pen.rgba(0x9fffe0, 0.07f * k));
-        if (streaks == null) streaks = streakArt();
         for (int layer = 0; layer < 2; layer++) {
             float th = layer == 0 ? 520 : 340, hw = half * (layer == 0 ? 1.25f : 0.8f);
             float off = wrap(-time * (layer == 0 ? 760 : 1250), th);
             add.setAlpha(alpha(k * (layer == 0 ? 0.62f : 0.5f)));
             for (float ty = y0 + off - th; ty < bot; ty += th) {
                 dst.set(x - hw, ty, x + hw, ty + th);
-                p.c.drawBitmap(streaks, null, dst, add);
+                if (streaks != null) p.c.drawBitmap(streaks, null, dst, add);
             }
         }
         add.setAlpha(255);

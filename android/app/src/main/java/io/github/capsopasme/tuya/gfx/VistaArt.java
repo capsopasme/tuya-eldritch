@@ -129,25 +129,43 @@ final class VistaArt {
     private Object dragonFx, mirageFx, whaleFx; // RuntimeShader
     private final Paint dragonPaint = new Paint(), miragePaint = new Paint(Paint.FILTER_BITMAP_FLAG), whalePaint = new Paint();
 
-    /** 菜单阶段先编译好着色器、烘好古城 */
-    void warm(Canvas c) {
-        frame(700, -10, -10, 330, 710);
-        float t0 = t;
+    static final int WARM_STEPS = 6;
+
+    /** 第 k 步要用的东西到了没有 */
+    boolean warmReady(int k) {
+        return switch (k) {
+            case 0 -> ItemArt.drakeN != null;
+            case 1 -> city != null;
+            case 3 -> ItemArt.parade != null;
+            case 4 -> ItemArt.train != null;
+            case 5 -> DullahanArt.ready();
+            default -> true;
+        };
+    }
+
+    /** 菜单阶段先编译好着色器：一步一个彩蛋，缩得很小画在角上 */
+    void warm(Canvas c, int k) {
+        float t0 = t, ga = p.ga;
         int s0 = seed;
         seed = 3;
         c.save();
         c.scale(0.01f, 0.01f);
-        float ga = p.ga;
+        c.clipRect(0, 0, 60, 60);
+        frame(700, -10, -10, 330, 710);
         p.ga = 1;
         t = 5;
         nod = 2;
-        rain();
-        mirage(1);
-        whale();
-        parade.sky(H, x0, y0, x1, y1, t, clock, px);
-        parade.walk(H, x0, y0, x1, y1, t, clock, px);
-        train.draw(H, x0, y0, x1, y1, 160, H * 0.7f, 66, H * 0.775f, t, clock, px);
-        dullahan.warm(p, H);
+        switch (k) {
+            case 0 -> rain();
+            case 1 -> mirage(1);
+            case 2 -> whale();
+            case 3 -> {
+                parade.sky(H, x0, y0, x1, y1, t, clock, px);
+                parade.walk(H, x0, y0, x1, y1, t, clock, px);
+            }
+            case 4 -> train.draw(H, x0, y0, x1, y1, 160, H * 0.7f, 66, H * 0.775f, t, clock, px);
+            default -> dullahan.warm(p, H);
+        }
         c.restore();
         p.ga = ga;
         t = t0;
@@ -218,7 +236,7 @@ final class VistaArt {
     // ================= 大漠 · 蜃楼 =================
     private static final float CW = 212, CH = 118, CZ = 1.20f; // 古城的尺寸（烘的时候）和放大几倍摆上去
     private static final int CK = 4;
-    private Bitmap city;
+    private static volatile Bitmap city;
     private BitmapShader cityS;
     private final RectF dst = new RectF();
 
@@ -245,7 +263,7 @@ final class VistaArt {
             try {
                 RuntimeShader s = (RuntimeShader) mirageFx;
                 if (s == null) {
-                    s = new RuntimeShader(AgslMirage.SRC);
+                    s = Noise.fx(AgslMirage.SRC);
                     cityS = new BitmapShader(city, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                     s.setInputShader("uCity", cityS);
                     s.setFloatUniform("uBox", CW * CK, CH * CK, CW, CH);
@@ -280,138 +298,151 @@ final class VistaArt {
 
     private static final float[][] LAMPS = {{106, 74}, {99, 53}, {113, 53}, {106, 26}, {52, 45}, {160, 48}, {176, 22}, {34, 24}, {78, 30}, {136, 32}};
 
-    private void bakeCity() {
-        if (city != null) return;
-        Bitmap b = Bitmap.createBitmap((int) CW * CK, (int) CH * CK, Bitmap.Config.ARGB_8888);
-        Pen q = new Pen();
-        q.c = new Canvas(b);
-        q.c.scale(CK, CK);
-        q.c.translate(0, CH);
-        // 三层：最远的塔影淡，中间的殿阁，最前面一道城墙
-        tower(q, 26, 0, 13, 4, 0.78f, 0x9a7a58);
-        tower(q, 188, 0, 12, 4, 0.72f, 0x9a7a58);
-        stupa(q, 146, 0, 1.1f, 0x8c6844);
-        stupa(q, 66, 0, 0.92f, 0x8c6844);
-        tower(q, 52, 0, 17, 3, 0.86f, 0x74502f);
-        tower(q, 160, 0, 17, 3, 0.92f, 0x74502f);
-        hall(q, 106, 0x5c3a20);
-        wall(q, 0x4c2f1a);
-        city = b;
+    /** 古城的剪影：排到后台画 */
+    void prepare() {
+        Loader.run("古城", Loader.LATE, VistaArt::bakeCity);
     }
 
-    /** 一重翘角的屋顶：中心 x、檐口高 y、半宽 w、顶高 h */
-    private void roof(Pen q, float x, float y, float w, float h, int rgb, float a) {
-        path.rewind();
-        path.moveTo(x - w - 3.4f, y - 2.8f); // 飞檐挑出去、往上翘
-        path.quadTo(x - w * 0.62f, y + 0.6f, x - w * 0.42f, y - h);
-        path.lineTo(x + w * 0.42f, y - h);
-        path.quadTo(x + w * 0.62f, y + 0.6f, x + w + 3.4f, y - 2.8f);
-        path.quadTo(x + w * 0.7f, y + 1.6f, x, y + 1.6f);
-        path.quadTo(x - w * 0.7f, y + 1.6f, x - w - 3.4f, y - 2.8f);
-        path.close();
-        q.fill(path, Pen.rgba(rgb, a));
-        q.line(x - w * 0.42f, y - h, x + w * 0.42f, y - h, Pen.rgba(rgb, a), 1.4f);
+    private static synchronized void bakeCity() {
+        if (city == null) city = Loader.gpu(new City().bake());
     }
 
-    /** 层层收分的木塔 */
-    private void tower(Pen q, float x, float y, float w, int n, float k, int rgb) {
-        float yy = y - 14 * k, ww = w;
-        q.rectFill(x - w * 0.72f, yy, w * 1.44f, 14 * k, Pen.rgba(rgb, 1));
-        for (int i = 0; i < n; i++) {
-            float h = (13 - i * 1.4f) * k;
-            q.rectFill(x - ww * 0.58f, yy - h, ww * 1.16f, h, Pen.rgba(rgb, 1));
-            for (int j = -1; j <= 1; j++) q.rectFill(x + j * ww * 0.36f - 0.8f, yy - h * 0.72f, 1.6f, h * 0.42f, Pen.rgba(0xe8c890, 0.75f));
-            roof(q, x, yy - h, ww * 0.86f, 4.2f * k, rgb, 1);
-            yy -= h + 3.4f * k;
-            ww *= 0.80f;
+    /** 画古城的那几笔（有自己的路径，在后台线程上画） */
+    private static final class City {
+        private final Path path = new Path();
+
+        Bitmap bake() {
+            Bitmap b = Bitmap.createBitmap((int) CW * CK, (int) CH * CK, Bitmap.Config.ARGB_8888);
+            Pen q = new Pen();
+            q.c = new Canvas(b);
+            q.c.scale(CK, CK);
+            q.c.translate(0, CH);
+            // 三层：最远的塔影淡，中间的殿阁，最前面一道城墙
+            tower(q, 26, 0, 13, 4, 0.78f, 0x9a7a58);
+            tower(q, 188, 0, 12, 4, 0.72f, 0x9a7a58);
+            stupa(q, 146, 0, 1.1f, 0x8c6844);
+            stupa(q, 66, 0, 0.92f, 0x8c6844);
+            tower(q, 52, 0, 17, 3, 0.86f, 0x74502f);
+            tower(q, 160, 0, 17, 3, 0.92f, 0x74502f);
+            hall(q, 106, 0x5c3a20);
+            wall(q, 0x4c2f1a);
+            return b;
         }
-        q.line(x, yy, x, yy - 9 * k, Pen.rgba(rgb, 1), 1.2f); // 塔刹
-        q.circle(x, yy - 3 * k, 1.5f, Pen.rgba(rgb, 1));
-    }
 
-    /** 覆钵式的西域佛塔 */
-    private void stupa(Pen q, float x, float y, float k, int rgb) {
-        int col = Pen.rgba(rgb, 1);
-        q.rectFill(x - 12 * k, y - 16 * k, 24 * k, 16 * k, col);
-        q.rectFill(x - 9.5f * k, y - 20 * k, 19 * k, 5 * k, col);
-        path.rewind();
-        path.moveTo(x - 8.5f * k, y - 20 * k);
-        path.cubicTo(x - 11 * k, y - 33 * k, x - 4 * k, y - 38 * k, x, y - 42 * k);
-        path.cubicTo(x + 4 * k, y - 38 * k, x + 11 * k, y - 33 * k, x + 8.5f * k, y - 20 * k);
-        path.close();
-        q.fill(path, col);
-        for (int i = 0; i < 4; i++) q.line(x - (4 - i) * 0.9f * k, y - (43 + i * 2.6f) * k, x + (4 - i) * 0.9f * k, y - (43 + i * 2.6f) * k, col, 1.3f * k);
-        q.line(x, y - 42 * k, x, y - 57 * k, col, 1.1f * k);
-    }
-
-    /** 正中的大殿：高台、两重檐、顶上一座小阁 */
-    private void hall(Pen q, float x, int rgb) {
-        int col = Pen.rgba(rgb, 1);
-        path.rewind();
-        path.moveTo(x - 36, 0);
-        path.lineTo(x - 30, -30);
-        path.lineTo(x + 30, -30);
-        path.lineTo(x + 36, 0);
-        path.close();
-        q.fill(path, col);
-        q.rectFill(x - 25, -46, 50, 17, col);
-        for (int j = -3; j <= 3; j++) q.rectFill(x + j * 7 - 1.4f, -43, 2.8f, 11, Pen.rgba(0xe8c890, 0.55f));
-        roof(q, x, -46, 32, 8, rgb, 1);
-        q.rectFill(x - 16, -65, 32, 13, col);
-        for (int j = -2; j <= 2; j++) q.rectFill(x + j * 6 - 1.2f, -63, 2.4f, 8, Pen.rgba(0xe8c890, 0.6f));
-        roof(q, x, -65, 23, 7, rgb, 1);
-        q.rectFill(x - 9, -80, 18, 10, col);
-        roof(q, x, -80, 14, 9, rgb, 1);
-        q.line(x, -88, x, -99, col, 1.4f);
-        q.circle(x, -91, 1.8f, col);
-        q.circle(x, -95.5f, 1.2f, col);
-    }
-
-    /** 城墙：收分的夯土墙、雉堞、马面和正中的城门 */
-    private void wall(Pen q, int rgb) {
-        int col = Pen.rgba(rgb, 1);
-        path.rewind();
-        path.moveTo(4, 0);
-        path.lineTo(8, -21);
-        for (float x = 8; x < CW - 9; x += 6) { // 雉堞
-            path.lineTo(x, -24.5f);
-            path.lineTo(x + 3, -24.5f);
-            path.lineTo(x + 3, -21);
-            path.lineTo(x + 6, -21);
-        }
-        path.lineTo(CW - 8, -21);
-        path.lineTo(CW - 4, 0);
-        path.close();
-        q.fill(path, col);
-        for (int i = 0; i < 5; i++) { // 马面
-            float x = 22 + i * 42;
-            if (i == 2) continue;
+        /** 一重翘角的屋顶：中心 x、檐口高 y、半宽 w、顶高 h */
+        private void roof(Pen q, float x, float y, float w, float h, int rgb, float a) {
             path.rewind();
-            path.moveTo(x - 7, 0);
-            path.lineTo(x - 5.4f, -25);
-            path.lineTo(x + 5.4f, -25);
-            path.lineTo(x + 7, 0);
+            path.moveTo(x - w - 3.4f, y - 2.8f); // 飞檐挑出去、往上翘
+            path.quadTo(x - w * 0.62f, y + 0.6f, x - w * 0.42f, y - h);
+            path.lineTo(x + w * 0.42f, y - h);
+            path.quadTo(x + w * 0.62f, y + 0.6f, x + w + 3.4f, y - 2.8f);
+            path.quadTo(x + w * 0.7f, y + 1.6f, x, y + 1.6f);
+            path.quadTo(x - w * 0.7f, y + 1.6f, x - w - 3.4f, y - 2.8f);
+            path.close();
+            q.fill(path, Pen.rgba(rgb, a));
+            q.line(x - w * 0.42f, y - h, x + w * 0.42f, y - h, Pen.rgba(rgb, a), 1.4f);
+        }
+
+        /** 层层收分的木塔 */
+        private void tower(Pen q, float x, float y, float w, int n, float k, int rgb) {
+            float yy = y - 14 * k, ww = w;
+            q.rectFill(x - w * 0.72f, yy, w * 1.44f, 14 * k, Pen.rgba(rgb, 1));
+            for (int i = 0; i < n; i++) {
+                float h = (13 - i * 1.4f) * k;
+                q.rectFill(x - ww * 0.58f, yy - h, ww * 1.16f, h, Pen.rgba(rgb, 1));
+                for (int j = -1; j <= 1; j++) q.rectFill(x + j * ww * 0.36f - 0.8f, yy - h * 0.72f, 1.6f, h * 0.42f, Pen.rgba(0xe8c890, 0.75f));
+                roof(q, x, yy - h, ww * 0.86f, 4.2f * k, rgb, 1);
+                yy -= h + 3.4f * k;
+                ww *= 0.80f;
+            }
+            q.line(x, yy, x, yy - 9 * k, Pen.rgba(rgb, 1), 1.2f); // 塔刹
+            q.circle(x, yy - 3 * k, 1.5f, Pen.rgba(rgb, 1));
+        }
+
+        /** 覆钵式的西域佛塔 */
+        private void stupa(Pen q, float x, float y, float k, int rgb) {
+            int col = Pen.rgba(rgb, 1);
+            q.rectFill(x - 12 * k, y - 16 * k, 24 * k, 16 * k, col);
+            q.rectFill(x - 9.5f * k, y - 20 * k, 19 * k, 5 * k, col);
+            path.rewind();
+            path.moveTo(x - 8.5f * k, y - 20 * k);
+            path.cubicTo(x - 11 * k, y - 33 * k, x - 4 * k, y - 38 * k, x, y - 42 * k);
+            path.cubicTo(x + 4 * k, y - 38 * k, x + 11 * k, y - 33 * k, x + 8.5f * k, y - 20 * k);
             path.close();
             q.fill(path, col);
-            q.line(x - 5.4f, -25, x - 7, 0, Pen.rgba(0xc89a5c, 0.5f), 0.8f);
+            for (int i = 0; i < 4; i++) q.line(x - (4 - i) * 0.9f * k, y - (43 + i * 2.6f) * k, x + (4 - i) * 0.9f * k, y - (43 + i * 2.6f) * k, col, 1.3f * k);
+            q.line(x, y - 42 * k, x, y - 57 * k, col, 1.1f * k);
         }
-        path.rewind(); // 城门楼
-        path.moveTo(92, 0);
-        path.lineTo(94, -31);
-        path.lineTo(118, -31);
-        path.lineTo(120, 0);
-        path.close();
-        q.fill(path, col);
-        roof(q, 106, -31, 17, 6.5f, rgb, 1);
-        path.rewind();
-        path.moveTo(100, 0);
-        path.lineTo(100, -11);
-        path.cubicTo(100, -20, 112, -20, 112, -11);
-        path.lineTo(112, 0);
-        path.close();
-        q.fill(path, 0xfff0cc88);
-        for (int i = 0; i < 7; i++) q.line(8, -4 - i * 2.7f, CW - 8, -4 - i * 2.7f + (i & 1), Pen.rgba(0x8a5c34, 0.28f), 0.6f); // 夯土的层
-        q.line(8, -21, CW - 8, -21, Pen.rgba(0xe0b070, 0.5f), 0.8f);
+
+        /** 正中的大殿：高台、两重檐、顶上一座小阁 */
+        private void hall(Pen q, float x, int rgb) {
+            int col = Pen.rgba(rgb, 1);
+            path.rewind();
+            path.moveTo(x - 36, 0);
+            path.lineTo(x - 30, -30);
+            path.lineTo(x + 30, -30);
+            path.lineTo(x + 36, 0);
+            path.close();
+            q.fill(path, col);
+            q.rectFill(x - 25, -46, 50, 17, col);
+            for (int j = -3; j <= 3; j++) q.rectFill(x + j * 7 - 1.4f, -43, 2.8f, 11, Pen.rgba(0xe8c890, 0.55f));
+            roof(q, x, -46, 32, 8, rgb, 1);
+            q.rectFill(x - 16, -65, 32, 13, col);
+            for (int j = -2; j <= 2; j++) q.rectFill(x + j * 6 - 1.2f, -63, 2.4f, 8, Pen.rgba(0xe8c890, 0.6f));
+            roof(q, x, -65, 23, 7, rgb, 1);
+            q.rectFill(x - 9, -80, 18, 10, col);
+            roof(q, x, -80, 14, 9, rgb, 1);
+            q.line(x, -88, x, -99, col, 1.4f);
+            q.circle(x, -91, 1.8f, col);
+            q.circle(x, -95.5f, 1.2f, col);
+        }
+
+        /** 城墙：收分的夯土墙、雉堞、马面和正中的城门 */
+        private void wall(Pen q, int rgb) {
+            int col = Pen.rgba(rgb, 1);
+            path.rewind();
+            path.moveTo(4, 0);
+            path.lineTo(8, -21);
+            for (float x = 8; x < CW - 9; x += 6) { // 雉堞
+                path.lineTo(x, -24.5f);
+                path.lineTo(x + 3, -24.5f);
+                path.lineTo(x + 3, -21);
+                path.lineTo(x + 6, -21);
+            }
+            path.lineTo(CW - 8, -21);
+            path.lineTo(CW - 4, 0);
+            path.close();
+            q.fill(path, col);
+            for (int i = 0; i < 5; i++) { // 马面
+                float x = 22 + i * 42;
+                if (i == 2) continue;
+                path.rewind();
+                path.moveTo(x - 7, 0);
+                path.lineTo(x - 5.4f, -25);
+                path.lineTo(x + 5.4f, -25);
+                path.lineTo(x + 7, 0);
+                path.close();
+                q.fill(path, col);
+                q.line(x - 5.4f, -25, x - 7, 0, Pen.rgba(0xc89a5c, 0.5f), 0.8f);
+            }
+            path.rewind(); // 城门楼
+            path.moveTo(92, 0);
+            path.lineTo(94, -31);
+            path.lineTo(118, -31);
+            path.lineTo(120, 0);
+            path.close();
+            q.fill(path, col);
+            roof(q, 106, -31, 17, 6.5f, rgb, 1);
+            path.rewind();
+            path.moveTo(100, 0);
+            path.lineTo(100, -11);
+            path.cubicTo(100, -20, 112, -20, 112, -11);
+            path.lineTo(112, 0);
+            path.close();
+            q.fill(path, 0xfff0cc88);
+            for (int i = 0; i < 7; i++) q.line(8, -4 - i * 2.7f, CW - 8, -4 - i * 2.7f + (i & 1), Pen.rgba(0x8a5c34, 0.28f), 0.6f); // 夯土的层
+            q.line(8, -21, CW - 8, -21, Pen.rgba(0xe0b070, 0.5f), 0.8f);
+        }
     }
 
     // ================= 雪原 · 北冥光鲸 =================

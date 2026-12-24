@@ -427,9 +427,9 @@ final class DragonArt {
         // 5. 退场：余烬归流，心口那团火越聚越亮，最后一缩——小海星从里面弹出来
         if (cCool > 0) {
             float hx = headDx() * 0.2f, hy = HEART_Y;
-            motesR.draw(p, ItemArt.wingAux, wR, cCool, hx, hy, 175f, MOTE_COLS, 1f);
-            motesL.draw(p, ItemArt.wingAux, wL, cCool, hx, hy, 175f, MOTE_COLS, 1f);
-            motesS.draw(p, ItemArt.spineAux, spine, cCool, hx, hy, 190f, MOTE_COLS, 1f);
+            motesR.draw(p, ItemArt.wingMask, wR, cCool, hx, hy, 175f, MOTE_COLS, 1f);
+            motesL.draw(p, ItemArt.wingMask, wL, cCool, hx, hy, 175f, MOTE_COLS, 1f);
+            motesS.draw(p, ItemArt.spineMask, spine, cCool, hx, hy, 190f, MOTE_COLS, 1f);
             if (coreGlow == null)
                 coreGlow = Grad.radial(0, 0, 1, new int[]{0xfffffbe8, 0xe8ffdc80, 0x78d8a02c, 0x207a5208, 0x007a5208}, new float[]{0, 0.10f, 0.32f, 0.66f, 1});
             float in = cCool * cCool * (3f - 2f * cCool), pinch = clamp((cCool - 0.86f) / 0.14f, 0f, 1f);

@@ -3,17 +3,14 @@
 // 坐标：x = 第几道 * 4000 + 离心口多远（单位），y = 粗细级别 * 8 + 横向（-1..1）。
 uniform float4 uT;   // 这一击过了多久（秒）, 时间, 透明度, 冲得多快（单位 / 秒）
 uniform float4 uB;   // 灭掉的早晚（秒）, 墨边多重, 白热多强, 没用
+uniform shader uHash;    // Noise：哈希表
 
-float hs(float2 p) {
-    p = fract(p * float2(0.1031, 0.1030));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.x);
-}
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 p) {
     float2 i = floor(p);
     float2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).r);
 }
 
 half4 main(float2 p) {

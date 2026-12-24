@@ -139,6 +139,8 @@ public final class MainActivity extends Activity implements SensorEventListener,
 
         if (Build.VERSION.SDK_INT >= 33) backCb = Api33.registerBack(this, view);
         handleIntent(getIntent());
+        int win = getIntent() == null ? 0 : getIntent().getIntExtra("win", 0);
+        if (win > 0) FrameLog.start(this, win * 1000L);
     }
 
     @Override
@@ -323,14 +325,15 @@ public final class MainActivity extends Activity implements SensorEventListener,
         if (d != null && d.getDisplayId() == displayId) cachedHz = d.getRefreshRate();
     }
 
+    private float maxHz;
+
     @Override
     public String hzInfo() {
         Display d = display();
         if (d == null) return "屏幕 ?";
-        float max = 0;
-        for (Display.Mode m : d.getSupportedModes()) max = Math.max(max, m.getRefreshRate());
+        if (maxHz == 0) for (Display.Mode m : d.getSupportedModes()) maxHz = Math.max(maxHz, m.getRefreshRate());
         return String.format(java.util.Locale.ROOT, "屏幕 %dHz（模式 %d · 最高 %d · 申请 %d）", Math.round(d.getRefreshRate()),
-                Math.round(d.getMode().getRefreshRate()), Math.round(max), wantHz);
+                Math.round(d.getMode().getRefreshRate()), Math.round(maxHz), wantHz);
     }
 
     // ---------- 渲染线程耗时（FrameMetrics，只在打开“性能信息”时监听） ----------

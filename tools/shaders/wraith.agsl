@@ -6,17 +6,14 @@ uniform float4 uS;    // 一半有多宽（像素）, 每单位几像素, 时间
 uniform float4 uL;    // 月光方向 x, y（朝上）, z（朝我们）, 强弱
 uniform float4 uB;    // 斧刃的位置 x, y（像素）, 照多远（像素）, 血光的强弱
 uniform float4 uH;    // 雾的颜色, 整体透明度
+uniform shader uHash;    // Noise：哈希表
 
-float hs(float2 p) {
-    p = fract(p * float2(0.1031, 0.1030));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.x);
-}
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 p) {
     float2 i = floor(p);
     float2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).r);
 }
 
 half4 main(float2 p) {

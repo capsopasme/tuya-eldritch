@@ -178,7 +178,7 @@ final class AbyssArt {
         if (broken || Build.VERSION.SDK_INT < 33) return false;
         if (armFx == null) {
             try {
-                RuntimeShader a = new RuntimeShader(AgslTentacle.SRC), b = new RuntimeShader(AgslLeviathan.SRC);
+                RuntimeShader a = Noise.fx(AgslTentacle.SRC), b = Noise.fx(AgslLeviathan.SRC);
                 armPaint.setShader(a);
                 bodyPaint.setShader(b);
                 armFx = a;
@@ -292,6 +292,8 @@ final class AbyssArt {
         s.setFloatUniform(name, u4);
     }
 
+    private final SoftLayer bodyLayer = new SoftLayer();
+
     private void leviathan(Canvas c, float t, float fear, float px, float out, float x0, float y0, float x1, float y1) {
         if (Build.VERSION.SDK_INT < 33 || out <= 0) return;
         RuntimeShader s = (RuntimeShader) bodyFx;
@@ -304,7 +306,19 @@ final class AbyssArt {
         put(s, "uDir", rig.ux, rig.uy, t + 20, (seed & 1023) * 0.37f);
         put(s, "uE", out, dark, layH, px);
         put(s, "uBeat", q0 * 330, pulseAt(q0), q1 * 330, pulseAt(q1));
-        c.drawRect(x0, y0, x1, y1, bodyPaint);
+        // 水和剪影都是虚的，低分辨率算完放大铺回去；皮肤上的冷光点很细，单独按原分辨率叠上去（只在躯体那一圈里）
+        Canvas lc = bodyLayer.begin(c, x1 - x0, y1 - y0, SoftLayer.density(px, 1.2f)), q = lc == null ? c : lc;
+        s.setFloatUniform("uPass", lc == null ? 0 : 1);
+        q.save();
+        if (lc != null) q.translate(-x0, -y0);
+        q.drawRect(x0, y0, x1, y1, bodyPaint);
+        q.restore();
+        if (lc == null) return;
+        bodyLayer.end(c, x0, y0);
+        float R = AbyssRig.RB * 1.18f, l0 = Math.max(x0, rig.bx - R), t0 = Math.max(y0, rig.by - R), r0 = Math.min(x1, rig.bx + R), b0 = Math.min(y1, rig.by + R);
+        if (loom <= 0.002f || r0 <= l0 || b0 <= t0) return;
+        s.setFloatUniform("uPass", 2);
+        c.drawRect(l0, t0, r0, b0, bodyPaint);
     }
 
     private void arm(Canvas c, AbyssRig.Arm a, float t, float px, float alpha) {

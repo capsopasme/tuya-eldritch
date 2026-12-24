@@ -60,6 +60,8 @@ public final class Scene {
     private final AbyssLens lens = new AbyssLens();
 
     public void initResources(android.content.res.Resources res) {
+        ItemArt.bind(res);
+        hero.preload();
         eldritch.initResources(res);
         dinoSprite.initResources(res);
         themes.jade.initResources(res);
@@ -150,137 +152,267 @@ public final class Scene {
         beamInner.close();
     }
 
-    private int warmLeft = 2;
     private final WarpArt warpArt = new WarpArt();
     private final InkGateArt inkGate = new InkGateArt();
     private final io.github.capsopasme.tuya.game.Warp warmWarp = new io.github.capsopasme.tuya.game.Warp();
 
+    /** 预热的一小步：ready = 要用的贴图到了没有 */
+    private record WarmStep(java.util.function.BooleanSupplier ready, Runnable draw) {
+    }
+
+    private ArrayList<WarmStep> warmSteps;
+
     /**
-     * 着色器预热：菜单的头两帧，在画面中央用几乎看不见的透明度（1/255）把所有道具、飞翼、飞龙、护盾、火球、水墨特效、闪现、彗星各画一遍，
+     * 着色器预热：把所有道具、飞翼、飞龙、护盾、火球、水墨特效、闪现、彗星、整屏后处理各画一遍，
      * 让 GPU 提前编译好这些渐变 / 着色器组合，游戏里第一次出现时就不会卡一下。
+     * 拆成几十小步，每帧最多做两步、超过 2 毫秒就停，菜单一直是流畅的；要用到贴图的那几步等贴图在后台解码好了再做。
+     * 全画在一张半分辨率的离屏层里，再以 1/255 的透明度合成一下（不合成系统就不会真的去画它），眼睛看不见。
      */
     public void warm(Canvas c) {
-        if (warmLeft <= 0 || v.pw == 0) return;
-        warmLeft--;
+        if (v.pw == 0 || warmSteps != null && warmSteps.isEmpty()) return;
+        if (Build.VERSION.SDK_INT < 29 || !c.isHardwareAccelerated()) return;
+        if (warmSteps == null) warmSteps = warmPlan();
+        boolean any = false;
+        for (int i = 0; i < warmSteps.size() && !any; i++) any = warmSteps.get(i).ready.getAsBoolean();
+        if (!any) return; // 剩下的还在等贴图（或者根本用不上），这一帧什么都不录
+        RenderNode warmNode = new RenderNode("warm");
+        warmNode.setPosition(0, 0, Math.max(1, v.pw / 2), Math.max(1, v.ph / 2));
+        warmNode.setUseCompositingLayer(true, null);
+        warmNode.setAlpha(1.2f / 255);
         Pen p = pen;
-        p.c = c;
         float ga0 = p.ga;
-        p.ga = 1.2f / 255;
-        c.save();
-        enterLogical(c);
-        float x = v.W / 2, y = v.H / 2, t = 1.3f;
-        warmWarp.on = true;
-        warmWarp.t = 1;
-        warmWarp.x = x;
-        warmWarp.y = y;
-        for (int k = 0; k < 2; k++) {
-            warmWarp.kind = k;
-            warpArt.draw(c, warmWarp, t, 1.2f / 255);
-        }
-        inkGate.warm(p, v, warmWarp, themes);
-        Art.wingItem(p, false, x, y, t);
-        Art.wingItem(p, true, x, y, t);
-        Art.lifeItem(p, x, y, t);
-        Art.luckItem(p, x, y, t);
-        Art.potionItem(p, x, y, t);
-        Art.cloakItem(p, x, y, t);
-        Art.bloodItem(p, x, y, t);
-        Art.chestItem(p, x, y, t);
-        Art.doomItem(p, x, y, t);
-        Art.debris(p, x, y, 18, 14, 0.3f, Entities.P_MOVING, 0.8f);
-        Bolt.blood(p, x - 40, y - 40, x + 40, y + 40, 2, 1, 1.7f, t);
-        Bolt.ink(p, x, y - 60, x + 10, y + 60, 12, 0.12f, 1);
-        Art.hole(p, x, y, 28, t);
-        InkArt.ring(p, x, y, 40, 6, 0x8a1020, 0.5f, 0.35f, 0.5f);
-        tmpFx.x = x;
-        tmpFx.y = y;
-        tmpFx.R = 60;
-        tmpFx.n = 5;
-        tmpFx.flat = 0.8;
-        tmpFx.col = 0;
-        tmpFx.life = 1;
-        tmpFx.max = 2;
-        tmpFx.w = 1;
-        InkArt.vortex(p, tmpFx, false);
-        InkArt.vortex(p, tmpFx, true);
-        tmpFx.col = 1;
-        InkArt.vortex(p, tmpFx, false);
-        tmpFx.col = 0;
-        BlinkArt.charge(p, x, y, 0.5f, t, y - 100, false);
-        BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, false);
-        BlinkArt.charge(p, x, y, 0.5f, t, y - 100, true);
-        BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, true);
-        themes.warm(v, t);
-        bossArt.warm(t);
-        burn.warm(c, x, y);
-        hero.dragon.warm(c);
-        storm.warm(c);
-        inkStar.warm(p, x, y);
-        themes.visitor.warm(c);
-        hero.slime.warm(c);
-        hero.warm3(c);
-        comet.warm(x, y, t);
-        tmpMon.kind = Entities.M_OCTO;
-        tmpMon.t = t;
-        tmpMon.dead = false;
-        tmpMon.flash = 0;
-        for (int tier = 0; tier < C.OCTO_TIERS; tier++) {
-            tmpMon.tier = tier;
-            for (int form = 0; form < Hero.FORMS; form++) Art.monster(p, tmpMon, x, y, x, y - 50, form, 0);
-        }
-        tmpMon.kind = Entities.M_BLOB;
-        for (int who = 1; who <= 4; who++) Art.monster(p, tmpMon, x, y, x, y - 50, 0, who);
-        fireball(x, y, 0, -500);
-        p.glowCircle(x, y, 30, Grad.glow(0xffffff), 1);
-        sprites.shape(c, Sprites.SH_STAR, x, y, 1, 30, p.mul(0xffffffff, 1), p.mul(INK, 1));
-        sprites.sparkStar(c, x, y, 1.2f / 255, p);
-        p.setBmpAlpha(1);
-        sprites.hudLuck(c, x, y, 0.8f, p);
-        sprites.platform(c, C.TH_PAPER, Entities.P_NORMAL, x, y, p, true);
-        sprites.platform(c, C.TH_NIGHT, Entities.P_NORMAL, x, y, p, true);
-        Hero h = tmpHero;
         boolean u3 = hero.use3d;
-        hero.use3d = false; // 3D 着色器自己的画笔不吃全局透明度，菜单里本来就一直在画，不用预热
-        int[] states = {Hero.WINGS, Hero.DARKWINGS, Hero.DRAGON, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS, Hero.OCTOPUS,
-                Hero.JETPACK, Hero.PROPELLER, Hero.NORMAL};
-        int octoSeen = 0;
-        for (int st : states) {
-            h.fake(x, y, 1, -400, 1, t);
-            h.state = st;
-            if (st == Hero.OCTOPUS) { // 三种造型（章鱼 / 鲇鱼 / 飞鼠）各三档轮着过一遍
-                h.octoForm = (octoSeen / C.OCTO_TIERS) % Hero.FORMS;
-                h.octoTier = octoSeen++ % C.OCTO_TIERS;
+        Canvas w = warmNode.beginRecording();
+        batchWarm = batched(batchWarm, w); // 和真正画的时候走同一条路，编译的才是同一份着色器
+        if (batchWarm != null) w = batchWarm;
+        w.scale(0.5f, 0.5f);
+        p.c = w;
+        long end = System.nanoTime() + 2_000_000L;
+        for (int i = 0, n = 0; i < warmSteps.size() && n < 2 && (n == 0 || System.nanoTime() < end); ) {
+            WarmStep s = warmSteps.get(i);
+            if (!s.ready.getAsBoolean()) {
+                i++;
+                continue;
             }
-            h.stateT = 1;
-            h.shield = st == Hero.NORMAL ? 1 : 0;
-            h.shieldKind = Hero.SHIELD_OCTO;
-            heroAt(h, x, y);
+            warmSteps.remove(i);
+            n++;
+            int keep = w.save();
+            enterLogical(w);
+            p.ga = 0.5f;
+            try {
+                s.draw.run();
+            } catch (RuntimeException e) { // 预热失败不要紧，真正用到时各自有兜底
+                android.util.Log.w("tuya", "预热", e);
+            }
+            p.c = w;
+            w.restoreToCount(keep);
         }
-        h.state = Hero.DRAGON;
-        h.stateT = 0.2;
-        heroAt(h, x, y);
-        h.state = Hero.BLOOD;
-        h.stateT = 0.2;
-        heroAt(h, x, y);
-        h.state = Hero.NORMAL;
-        h.shield = 1;
-        h.shieldKind = Hero.SHIELD_BLOOD;
-        heroAt(h, x, y);
-        if (dinoSprite.ok()) { // 精灵图集：每一帧过一遍，把位图上传 GPU、热一热绘制路径
-            for (int f = 0; f < DinoAtlas.COUNT; f += 7) dinoSprite.draw(c, f, f, 0f, x, y, 1, 1f, 1f, p.ga);
-        }
+        if (batchWarm != null) batchWarm.flush();
+        warmNode.endRecording();
         hero.use3d = u3;
-        c.restore();
+        p.c = c;
         p.ga = ga0;
+        c.drawRenderNode(warmNode);
+    }
+
+    private void step(ArrayList<WarmStep> l, Runnable r) {
+        l.add(new WarmStep(() -> true, r));
+    }
+
+    private ArrayList<WarmStep> warmPlan() {
+        ArrayList<WarmStep> l = new ArrayList<>(72);
+        Pen p = pen;
+        float x = v.W / 2, y = v.H / 2, t = 1.3f;
+        // 开局马上会见到的
+        step(l, () -> {
+            for (int i = 0; i < 4; i++) sprites.platform(p.c, i == 0 ? C.TH_PAPER : C.TH_NIGHT, i, x, y, p, i > 1);
+            sprites.shape(p.c, Sprites.SH_STAR, x, y, 1, 30, p.mul(0xffffffff, 1), p.mul(INK, 1));
+            sprites.sparkStar(p.c, x, y, 0.5f, p);
+            p.setBmpAlpha(128);
+            sprites.hudLuck(p.c, x, y, 0.8f, p);
+            p.glowCircle(x, y, 30, Grad.glow(0xffffff), 1);
+            fireball(x, y, 0, -500);
+        });
+        warmHero(l, x, y, t, Hero.JETPACK, Hero.PROPELLER, Hero.NORMAL);
+        step(l, () -> {
+            Art.hole(p, x, y, 28, t);
+            tmpMon.kind = Entities.M_BLOB;
+            tmpMon.t = t;
+            tmpMon.dead = false;
+            tmpMon.flash = 0;
+            for (int who = 1; who <= 4; who++) Art.monster(p, tmpMon, x, y, x, y - 50, 0, who);
+        });
+        for (int form = 0; form < Hero.FORMS; form++) {
+            int f = form;
+            step(l, () -> {
+                tmpMon.kind = Entities.M_OCTO;
+                tmpMon.t = t;
+                tmpMon.dead = false;
+                tmpMon.flash = 0;
+                for (int tier = 0; tier < C.OCTO_TIERS; tier++) {
+                    tmpMon.tier = tier;
+                    Art.monster(p, tmpMon, x, y, x, y - 50, f, 0);
+                }
+            });
+        }
+        step(l, () -> {
+            Art.wingItem(p, false, x, y, t);
+            Art.wingItem(p, true, x, y, t);
+            Art.lifeItem(p, x, y, t);
+            Art.luckItem(p, x, y, t);
+            Art.chestItem(p, x, y, t);
+            Art.doomItem(p, x, y, t);
+        });
+        step(l, () -> {
+            Art.potionItem(p, x, y, t);
+            Art.cloakItem(p, x, y, t);
+            Art.bloodItem(p, x, y, t);
+            Art.debris(p, x, y, 18, 14, 0.3f, Entities.P_MOVING, 0.8f);
+        });
+        // 各场景的背景、换场光波
+        for (int th = 1; th < C.THEMES; th++) {
+            int k = th;
+            l.add(new WarmStep(() -> themes.ready(k), () -> themes.warm(k, v, t)));
+        }
+        step(l, () -> themes.warmMeteor(v, t));
+        step(l, () -> waves.warm(p.c));
+        // 稀有道具
+        step(l, () -> {
+            BlinkArt.charge(p, x, y, 0.5f, t, y - 100, false);
+            BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, false);
+            BlinkArt.charge(p, x, y, 0.5f, t, y - 100, true);
+            BlinkArt.lane(p, x, y - 60, x, y + 60, 18, 0.5f, 1, t, y - 100, y + 100, true, true);
+        });
+        warmHero(l, x, y, t, Hero.WINGS, Hero.DARKWINGS, Hero.OCTOPUS);
+        step(l, () -> {
+            Bolt.blood(p, x - 40, y - 40, x + 40, y + 40, 2, 1, 1.7f, t);
+            Bolt.ink(p, x, y - 60, x + 10, y + 60, 12, 0.12f, 1);
+            InkArt.ring(p, x, y, 40, 6, 0x8a1020, 0.5f, 0.35f, 0.5f);
+            storm.warm(p.c);
+        });
+        step(l, () -> {
+            tmpFx.x = x;
+            tmpFx.y = y;
+            tmpFx.R = 60;
+            tmpFx.n = 5;
+            tmpFx.flat = 0.8;
+            tmpFx.col = 0;
+            tmpFx.life = 1;
+            tmpFx.max = 2;
+            tmpFx.w = 1;
+            InkArt.vortex(p, tmpFx, false);
+            InkArt.vortex(p, tmpFx, true);
+            tmpFx.col = 1;
+            InkArt.vortex(p, tmpFx, false);
+            tmpFx.col = 0;
+        });
+        l.add(new WarmStep(ItemArt::dragonReady, () -> hero.dragon.warm(p.c)));
+        l.add(new WarmStep(ItemArt::dragonReady, () -> {
+            tmpHero.fake(x, y, 1, -400, 1, t);
+            tmpHero.state = Hero.DRAGON;
+            tmpHero.stateT = 0.2;
+            hero.use3d = false;
+            heroAt(tmpHero, x, y);
+        }));
+        step(l, () -> haze.warm(p.c, v));
+        l.add(new WarmStep(() -> ItemArt.bloodBody != null, () -> comet.warm(x, y, t)));
+        l.add(new WarmStep(() -> ItemArt.bloodBody != null, () -> {
+            tmpHero.fake(x, y, 1, -400, 1, t);
+            tmpHero.state = Hero.BLOOD;
+            tmpHero.stateT = 0.2;
+            hero.use3d = false;
+            heroAt(tmpHero, x, y);
+            tmpHero.state = Hero.NORMAL;
+            tmpHero.shield = 1;
+            tmpHero.shieldKind = Hero.SHIELD_BLOOD;
+            heroAt(tmpHero, x, y);
+        }));
+        step(l, () -> inkStar.warm(p, x, y));
+        l.add(new WarmStep(() -> inkStar.bake.paper != null, () -> inkStar.warmWorld(p.c, v.s)));
+        l.add(new WarmStep(() -> inkStar.bake.table != null, () -> inkStar.warmPlum(p, x, y)));
+        // 虫洞、末世、神木、Boss
+        step(l, () -> {
+            warmWarp.on = true;
+            warmWarp.t = 1;
+            warmWarp.x = x;
+            warmWarp.y = y;
+            for (int k = 0; k < 2; k++) {
+                warmWarp.kind = k;
+                warpArt.draw(p.c, warmWarp, t, 0.5f);
+            }
+            inkGate.warm(p, v, warmWarp, themes);
+        });
+        step(l, () -> burn.warm(p.c, x, y));
+        l.add(new WarmStep(eldritch::ready, () -> bossArt.warm(t)));
+        l.add(new WarmStep(eldritch::ready, () -> {
+            bossArt.warmCorona(x, y, t);
+            eldritch.warm(p, x, y, t);
+        }));
+        l.add(new WarmStep(dinoSprite::ok, () -> {
+            for (int f = 0; f < DinoAtlas.COUNT; f += 7) dinoSprite.draw(p.c, f, f, 0f, x, y, 1, 1f, 1f, p.ga);
+        }));
+        // 两个凝视、六个远景彩蛋
+        step(l, () -> themes.warmGaze(x, y));
+        step(l, () -> themes.visitor.warm(p.c));
+        step(l, () -> lens.warm(p.c));
+        for (int k = 0; k < VistaArt.WARM_STEPS; k++) {
+            int s = k;
+            l.add(new WarmStep(() -> themes.vista.warmReady(s), () -> themes.vista.warm(p.c, s)));
+        }
+        // 选了史莱姆才有的
+        l.add(new WarmStep(() -> hero.skin == HeroArt.SKIN_SLIME && (ItemArt.slime != null || ItemArt.slimeFace != null), () -> {
+            hero.slime.warm(p.c);
+            hero.warm3(p.c);
+        }));
+        return l;
+    }
+
+    /** 主角的几种状态（2D 画法；3D 着色器自己的画笔不吃全局透明度，菜单里本来就一直在画，不用预热） */
+    private void warmHero(ArrayList<WarmStep> l, float x, float y, float t, int... states) {
+        for (int st : states) {
+            int forms = st == Hero.OCTOPUS ? Hero.FORMS : 1;
+            for (int form = 0; form < forms; form++) {
+                int f = form;
+                step(l, () -> {
+                    Hero h = tmpHero;
+                    hero.use3d = false;
+                    for (int tier = 0; tier < (st == Hero.OCTOPUS ? C.OCTO_TIERS : 1); tier++) {
+                        h.fake(x, y, 1, -400, 1, t);
+                        h.state = st;
+                        if (st == Hero.OCTOPUS) {
+                            h.octoForm = f;
+                            h.octoTier = tier;
+                        }
+                        h.stateT = 1;
+                        h.shield = st == Hero.NORMAL ? 1 : 0;
+                        h.shieldKind = Hero.SHIELD_OCTO;
+                        heroAt(h, x, y);
+                    }
+                });
+            }
+        }
     }
 
     public boolean has3d() {
         return hero.h3 != null && hero.h3.ok();
     }
 
+    /** 按预计的窗口大小提前把图集画起来（后台线程）；和真正量出来的不一样时 resize 会重画 */
+    public void prebuild(int pw, int ph) {
+        if (pw <= 0 || ph <= 0) return;
+        View2 g = new View2();
+        g.set(pw, ph);
+        sprites.prebuild(g.s);
+    }
+
     public void resize(int pw, int ph) {
         v.set(pw, ph);
+        if (v.s > 0) pen.px = v.s;
         sprites.rebuild(v.s);
+        Loader.run("noise", Loader.NOW, Noise::table);
+        inkStar.bake.start(pw, ph, v.s);
+        themes.prepare(v);
+        if (v.s > 0) comet.blood.px = bossArt.px = 1 / v.s;
         layoutHud();
     }
 
@@ -738,16 +870,17 @@ public final class Scene {
     // 拟声字宽度缓存（字面量固定，避免每帧跨 JNI measureText）
     private final String[] txtKey = new String[24];
     private final float[] txtSz = new float[24], txtW = new float[24];
-    private int txtN;
+    private int txtN, txtNext;
 
     private float measureBoldCached(String s, float size) {
         for (int i = 0; i < txtN; i++) if (txtKey[i] == s && txtSz[i] == size) return txtW[i];
         float w = pen.measure(s, size, Pen.BOLD);
-        if (txtN < txtKey.length) {
-            txtKey[txtN] = s;
-            txtSz[txtN] = size;
-            txtW[txtN++] = w;
-        }
+        int i = txtNext; // 满了就从最早的一格开始顶替：分数飘字一直在换新串，不顶替的话后面全都白量
+        txtNext = (i + 1) % txtKey.length;
+        txtN = Math.min(txtKey.length, txtN + 1);
+        txtKey[i] = s;
+        txtSz[i] = size;
+        txtW[i] = w;
         return w;
     }
 
@@ -858,25 +991,28 @@ public final class Scene {
                     float e = 1 - (float) Math.pow(1 - Math.min(1, u * 1.5f), 3);
                     float R = (float) f.R * (0.2f + 0.8f * e);
                     p.ga = Math.min(1, al * 1.3f);
-                    Path path = p.begin();
+                    Strips st = p.strips();
+                    int argb = p.mul(0xff000000 | f.col, 1);
                     for (int j = 0; j < f.n; j++) {
                         for (int qk = 2; qk <= 14; qk++) {
                             float q = qk / 14f;
                             float a = (float) (f.a0 + (j * TAU) / f.n + u * f.spin + q * 2.4f);
                             float r = R * q;
                             float px = fx + (float) Math.cos(a) * r, py = fy + (float) (Math.sin(a) * r * f.flat);
-                            if (qk == 2) path.moveTo(px, py);
-                            else path.lineTo(px, py);
+                            st.px[qk - 2] = px;
+                            st.py[qk - 2] = py;
                         }
+                        st.stroke(13, (float) f.w * (0.3f + 0.7f * al), argb);
                     }
-                    p.stroke(path, 0xff000000 | f.col, (float) f.w * (0.3f + 0.7f * al));
+                    st.flush();
                     break;
                 }
                 case Fx.RAYS: {
                     float e1 = 1 - Math.min(1, u * 1.7f);
                     float e = 1 - e1 * e1;
                     p.ga = 1;
-                    Path path = p.begin();
+                    Strips st = p.strips();
+                    int argb = p.mul(Pen.rgba(f.col, Math.min(1, al * 1.2f)), 1);
                     for (int j = 0; j < f.n; j++) {
                         float t = f.n > 1 ? (float) j / (f.n - 1) : 0.5f;
                         float a = (float) (f.a0 + (f.a1 - f.a0) * t + Math.sin(j * 12.9) * 0.07);
@@ -884,10 +1020,9 @@ public final class Scene {
                         float rOut = (float) f.R * e * lenK + 8;
                         float rIn = 8 + (rOut - 8) * u * u * 0.92f;
                         float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                        path.moveTo(fx + ca * rIn, fy + sa * rIn);
-                        path.lineTo(fx + ca * rOut, fy + sa * rOut);
+                        st.line(fx + ca * rIn, fy + sa * rIn, fx + ca * rOut, fy + sa * rOut, (float) f.w * (0.4f + 0.6f * al), argb);
                     }
-                    p.stroke(path, Pen.rgba(f.col, Math.min(1, al * 1.2f)), (float) f.w * (0.4f + 0.6f * al));
+                    st.flush();
                     break;
                 }
                 case Fx.PART: {
@@ -1653,16 +1788,23 @@ public final class Scene {
 
     public void draw(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
         Canvas rc = waves.begin(c, g);
-        if (rc == null) {
-            frame(c, g, alpha, frozen, shownScore, perfText);
-            return;
-        }
+        batch = batched(batch, rc == null ? c : rc);
         try {
-            frame(rc, g, alpha, frozen, shownScore, perfText);
+            frame(batch != null ? batch : rc == null ? c : rc, g, alpha, frozen, shownScore, perfText);
         } finally {
+            if (batch != null) batch.flush();
             pen.c = c;
-            waves.end(c, g, v.ox, v.oy, v.s, ThemeArt.ACCENT[g.theme]);
+            if (rc != null) waves.end(c, g, v.ox, v.oy, v.s, ThemeArt.ACCENT[g.theme]);
         }
+    }
+
+    /** 整个画面一份，背景单独录成一层时背景再一份，预热一份（见 {@link BatchCanvas}） */
+    private BatchCanvas batch, batchBg, batchWarm;
+
+    private static BatchCanvas batched(BatchCanvas b, Canvas target) {
+        if (!target.isHardwareAccelerated()) return null;
+        if (b == null) b = BatchCanvas.create();
+        return b == null ? null : b.wrap(target, 1);
     }
 
     private void frame(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
@@ -1813,6 +1955,8 @@ public final class Scene {
             }
         }
 
+        BatchCanvas bg = bc == c ? null : batched(batchBg, bc);
+        if (bg != null) bc = batchBg = bg;
         try {
             p.c = bc;
             bc.save();
@@ -1821,11 +1965,23 @@ public final class Scene {
                 if (tiltDeg != 0) bc.rotate(tiltDeg, zx, zy);
             }
             if (burning) burnBackdrop(bc, g, cam, shx, shy);
-            else backdrop(bc, sweeping ? g.themeFrom : g.theme, cam, shx, shy);
-            if (sweeping && !burning) {
-                // 换场：光波圈里面已经是新场景
+            else if (!sweeping) backdrop(bc, g.theme, cam, shx, shy);
+            else {
+                // 换场：光波圈里面已经是新场景。旧场景把圈里（往里缩两个像素，接缝不露底）挖掉不画，已经推满全屏就整个不画
+                float wx = v.ox + (float) g.themeX * v.s, wy = v.oy + (float) g.themeY * v.s, wr = Math.max(1, waveR * v.s);
+                float cw = c.getWidth(), ch = c.getHeight(), fx = Math.max(Math.abs(wx), Math.abs(cw - wx)), fy = Math.max(Math.abs(wy), Math.abs(ch - wy));
+                if (zoom > 1f || fx * fx + fy * fy > (wr - 2) * (wr - 2)) {
+                    bc.save();
+                    if (wr > 40) {
+                        ripple.rewind();
+                        ripple.addCircle(wx, wy, wr - 2, Path.Direction.CW);
+                        bc.clipOutPath(ripple);
+                    }
+                    backdrop(bc, g.themeFrom, cam, shx, shy);
+                    bc.restore();
+                }
                 ripple.rewind();
-                ripple.addCircle(v.ox + (float) g.themeX * v.s, v.oy + (float) g.themeY * v.s, Math.max(1, waveR * v.s), Path.Direction.CW);
+                ripple.addCircle(wx, wy, wr, Path.Direction.CW);
                 bc.save();
                 bc.clipPath(ripple);
                 backdrop(bc, g.theme, cam, shx, shy);
@@ -1962,6 +2118,7 @@ public final class Scene {
             bc.restore();
             bc.restore(); // 镜头推拉
         } finally {
+            if (bg != null) bg.flush();
             if (blurBg) {
                 ((Blur31) blur31Obj).endAndDraw(c, blurPx);
                 p.c = c;
@@ -2105,9 +2262,23 @@ public final class Scene {
     private void burnBackdrop(Canvas c, Game g, float cam, float shx, float shy) {
         Path holes = burn.holePath(g);
         if (holes == null) {
-            backdrop(c, g.theme, cam, shx, shy);
+            // 新场景只画可能烧穿的那一块；旧场景把肯定已经烧没了的那个圆挖掉
+            float[] b = burn.burnt(g);
+            if (b != null) {
+                c.save();
+                c.clipRect(v.ox + b[0] * v.s, v.oy + b[1] * v.s, v.ox + b[2] * v.s, v.oy + b[3] * v.s);
+                backdrop(c, g.theme, cam, shx, shy);
+                c.restore();
+            }
             c.saveLayer(null, null);
+            c.save();
+            if (b != null && b[6] > 20) {
+                ripple.rewind();
+                ripple.addCircle(v.ox + b[4] * v.s, v.oy + b[5] * v.s, b[6] * v.s, Path.Direction.CW);
+                c.clipOutPath(ripple);
+            }
             backdrop(c, g.themeFrom, cam, shx, shy);
+            c.restore();
             c.save();
             enterLogical(c);
             burn.cutOldScene(c, g, v.W, v.H, (float) clock);

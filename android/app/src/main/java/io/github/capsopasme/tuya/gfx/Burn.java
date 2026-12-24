@@ -37,13 +37,17 @@ final class Burn {
             "  v += 17.0 * sin(p.x * 0.041 + p.y * 0.023) + 12.0 * sin(p.y * 0.067 - p.x * 0.031 + 1.7) + 7.0 * sin((p.x + p.y) * 0.113);",
             "  v -= uK.x;",
             "  if (v > 80.0) return half4(0.0);",
+            "  if (uK.z < 0.5 && v < -14.0) return half4(0.0);", // 毛边最多 ±12：这里肯定已经烧穿，焦痕画了也要被挖掉
+            "  if (uK.z > 0.5 && uK.z < 1.5) {",
+            "    if (v < -14.0) return half4(0.0, 0.0, 0.0, 1.0);",
+            "    if (v > 14.0) return half4(0.0);",
+            "    v += (ns(p * 0.075) - 0.5) * 17.0 + (ns(p * 0.23 + 7.3) - 0.5) * 7.0;",
+            "    return half4(0.0, 0.0, 0.0, 1.0 - smoothstep(-1.0, 1.0, v));",
+            "  }",
             "  if (uK.z > 1.5 && (v < -18.0 || v > 4.0)) return half4(0.0);",
             "  float n1 = ns(p * 0.075), n2 = ns(p * 0.23 + 7.3);",
             "  v += (n1 - 0.5) * 17.0 + (n2 - 0.5) * 7.0;",
             "  float fl = ns(p * 0.11 + float2(0.0, uK.y * 5.5));",
-            "  if (uK.z > 0.5 && uK.z < 1.5) {",
-            "    return half4(0.0, 0.0, 0.0, 1.0 - smoothstep(-1.0, 1.0, v));",
-            "  }",
             "  if (uK.z > 1.5) {",
             "    // 纸灰毛边：挂在烧穿处、还没掉下去的灰",
             "    float a = smoothstep(-17.0, -2.0, v) * (1.0 - smoothstep(-1.0, 1.5, v));",
@@ -200,6 +204,37 @@ final class Burn {
             Log.w(TAG, "烧纸绘制失败", e);
             failed = true;
         }
+    }
+
+    /** 距离场上那三道正弦起伏加起来的幅度，再加毛边和余量 */
+    private static final float WOBBLE = 36 + 14 + 2;
+    private final float[] burnt = new float[7];
+
+    /**
+     * {可能烧穿的矩形 x0, y0, x1, y1, 肯定已经烧没了的圆 x, y, 半径}（逻辑坐标）；还没有哪里烧穿返回 null。
+     */
+    float[] burnt(Game g) {
+        float front = (float) g.burnFront(progress(g)), x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, best = -1e9f;
+        for (int i = 0; i < 4; i++) {
+            float r = front - (float) g.burnD[i], x = (float) g.burnX[i], y = (float) g.burnY[i];
+            if (r + WOBBLE <= 0) continue;
+            x0 = Math.min(x0, x - r - WOBBLE);
+            y0 = Math.min(y0, y - r - WOBBLE);
+            x1 = Math.max(x1, x + r + WOBBLE);
+            y1 = Math.max(y1, y + r + WOBBLE);
+            if (r - WOBBLE > best) {
+                best = r - WOBBLE;
+                burnt[4] = x;
+                burnt[5] = y;
+            }
+        }
+        if (x1 < x0) return null;
+        burnt[0] = x0;
+        burnt[1] = y0;
+        burnt[2] = x1;
+        burnt[3] = y1;
+        burnt[6] = best;
+        return burnt;
     }
 
     private void fill(Canvas c, int mode, float w, float h) {

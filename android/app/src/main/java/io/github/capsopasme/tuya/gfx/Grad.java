@@ -37,47 +37,74 @@ public final class Grad {
         }
     }
 
-    /** O(1) 开放寻址哈希缓存的单位径向光晕：key 高位非 0 标识已占用，零分配零线性扫描 */
-    private static final int GLOW_CAP = 256, GLOW_MASK = GLOW_CAP - 1;
-    private static final int[] glowKeys = new int[GLOW_CAP];
-    private static final RadialGradient[] glowVals = new RadialGradient[GLOW_CAP];
+    /**
+     * 开放寻址的渐变缓存。读不加锁（主线程每帧几百次）：先写键再发布值，读到值就一定看得到键；
+     * 写加锁，后台烘焙背景的线程也能用同一份。动态混出来的颜色很多，装到七成就不再收，免得一次查找要探很多格。
+     */
+    private abstract static class Cache<T> {
+        private static final int CAP = 1024, MASK = CAP - 1;
+        private final int[] keys = new int[CAP];
+        private final java.util.concurrent.atomic.AtomicReferenceArray<T> vals = new java.util.concurrent.atomic.AtomicReferenceArray<>(CAP);
+        private int size;
 
-    public static RadialGradient glow(int rgb) {
-        int key = 0xff000000 | (rgb & 0xffffff);
-        int slot = ((rgb * 0x9E3779B9) >>> 24) & GLOW_MASK;
-        for (int i = 0; i < GLOW_CAP; i++) {
-            int k = glowKeys[slot];
-            if (k == key) return glowVals[slot];
-            if (k == 0) {
-                RadialGradient g = radial(0, 0, 1, new int[]{key, key & 0xffffff}, null);
-                glowKeys[slot] = key;
-                glowVals[slot] = g;
-                return g;
+        abstract T make(int key);
+
+        final T get(int rgb) {
+            int key = 0xff000000 | rgb, slot = ((rgb * 0x9E3779B9) >>> 22) & MASK;
+            for (; ; slot = (slot + 1) & MASK) {
+                T v = vals.get(slot);
+                if (v == null) return add(key, slot);
+                if (keys[slot] == key) return v;
             }
-            slot = (slot + 1) & GLOW_MASK;
         }
-        return radial(0, 0, 1, new int[]{key, key & 0xffffff}, null);
+
+        private synchronized T add(int key, int slot) {
+            for (; ; slot = (slot + 1) & MASK) {
+                T v = vals.get(slot);
+                if (v == null) break;
+                if (keys[slot] == key) return v;
+            }
+            T g = make(key);
+            if (size < CAP * 7 / 10) {
+                size++;
+                keys[slot] = key;
+                vals.set(slot, g);
+            }
+            return g;
+        }
     }
 
-    /** O(1) 开放寻址哈希缓存的单位竖直渐变：y=0 不透明，y=-1 透明（光柱用） */
-    private static final int BEAM_CAP = 64, BEAM_MASK = BEAM_CAP - 1;
-    private static final int[] beamKeys = new int[BEAM_CAP];
-    private static final LinearGradient[] beamVals = new LinearGradient[BEAM_CAP];
+    /** 单位光晕，顺便记着自己的颜色：{@link BatchCanvas} 合批时只要颜色，不用这个渐变本身 */
+    static final class Glow extends RadialGradient {
+        final int rgb;
 
-    public static LinearGradient beam(int rgb) {
-        int key = 0xff000000 | (rgb & 0xffffff);
-        int slot = ((rgb * 0x9E3779B9) >>> 26) & BEAM_MASK;
-        for (int i = 0; i < BEAM_CAP; i++) {
-            int k = beamKeys[slot];
-            if (k == key) return beamVals[slot];
-            if (k == 0) {
-                LinearGradient g = linear(0, 0, 0, -1, key, key & 0xffffff);
-                beamKeys[slot] = key;
-                beamVals[slot] = g;
-                return g;
-            }
-            slot = (slot + 1) & BEAM_MASK;
+        Glow(int key) {
+            super(0, 0, 1, new int[]{key, key & 0xffffff}, null, Shader.TileMode.CLAMP);
+            rgb = key & 0xffffff;
         }
-        return linear(0, 0, 0, -1, key, key & 0xffffff);
+    }
+
+    private static final Cache<Glow> GLOW = new Cache<>() {
+        @Override
+        Glow make(int key) {
+            return new Glow(key);
+        }
+    };
+
+    private static final Cache<LinearGradient> BEAM = new Cache<>() {
+        @Override
+        LinearGradient make(int key) {
+            return linear(0, 0, 0, -1, key, key & 0xffffff);
+        }
+    };
+
+    /** 单位径向光晕：圆心 (0,0) 半径 1，中间不透明、边上透明 */
+    public static RadialGradient glow(int rgb) {
+        return GLOW.get(rgb & 0xffffff);
+    }
+
+    /** 单位竖直渐变：y=0 不透明，y=-1 透明（光柱用） */
+    public static LinearGradient beam(int rgb) {
+        return BEAM.get(rgb & 0xffffff);
     }
 }

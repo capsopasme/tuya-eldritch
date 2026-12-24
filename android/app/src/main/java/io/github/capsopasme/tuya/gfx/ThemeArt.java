@@ -61,17 +61,8 @@ final class ThemeArt {
             if (cloudLoading || cloudAtlas != null || res == null) return;
             cloudLoading = true;
         }
-        Thread t = new Thread(() -> {
-            try {
-                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-                o.inScaled = false;
-                cloudAtlas = android.graphics.BitmapFactory.decodeResource(res, io.github.capsopasme.tuya.R.drawable.night_clouds, o);
-            } catch (Throwable e) {
-                android.util.Log.w("ThemeArt", "夜云解码失败", e);
-            }
-        }, "night-clouds");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
+        Loader.run("夜云", Loader.SOON, () -> cloudAtlas = Loader.art(res, io.github.capsopasme.tuya.R.drawable.night_clouds));
+        Loader.run("星系", Loader.SOON, () -> galaxyBmp = Loader.gpu(buildGalaxy()));
     }
 
     ThemeArt(Pen pen, EldritchArt ea) {
@@ -168,7 +159,7 @@ final class ThemeArt {
     // ---------- 静态路径 ----------
     private static boolean built;
     private static Path star4, petal, blossom, crescent, flake, fish, jelly, almond, abyss, volcano, volcanoFar, volcanoRim, farRim, crags, cragsRim, streaks, rivers, village, windows, windows2, mountFar, mountNear, capFar,
-            capNear, pines, pineSnow, drift, hills, sakuraHill, fuji, fujiCap, branch, torii, coral, sand, wire, sun, unitCircle, unitTri, unitSquare, orbBase, rock, rockFacet, rockCrack;
+            capNear, pines, pineSnow, drift, hills, sakuraHill, fuji, fujiCap, torii, coral, sand, wire, sun, unitCircle, unitTri, unitSquare, orbBase, rock, rockFacet, rockCrack;
 
     private static Path circle(float x, float y, float r) {
         Path q = new Path();
@@ -230,7 +221,6 @@ final class ThemeArt {
     private static void build() {
         if (built) return;
         built = true;
-        galaxyBmp = buildGalaxy();
         star4 = new Path();
         poly(star4, 0, -1, 0.22f, -0.22f, 1, 0, 0.22f, 0.22f, 0, 1, -0.22f, 0.22f, -1, 0, -0.22f, -0.22f);
         petal = new Path();
@@ -393,13 +383,6 @@ final class ThemeArt {
         torii.lineTo(305, -67);
         torii.quadTo(268, -59, 231, -67);
         torii.close();
-        branch = new Path();
-        branch.moveTo(-10, 6);
-        branch.quadTo(40, 30, 96, 26);
-        branch.moveTo(34, 22);
-        branch.quadTo(48, 46, 70, 54);
-        branch.moveTo(62, 27);
-        branch.quadTo(78, 12, 92, 8);
 
         // 深海：珊瑚和沙地
         sand = new Path();
@@ -506,7 +489,7 @@ final class ThemeArt {
         build();
         grads();
         begin(v, camY, clock);
-        sky(skyG[th]);
+        if (th != C.TH_JADE || !jade.covers()) sky(skyG[th]); // 神木的长卷不透明、铺满全屏：下面的天看不见，不画
         switch (th) {
             case C.TH_JADE:
                 jade.back(v, camY, clock);
@@ -554,6 +537,47 @@ final class ThemeArt {
         c.restore();
     }
 
+    // 不动的剪影：每样录一次，往后直接贴（见 Still）
+    private final Still stillVillage = new Still(), stillWindows = new Still(), stillSnow = new Still(), stillSand = new Still(), stillFuji = new Still(), stillSun = new Still(), stillWire = new Still(),
+            stillFar = new Still(), stillVolcano = new Still(), stillGlow13 = new Still(), stillGlow7 = new Still(), stillRivers = new Still(), stillCrags = new Still();
+    private final Still.Art artVillage = p -> {
+        p.fill(village, 0xff181c42);
+        p.fill(windows, 0xffffd977);
+    }, artWindows = p -> p.fill(windows2, 0xffffc060), artSnow = p -> {
+        p.fill(mountFar, 0xff93aad2);
+        p.fill(capFar, 0xffeef5ff);
+        p.fill(mountNear, 0xff7590bd);
+        p.fill(capNear, 0xffffffff);
+        p.fill(pines, 0xff3f5e88);
+        p.fill(pineSnow, 0xffffffff);
+        p.fill(drift, 0xfff4f9ff);
+    }, artSand = p -> {
+        p.fill(sand, 0xff1a3a58);
+        p.stroke(coral, 0xffc25a78, 6);
+    }, artFuji = p -> {
+        p.fill(fuji, 0xffc3a6d8);
+        p.fill(fujiCap, 0xfffff8fc);
+        p.fill(sakuraHill, 0xfff2a8c4);
+        p.fill(torii, 0xffd8503c);
+    }, artSun = p -> p.fillShader(sun, sunG, 1), artWire = p -> {
+        p.fill(wire, 0xff17063a);
+        p.stroke(wire, 0xff39e8ff, 1.3f);
+    }, artFar = p -> {
+        p.fill(volcanoFar, 0xff522244);
+        p.stroke(farRim, 0x84df6048, 1.3f);
+    }, artVolcano = p -> {
+        p.fill(volcano, 0xff2b142d);
+        p.stroke(volcanoRim, 0x9ce87238, 1.4f);
+    }, artGlow13 = p -> p.stroke(streaks, 0xffff6828, 13), artGlow7 = p -> p.stroke(streaks, 0xffff782c, 7), artRivers = p -> p.fillShader(rivers, riverG, 1), artCrags = p -> {
+        p.fill(crags, 0xff1a0d20);
+        p.stroke(cragsRim, 0xb2f87c34, 1.5f);
+    };
+
+    /** 贴着屏幕底边的一片，最高 h */
+    private void still(Still s, float h, float alpha, Still.Art art) {
+        s.draw(p, 0, H + 2, x0, -h, x1, y1 - H, alpha, art);
+    }
+
     private void night() {
         field(0, 90, 1.5f, 0x99ffffff, 0, 0, 0.04f, 0);
         field(300, 34, 2.6f, 0xd9fff6d8, 0, 0, 0.09f, 0);
@@ -591,9 +615,8 @@ final class ThemeArt {
         float zz = wrap(time * 0.35, 1);
         p.text("z", mx + 2 + zz * 14, my - 14 - zz * 22, 9 + zz * 6, Pen.rgba(0xfff2b4, (float) Math.sin(zz * PI) * 0.8f), android.graphics.Paint.Align.CENTER, Pen.BOLD);
         nightClouds(mx, my);
-        atBottom(village, 0xff181c42);
-        atBottom(windows, 0xffffd977);
-        atBottom(windows2, Pen.rgba(0xffc060, 0.55f + 0.45f * (float) Math.sin(time * 1.3)));
+        still(stillVillage, 130, 1, artVillage);
+        still(stillWindows, 130, 0.55f + 0.45f * (float) Math.sin(time * 1.3), artWindows);
     }
 
     /** 夜云：图集里烘好的月光云，分三四层视差飘过；靠近月亮的那一段云被月光晕得更亮一点 */
@@ -652,13 +675,7 @@ final class ThemeArt {
         aurora(auroraG2, H * 0.27f, 38 * (1 + 0.5f * wk), -0.33, 2.1f);
         p.ga = ga0;
         if (vista.on(C.TH_SNOW)) vista.snow(H, x0, y0, x1, y1);
-        atBottom(mountFar, 0xff93aad2);
-        atBottom(capFar, 0xffeef5ff);
-        atBottom(mountNear, 0xff7590bd);
-        atBottom(capNear, 0xffffffff);
-        atBottom(pines, 0xff3f5e88);
-        atBottom(pineSnow, 0xffffffff);
-        atBottom(drift, 0xfff4f9ff);
+        still(stillSnow, 260, 1, artSnow);
         // 雪人
         Canvas c = p.c;
         c.save();
@@ -773,7 +790,7 @@ final class ThemeArt {
         c.rotate(t * 3.2f);
         galaxyDst.set(-98, -98, 98, 98);
         galaxyPaint.setAlpha(Pen.clamp255(p.ga));
-        c.drawBitmap(galaxyBmp, null, galaxyDst, galaxyPaint);
+        if (galaxyBmp != null) c.drawBitmap(galaxyBmp, null, galaxyDst, galaxyPaint);
         c.restore();
         p.glowCircle(cx, cy, 26 + 2 * (float) Math.sin(t * 1.3f), Grad.glow(0xffdcae), 0.62f);
         p.circle(cx, cy, 2.4f, 0xf0fffaf0);
@@ -785,7 +802,7 @@ final class ThemeArt {
         }
     }
 
-    private static Bitmap galaxyBmp;
+    private static volatile Bitmap galaxyBmp;
     private final RectF galaxyDst = new RectF();
     private final Paint galaxyPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
@@ -1026,35 +1043,29 @@ final class ThemeArt {
             p.circle(x - rr * 0.3f, y - rr * 0.3f, rr * 0.25f, 0xb3ffffff);
         }
         // 海底：沙地、珊瑚、水草
-        atBottom(sand, 0xff1a3a58);
-        c.save();
-        c.translate(0, H + 2);
-        p.stroke(coral, 0xffc25a78, 6);
-        c.restore();
+        still(stillSand, 110, 1, artSand);
+        Strips st = p.strips();
         for (int i = 0; i < 9; i++) {
             float bx = i < 5 ? 4 + i * 17 : 216 + (i - 5) * 30;
             float h = 34 + rnd(i + 1080) * 56;
             float sw = (float) Math.sin(time * 1.3 + i * 0.9) * 11;
-            Path q = work;
-            q.rewind();
-            q.moveTo(bx, H - 8);
-            q.cubicTo(bx - sw * 0.6f, H - h * 0.4f, bx + sw * 1.3f, H - h * 0.66f, bx + sw, H - h);
-            p.stroke(q, (i & 1) == 0 ? 0xff1f7a5e : 0xff2a9468, 4.5f);
+            st.stroke(st.cubic(st.start(bx, H - 8), bx - sw * 0.6f, H - h * 0.4f, bx + sw * 1.3f, H - h * 0.66f, bx + sw, H - h), 4.5f,
+                    p.mul((i & 1) == 0 ? 0xff1f7a5e : 0xff2a9468, 1));
         }
+        st.flush();
     }
 
     private void jellyfish(float x, float y, float r, float pulse, int col) {
         if (y < y0 - 30 || y > y1 + 30) return;
         p.glowCircle(x, y, r * 2.4f, Grad.glow(col), 0.22f);
+        Strips st = p.strips();
         for (int i = 0; i < 4; i++) {
             float ox = (i - 1.5f) * r * 0.45f;
             float w = (float) Math.sin(time * 3.1 + i * 1.4 + x) * r * 0.35f;
-            Path q = work;
-            q.rewind();
-            q.moveTo(x + ox, y + 1);
-            q.cubicTo(x + ox + w, y + r * 0.9f, x + ox - w, y + r * 1.7f, x + ox + w * 0.6f, y + r * (2.4f - pulse * 0.25f));
-            p.stroke(q, Pen.rgba(col, 0.36f), 1.2f);
+            st.stroke(st.cubic(st.start(x + ox, y + 1), x + ox + w, y + r * 0.9f, x + ox - w, y + r * 1.7f, x + ox + w * 0.6f, y + r * (2.4f - pulse * 0.25f)), 1.2f,
+                    p.mul(Pen.rgba(col, 0.36f), 1));
         }
+        st.flush();
         float sx = r * (1 + 0.13f * pulse), sy = r * (1 - 0.15f * pulse);
         shape(jelly, x, y, sx, sy, 0, Pen.rgba(col, 0.34f));
         shape(jelly, x, y - sy * 0.12f, sx * 0.55f, sy * 0.5f, 0, Pen.rgba(0xffffff, 0.22f));
@@ -1075,23 +1086,15 @@ final class ThemeArt {
         p.glowOval(160, H - 70, 330, 190, Grad.glow(0xe85224), 0.42f);
 
         // 三层山：越远越偏红、越朦胧
-        c.save();
-        c.translate(0, H + 2);
-        p.fill(volcanoFar, 0xff522244);
-        p.stroke(farRim, 0x84df6048, 1.3f);
-        c.restore();
+        still(stillFar, 220, 1, artFar);
         p.glowOval(160, H - 96, 300, 60, Grad.glow(0xc03a2c), 0.36f); // 山间的热霾
 
         plume(78, H - 170);
-        c.save();
-        c.translate(0, H + 2);
-        p.fill(volcano, 0xff2b142d);
-        p.stroke(volcanoRim, 0x9ce87238, 1.4f);
+        still(stillVolcano, 200, 1, artVolcano);
         // 熔岩：先铺两层光晕，再画由亮黄渐变到暗红的熔岩带
-        p.stroke(streaks, Pen.rgba(0xff6828, 0.14f + 0.06f * pulse), 13);
-        p.stroke(streaks, Pen.rgba(0xff782c, 0.25f + 0.08f * pulse), 7);
-        p.fillShader(rivers, riverG, 1);
-        c.restore();
+        still(stillGlow13, 200, 0.14f + 0.06f * pulse, artGlow13);
+        still(stillGlow7, 200, 0.25f + 0.08f * pulse, artGlow7);
+        still(stillRivers, 200, 1, artRivers);
         p.glowCircle(78, H - 170, 34 + 8 * pulse, Grad.glow(0xff9432), 0.90f);
         p.glowCircle(285, H - 106, 19 + 4 * (1 - pulse), Grad.glow(0xff842c), 0.76f);
         erupt(78, H - 170, 2600, 9, 0.66f);
@@ -1100,35 +1103,37 @@ final class ThemeArt {
         // 岩浆海：后浪偏暗，山脚的黑岩插在中间，前浪最亮
         float top = H - 24;
         wave(top - 9, 0.031f, -1.1, 2.6f, 0xffa82414);
-        c.save();
-        c.translate(0, H + 2);
-        p.fill(crags, 0xff1a0d20);
-        p.stroke(cragsRim, 0xb2f87c34, 1.5f);
-        c.restore();
+        still(stillCrags, 110, 1, artCrags);
         field(2700, 12, 1.7f, 0x7cff9854, -26, 5, 0.18f, 8); // 上升的火星
         field(2820, 5, 2.2f, 0x6cffd88a, -38, -6, 0.25f, 11);
 
         p.glowOval(160, H - 20, 290, 58, Grad.glow(0xff6820), 0.45f);
-        Path q = work;
-        q.rewind();
-        q.moveTo(x0, H + 20);
-        for (float x = x0; x <= x1 + 14; x += 14) q.lineTo(x, top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.0f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.5f);
-        q.lineTo(x1 + 14, H + 20);
-        q.close();
+        // 浪面：渐变填到浪线为止。整条拼成网格，不再每帧裁一张和屏幕一样宽的路径
+        Strips st = p.strips();
+        float[] wx = st.px, wy = st.py;
+        int n = 1;
+        wx[0] = x0;
+        wy[0] = H + 20;
+        for (float x = x0; x <= x1 + 14 && n < 100; x += 14) {
+            wx[n] = x;
+            wy[n++] = top + (float) Math.sin(x * 0.047 + time * 1.7) * 3.0f + (float) Math.sin(x * 0.11 - time * 2.6) * 1.5f;
+        }
+        int white = Pen.clamp255(p.ga) << 24 | 0xffffff;
         c.save();
-        c.clipPath(q);
         c.translate(0, top - 5);
         c.scale(1, 40);
-        p.setShade(lavaG, Pen.clamp255(p.ga));
-        c.drawRect(x0, 0, x1, 1, p.shade);
+        st.surface(n - 1, 1, top - 5, 40, 1, white);
+        st.flush(lavaG);
         c.restore();
         // 浮着的亮斑和几颗鼓起来又瘪下去的岩浆泡
         for (int i = 0; i < 6; i++) {
             float x = x0 - 40 + wrap(rnd(i + 2880) * (x1 - x0 + 80) + time * (5 + i) * (i % 2 == 0 ? 1 : -1), x1 - x0 + 80);
             p.glowOval(x, top + 9 + rnd(i + 2890) * 10, 26 + rnd(i + 2895) * 22, 5, Grad.glow(0xffd060), 0.55f);
         }
-        p.stroke(q, 0x66ffd890, 3.6f);
-        p.stroke(q, 0xeeffe0a0, 1.1f);
+        st = p.strips();
+        st.stroke(n, 3.6f, p.mul(0x66ffd890, 1));
+        st.stroke(n, 1.1f, p.mul(0xeeffe0a0, 1));
+        st.flush();
         for (int i = 0; i < 4; i++) {
             double cyc = time * (0.4 + rnd(i + 2900) * 0.3) + rnd(i + 2910) * 7;
             float u = (float) (cyc - Math.floor(cyc));
@@ -1144,13 +1149,14 @@ final class ThemeArt {
 
     /** 一层起伏的岩浆（后浪） */
     private void wave(float top, float k, double speed, float amp, int argb) {
-        Path q = work;
-        q.rewind();
-        q.moveTo(x0, H + 20);
-        for (float x = x0; x <= x1 + 16; x += 16) q.lineTo(x, top + (float) Math.sin(x * k + time * speed) * amp + (float) Math.sin(x * k * 2.7 - time * speed * 1.6) * amp * 0.45f);
-        q.lineTo(x1 + 16, H + 20);
-        q.close();
-        p.fill(q, argb);
+        Strips st = p.strips();
+        int n = 0;
+        for (float x = x0; x <= x1 + 16 && n < 100; x += 16) {
+            st.px[n] = x;
+            st.py[n++] = top + (float) Math.sin(x * k + time * speed) * amp + (float) Math.sin(x * k * 2.7 - time * speed * 1.6) * amp * 0.45f;
+        }
+        st.surface(n, 0, 0, 1, H + 20, p.mul(argb, 1));
+        st.flush();
     }
 
     /** 天上被烟尘吞掉大半的血月：一圈暗红的光晕、黑色月面和下缘一弯被地火照亮的边 */
@@ -1470,10 +1476,7 @@ final class ThemeArt {
         p.glowCircle(250, H * 0.2f, 92, Grad.glow(0xffb0a0), 0.55f);
         boolean parade = vista.on(C.TH_SAKURA);
         if (parade) vista.sakuraSky(H, x0, y0, x1, y1);
-        atBottom(fuji, 0xffc3a6d8);
-        atBottom(fujiCap, 0xfffff8fc);
-        atBottom(sakuraHill, 0xfff2a8c4);
-        atBottom(torii, 0xffd8503c);
+        still(stillFuji, 220, 1, artFuji);
         if (parade) vista.sakuraWalk(H, x0, y0, x1, y1);
         flowerBranch(x0 + 10, y0 + H * 0.1f, 1);
         flowerBranch(x1 - 10, y0 + H * 0.34f, -1);
@@ -1487,7 +1490,13 @@ final class ThemeArt {
         c.save();
         c.translate(x, y + (float) Math.sin(time * 1.1 + dir) * 2);
         c.scale(dir, 1);
-        p.stroke(branch, 0xff7a4a42, 4.5f);
+        // 树枝一直在上下浮动（对不齐整像素，系统每帧都要重算蒙版）：三笔都是同一种不透明的颜色，叠着画和一次画完一样
+        Strips st = p.strips();
+        int wood = p.mul(0xff7a4a42, 1);
+        st.stroke(st.quad(st.start(-10, 6), 40, 30, 96, 26), 4.5f, wood);
+        st.stroke(st.quad(st.start(34, 22), 48, 46, 70, 54), 4.5f, wood);
+        st.stroke(st.quad(st.start(62, 27), 78, 12, 92, 8), 4.5f, wood);
+        st.flush();
         for (int i = 0; i < FLOWERS.length; i++) {
             float[] f = FLOWERS[i];
             float rot = (float) Math.sin(time * 1.6 + i) * 6 + i * 23;
@@ -1518,17 +1527,10 @@ final class ThemeArt {
         Canvas c = p.c;
         float beat = 0.5f + 0.5f * (float) Math.pow(Math.max(0, Math.sin(time * PI * 1.9)), 6);
         p.glowCircle(160, hz - 52, 130 + 14 * beat, Grad.glow(0xff3f9a), 0.34f + 0.18f * beat);
-        c.save();
-        c.translate(160, hz - 56);
-        p.fillShader(sun, sunG, 1);
-        c.restore();
+        stillSun.draw(p, 160, hz - 56, -72, -72, 72, 72, 1, artSun);
         boolean night = vista.on(C.TH_NEON);
         if (night) vista.neon(H, x0, y0, x1, y1, 160, hz - 56, 66, hz);
-        c.save();
-        c.translate(0, hz);
-        p.fill(wire, 0xff17063a);
-        p.stroke(wire, 0xff39e8ff, 1.3f);
-        c.restore();
+        stillWire.draw(p, 0, hz, x0, -100, x1, 20, 1, artWire);
         // 透视网格：横线越近越疏，一直朝眼前流过来
         p.line(x0, hz, x1, hz, 0xffff4fd8, 2);
         float depth = y1 - hz;
@@ -2161,17 +2163,39 @@ final class ThemeArt {
         }
     }
 
-    /** 菜单预热：把每个场景和换场特效都画一遍，让 GPU 提前编译好着色器 */
-    void warm(View2 v, float clock) {
-        for (int th = 1; th < C.THEMES; th++) {
-            back(th, v, 0, clock);
-            front(th, v, 0, clock);
-            rim(th, v.W / 2, v.H / 2, 60, 0.3f, clock, false);
-            orbItem(v.W / 2, v.H / 2, th, clock);
-        }
+    /** 屏幕大小定了：能提前在后台画好的都排上 */
+    void prepare(View2 v) {
+        desert.prepare(v);
+        vista.prepare();
+    }
+
+    /** 这个场景要用的贴图都到了没有 */
+    boolean ready(int th) {
+        return switch (th) {
+            case C.TH_NIGHT -> cloudAtlas != null;
+            case C.TH_SPACE -> galaxyBmp != null;
+            case C.TH_DESERT -> desert.ready();
+            case C.TH_SWAMP -> CrowArt.sheet != null && SwampArt.near != null;
+            case C.TH_JADE -> JadeArt.ready();
+            default -> true;
+        };
+    }
+
+    /** 菜单预热：把一个场景和换场特效画一遍，让 GPU 提前编译好着色器 */
+    void warm(int th, View2 v, float clock) {
+        back(th, v, 0, clock);
+        front(th, v, 0, clock);
+        rim(th, v.W / 2, v.H / 2, 60, 0.3f, clock, false);
+        orbItem(v.W / 2, v.H / 2, th, clock);
+    }
+
+    void warmMeteor(View2 v, float clock) {
         meteorItem(v.W / 2, v.H / 2, clock);
         meteorShower(v, 0, clock, 1);
-        vista.warm(p.c);
+    }
+
+    void warmGaze(float x, float y) {
+        voidFx.warm(p.c, x, y);
     }
 
 }

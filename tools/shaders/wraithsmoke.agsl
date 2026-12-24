@@ -5,17 +5,19 @@ uniform float4 uS;    // 每单位几像素, 时间, 烟升多高（单位）, �
 uniform float4 uA;    // 浓淡, 散开的程度 0..1, 被雾吃掉几成, 种子
 uniform float4 uH;    // 雾的颜色, 没用
 uniform float4 uB;    // 斧刃 x, y（单位）, 照多远（单位）, 强弱
+uniform shader uHash;    // Noise：哈希表
 
 float hs(float2 p) {
     p = fract(p * float2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 p) {
     float2 i = floor(p);
     float2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).r);
 }
 
 half4 main(float2 p) {

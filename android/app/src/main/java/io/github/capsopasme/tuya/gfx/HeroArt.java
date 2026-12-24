@@ -52,6 +52,11 @@ public final class HeroArt {
     /** 背景里有大家伙在看着（0..1）和它在哪个方向；刚踩中一次正中心有多得意（0..1）。Scene 每帧填好，史莱姆的表情和哆嗦用 */
     float scare, scareX, scareY, joy;
 
+    /** 果冻史莱姆身上的晃动清零，下一帧从静止开始 */
+    void settle() {
+        if (s3 != null) s3.settle();
+    }
+
     private Slime3D slime3d() {
         if (s3 == null && !s3Tried && ItemArt.slimeFace != null) {
             s3Tried = true;
@@ -65,13 +70,18 @@ public final class HeroArt {
         return use3d && android.os.Build.VERSION.SDK_INT >= 33 && !(s3Tried && (s3 == null || !s3.ok()));
     }
 
+    /** 选中的主角要用的贴图：开机第一件事就去解码，不然菜单头几帧会先冒出小海星 */
+    void preload() {
+        if (skin == SKIN_SLIME) ItemArt.needSlime(slime3dWanted());
+    }
+
     /** 3D 史莱姆预热（菜单阶段）：先把着色器编译好 */
     void warm3(Canvas c) {
         Slime3D s = slime3d();
         if (s != null && skin == SKIN_SLIME && use3d) s.warm(c);
     }
 
-    private boolean slimeOn() {
+    boolean slimeOn() {
         return skin == SKIN_SLIME && slime.ready();
     }
 
@@ -482,13 +492,12 @@ public final class HeroArt {
     private final RadialGradient[] shieldGrad = new RadialGradient[9];
     private static final int[] SHIELD_EDGE = {0x73ffe278, 0x73a050ff, 0x80ff6e96, 0x9c7a5410, 0x80a8d0ff, 0x8046e6d8, 0x8c9a0c20, 0x8c7df9ff, 0xa6b4bee6};
     private static final int[] SHIELD_DASH = {0xe6f0be32, 0xf2be82ff, 0xf2ff7aa0, 0xf2ffcc4a, 0xf2e8f4ff, 0xf27ef7ee, 0xf2d02a44, 0xf2d8ffff, 0xffffffff};
-    private static Path darkWingRing, darkWingTicks, shieldDashPath, octoCapPath, propCapPath, deadStarPath, octoJetPath;
+    private static Path darkWingRing, darkWingTicks, octoCapPath, propCapPath, deadStarPath, octoJetPath;
     private final Matrix bodyGradMat = new Matrix();
 
     private static void initStaticPaths() {
         if (deadStarPath != null) return;
         darkWingRing = Pen.dashedCircle(44, 5, 7);
-        shieldDashPath = Pen.dashedCircle(36, 7, 5);
         Path tk = new Path();
         for (int i = 0; i < 12; i++) {
             float a = (i * TAU) / 12;
@@ -818,7 +827,19 @@ public final class HeroArt {
         c.rotate(deg(t * 30 / r));
         float rk = r / 36f;
         c.scale(rk, rk);
-        p.stroke(shieldDashPath, SHIELD_DASH[kind], 2.4f / rk);
+        // 虚线圈一直在转、在涨缩（Path 的话每帧都是新形状）：每一截拼成一小条
+        Strips st = p.strips();
+        int dash = p.mul(SHIELD_DASH[kind], 1), nd = Math.round((float) (Math.PI * 2 * 36) / 12);
+        double sp = Math.PI * 2 / nd;
+        for (int i = 0; i < nd; i++) {
+            for (int j = 0; j <= 4; j++) {
+                double a = (i + 7f / 12 * j / 4) * sp;
+                st.px[j] = 36 * (float) Math.cos(a);
+                st.py[j] = 36 * (float) Math.sin(a);
+            }
+            st.stroke(5, 2.4f / rk, dash);
+        }
+        st.flush();
         c.restore();
         p.ga = ga0;
     }

@@ -33,6 +33,11 @@ final class BossArt {
     private final Path work = new Path();
     private final Smoke smoke = new Smoke();
 
+    {
+        Loader.run("烟团", Loader.LATE, smoke::bake);
+    }
+
+
     // ---------- 身躯化烟：按噪声从外向里蚀穿，蚀痕带一道发光的边 ----------
     private static final String DISSOLVE_SRC = String.join("\n",
             "uniform float4 uK;", // x 进度 y 哪一遍
@@ -617,6 +622,7 @@ final class BossArt {
             "uniform float3 uCol0;",
             "uniform float3 uCol1;",
             "uniform float2 uS;", // x 随机种子 y 横向星芒强度
+            "uniform float uAdd;", // 1 = 直接画（画笔自己是叠加混合）；0 = 画进低清层（透明度给 0，铺回去就等于叠加）
             "float hs(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }",
             "float ns(float2 p) {",
             "  float2 i = floor(p), f = fract(p);",
@@ -647,11 +653,14 @@ final class BossArt {
             "  float3 col = uCol0 * (halo + rays * 0.9 + line * 0.9) + uCol1 * (hot * 1.1 + streak * 0.8);",
             "  float al = clamp(max(max(halo, rays), max(line, min(streak, 1.0))), 0.0, 1.0);",
             "  col *= uP.z;",
-            "  return half4(half3(col), 1.0) * half(clamp(al * uP.z, 0.0, 1.0));",
+            "  return half4(half3(col), half(uAdd)) * half(clamp(al * uP.z, 0.0, 1.0));",
             "}");
     private RuntimeShader coronaSh;
     private final Paint coronaPaint = new Paint();
     private boolean coronaFailed;
+    private final SoftLayer coronaLayer = new SoftLayer();
+    /** 一个屏幕像素多少单位（Scene 定好屏幕大小后设一次） */
+    float px = 1 / 3.375f;
 
     private boolean coronaOk() {
         if (coronaFailed || Build.VERSION.SDK_INT < 33) return false;
@@ -689,7 +698,15 @@ final class BossArt {
                 coronaSh.setFloatUniform("uCol1", c1[0], c1[1], c1[2]);
                 coronaSh.setFloatUniform("uS", 0.3f, streak);
                 float box = r * 1.85f + 28f;
-                p.c.drawRect(cx - box, cy - box, cx + box, cy + box, coronaPaint);
+                // 日冕是一圈柔光和射线：只算露在屏幕里的那块，低清画完再叠上去
+                float l = Math.max(-40, cx - box), r1 = Math.min(360, cx + box), t0 = Math.max(-60, cy - box), b1 = cy + box;
+                Canvas lc = r1 > l && b1 > t0 ? coronaLayer.begin(p.c, r1 - l, b1 - t0, SoftLayer.density(px, 2.1f)) : null;
+                coronaSh.setFloatUniform("uAdd", lc == null ? 1 : 0);
+                if (lc != null) {
+                    lc.translate(-l, -t0);
+                    lc.drawRect(l, t0, r1, b1, coronaPaint);
+                    coronaLayer.end(p.c, l, t0);
+                } else p.c.drawRect(cx - box, cy - box, cx + box, cy + box, coronaPaint);
                 return;
             } catch (RuntimeException e) {
                 Log.w("tuya", "日冕绘制失败", e);
@@ -1177,6 +1194,8 @@ final class BossArt {
         }
     }
 
+    private static final float[] PEEK_X = {-104f, 104f, -126f, 126f}, PEEK_Y = {-30f, -26f, 24f, 28f};
+
     /**
      * 进入【岩浆末世】时短暂的【旧日支配者】动态眼睛特写窥探叠层：
      * 极巨黑暗裂隙撕开天穹，活体血管密布的猩红黄金竖瞳特写实时紧盯并骤然缩瞳锁定主角。
@@ -1225,11 +1244,10 @@ final class BossArt {
         ea.drawPeekEye(p, eyeX, eyeY, 124f, 52f, trackX, trackY, openK, slitK, clock, vis * ga0);
 
         // 6. 裂隙边角四枚抽搐寄生小邪眼（环伺主力巨瞳，强化不可名状克系压迫感）
-        float[] sx = {-104f, 104f, -126f, 126f}, sy = {-30f, -26f, 24f, 28f};
         for (int i = 0; i < 4; i++) {
             float mOpen = clamp(openK - 0.12f, 0f, 1f) * (0.72f + 0.28f * (float) Math.sin(clock * (7f + i * 2.1f) + i));
             if (mOpen <= 0.15f) continue;
-            float ox = eyeX + sx[i], oy = eyeY + sy[i];
+            float ox = eyeX + PEEK_X[i], oy = eyeY + PEEK_Y[i];
             p.glowCircle(ox, oy, 16f, Grad.glow(0xff1e10), 0.65f * vis);
             p.ovalFill(ox, oy, 10.5f, 5.2f * mOpen, 0xff28040c);
             p.ovalFill(ox + trackX * 2.5f, oy + trackY * 1.4f, 5.2f, 3.8f * mOpen, 0xffff8e28);
@@ -1237,6 +1255,10 @@ final class BossArt {
         }
 
         p.ga = ga0;
+    }
+
+    void warmCorona(float x, float y, float clock) {
+        corona(x, y, 60, clock, 1, 1, 0, 1);
     }
 
     /** 菜单预热 */

@@ -239,7 +239,7 @@ final class DrakeArt {
             }
         float dx = lx - 160, dy = ly - H * 0.5f, dl = (float) Math.hypot(dx, dy) + 1;
         RuntimeShader s = (RuntimeShader) bodyFx;
-        if (s == null) body.setShader((RuntimeShader) (bodyFx = s = new RuntimeShader(AgslDrake.SRC)));
+        if (s == null) body.setShader((RuntimeShader) (bodyFx = s = Noise.fx(AgslDrake.SRC)));
         s.setFloatUniform("uC", kc);
         s.setFloatUniform("uS", ks);
         s.setFloatUniform("uF", kf);
@@ -316,7 +316,7 @@ final class DrakeArt {
 
     private void layer(Canvas c, SoftLayer l, int which, float k, float li, float lx, float ly, float gx, float gy, float hx, float hy, float open) {
         RuntimeShader s = (RuntimeShader) seaFx;
-        if (s == null) sea.setShader((RuntimeShader) (seaFx = s = new RuntimeShader(AgslStormsea.SRC)));
+        if (s == null) sea.setShader((RuntimeShader) (seaFx = s = Noise.fx(AgslStormsea.SRC)));
         Canvas lc = l.begin(c, x1 - x0, y1 - y0, 0.36f / px);
         Canvas q = lc == null ? c : lc;
         q.save();
@@ -341,7 +341,7 @@ final class DrakeArt {
         Bitmap bn = ItemArt.drakeN, bm = ItemArt.drakeM;
         if (bn == null || bm == null) return;
         RuntimeShader s = (RuntimeShader) headFx;
-        if (s == null) head.setShader((RuntimeShader) (headFx = s = new RuntimeShader(AgslDrakehead.SRC)));
+        if (s == null) head.setShader((RuntimeShader) (headFx = s = Noise.fx(AgslDrakehead.SRC)));
         if (boundN != bn) {
             boundN = bn;
             s.setInputBuffer("uN", data(bn));

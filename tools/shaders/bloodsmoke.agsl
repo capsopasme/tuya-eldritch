@@ -5,23 +5,19 @@
 uniform float uT;
 uniform float uAlpha;
 uniform float uMode;
+uniform shader uHash;    // Noise：哈希表
 
 float sstep(float a, float b, float x) {
   float t = clamp((x - a) / (b - a), 0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
 }
 
-float hs(float2 p) {
-  p = fract(p * float2(0.1031, 0.1030));
-  p += dot(p, p.yx + 33.33);
-  return fract((p.x + p.y) * p.x);
-}
-
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 p) {
-  float2 i = floor(p), f = fract(p);
+  float2 i = floor(p);
+  float2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x),
-             mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);
+  return float(uHash.eval(i + f + 0.5).r);
 }
 
 float fbm(float2 p) {

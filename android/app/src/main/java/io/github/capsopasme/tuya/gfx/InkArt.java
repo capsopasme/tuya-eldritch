@@ -29,7 +29,7 @@ final class InkArt {
     private static final float[] PX = new float[M + 1], PY = new float[M + 1], NX = new float[M + 1], NY = new float[M + 1], HW = new float[M + 1];
     private static final float[] ARM_PROF = new float[M + 1];
     private static float[] RCOS = new float[32], RSIN = new float[32], RRAD = new float[32], RH = new float[32];
-    private static final Path L1 = new Path(), L2 = new Path(), L3 = new Path(), DRY = new Path(), HALO = new Path();
+    private static final Path L1 = new Path(), L2 = new Path(), L3 = new Path(), DRY = new Path();
 
     static {
         for (int j = 0; j <= M; j++) {
@@ -108,19 +108,17 @@ final class InkArt {
         if (flat != 1) c.scale(1, flat);
         p.ga = 1;
         // 外圈的水晕：整圈一条宽而淡的墨渍（两层，外淡内稍深），略有起伏
-        Path h = HALO;
-        h.rewind();
+        Strips st = p.strips();
         int steps = 24;
-        for (int j = 0; j <= steps; j++) {
+        for (int j = 0; j < steps; j++) {
             float a = TAU * j / steps;
             float rr = r * (1 + 0.025f * (float) Math.sin(3 * a + seed) + 0.015f * (float) Math.sin(5 * a - seed));
-            float px = (float) Math.cos(a) * rr, py = (float) Math.sin(a) * rr;
-            if (j == 0) h.moveTo(px, py);
-            else h.lineTo(px, py);
+            st.px[j] = (float) Math.cos(a) * rr;
+            st.py[j] = (float) Math.sin(a) * rr;
         }
-        h.close();
-        p.stroke(h, Pen.rgba(col, 0.055f * fade), hw * 7.5f + 13);
-        p.stroke(h, Pen.rgba(col, 0.135f * fade), hw * 3.0f + 4);
+        st.loop(steps, hw * 7.5f + 13, Pen.rgba(col, 0.055f * fade));
+        st.loop(steps, hw * 3.0f + 4, Pen.rgba(col, 0.135f * fade));
+        st.flush();
         // 四笔毛笔弧，首尾相接又略有重叠；相邻两笔半径错开一点，叠出墨色的层次
         L1.rewind();
         L2.rewind();
@@ -134,19 +132,18 @@ final class InkArt {
         p.fill(L2, Pen.rgba(col, 0.42f * fade));
         p.fill(L3, Pen.rgba(col, 0.62f * fade));
         // 飞白：浓笔外侧断断续续的细丝
-        Path d = DRY;
-        d.rewind();
+        st = p.strips();
         for (int k = 0; k < 5; k++) {
             float a0 = base * 0.7f + k * 1.31f + 0.3f;
             float rr = r + hw * (1.1f + 0.35f * (k % 3));
             for (int j = 0; j <= 6; j++) {
                 float a = a0 + 0.07f * j * (1 + (k & 1));
-                float px = (float) Math.cos(a) * rr, py = (float) Math.sin(a) * rr;
-                if (j == 0) d.moveTo(px, py);
-                else d.lineTo(px, py);
+                st.px[j] = (float) Math.cos(a) * rr;
+                st.py[j] = (float) Math.sin(a) * rr;
             }
+            st.stroke(7, 1f, Pen.rgba(col, 0.5f * fade));
         }
-        p.stroke(d, Pen.rgba(col, 0.5f * fade), 1f);
+        st.flush();
         // 飞溅的墨点
         if (al > 0.12f) {
             for (int i = 0; i < 9; i++) {

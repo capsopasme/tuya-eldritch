@@ -30,8 +30,7 @@ final class ParadeArt {
     private boolean broken;
     private Object fx;
     private final Paint pass = new Paint(), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final SoftLayer sky = new SoftLayer();
-    private final Path path = new Path();
+    private final SoftLayer skyL = new SoftLayer();
     private final Rect r = new Rect();
     private final RectF q = new RectF();
     private LinearGradient duskG;
@@ -105,11 +104,18 @@ final class ParadeArt {
         if (broken || Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return false;
         try {
             RuntimeShader s = (RuntimeShader) fx;
-            if (s == null) pass.setShader((RuntimeShader) (fx = s = new RuntimeShader(AgslPetalway.SRC)));
+            if (s == null) pass.setShader((RuntimeShader) (fx = s = Noise.fx(AgslPetalway.SRC)));
             s.setFloatUniform("uE", p.ga * a, H, clock % 600f, which);
             s.setFloatUniform("uM", mx, my, R, hz);
             s.setFloatUniform("uP", reach, sm((t - 0.5f) / 3.0f), t * 16, 0);
-            c.drawRect(x0, which == 0 ? y0 : Math.max(y0, hz), x1, y1, pass);
+            if (which == 0) { // 天色、薄云、月晕全是柔的：低分辨率算完放大铺回去
+                Canvas lc = skyL.begin(c, x1 - x0, y1 - y0, SoftLayer.density(px, 1.35f)), q = lc == null ? c : lc;
+                q.save();
+                if (lc != null) q.translate(-x0, -y0);
+                q.drawRect(x0, y0, x1, y1, pass);
+                q.restore();
+                if (lc != null) skyL.end(c, x0, y0);
+            } else c.drawRect(x0, Math.max(y0, hz), x1, y1, pass);
             return true;
         } catch (RuntimeException e) {
             Log.w(TAG, "花径的着色器不可用，换成简单画法", e);
@@ -191,7 +197,6 @@ final class ParadeArt {
         int col = who == 0 ? 0xfff0f4 : who == 1 ? 0xffc4d6 : who == 4 ? 0xd6e2ff : who == 8 ? 0xe6d0ff : 0xe8f0ff;
         float side = front ? 1 : -1, sy = who == 0 ? -168 : who == 8 ? -186 : -150, sx = 26 * side;
         int n = 18;
-        path.rewind();
         float ph = clock * 1.3f + seed * 1.7f + (front ? 0 : 1.4f), qx = sx, qy = sy, dir = front ? -0.18f : (float) Math.PI + 0.25f;
         for (int i = 0; i <= n; i++) {
             float u = i / (float) n;
@@ -201,24 +206,20 @@ final class ParadeArt {
             qx += cos(dir) * 8.5f;
             qy += sin(dir) * 8.5f;
         }
-        for (int zed = 0; zed < 2; zed++)
-            for (int j = 0; j <= n; j++) {
-                int i = zed == 0 ? j : n - j, i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1);
-                float tx = wx[i1] - wx[i0], ty = wy[i1] - wy[i0], l = (float) Math.sqrt(tx * tx + ty * ty) + 1e-4f, u = i / (float) n;
-                float w = (zed == 0 ? 0.5f : -0.5f) * (3 + 13 * sin(Math.PI * Math.min(1, u * 0.8f + 0.12f)) * (0.55f + 0.45f * sin(ph * 0.7f - u * 5))) / l;
-                float X = x + (wx[i] - ty * w) * s, Y = y + (wy[i] + tx * w) * s;
-                if (zed == 0 && j == 0) path.moveTo(X, Y);
-                else path.lineTo(X, Y);
-            }
-        path.close();
-        p.fill(path, Pen.rgba(col, 0.46f * a));
-        path.rewind();
+        Strips st = p.strips();
+        int argb = p.mul(Pen.rgba(col, 0.46f * a), 1);
         for (int i = 0; i <= n; i++) {
-            float X = x + wx[i] * s, Y = y + wy[i] * s;
-            if (i == 0) path.moveTo(X, Y);
-            else path.lineTo(X, Y);
+            int i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1);
+            float tx = wx[i1] - wx[i0], ty = wy[i1] - wy[i0], l = (float) Math.sqrt(tx * tx + ty * ty) + 1e-4f, u = i / (float) n, nx = -ty / l, ny = tx / l;
+            float w = 0.5f * (3 + 13 * sin(Math.PI * Math.min(1, u * 0.8f + 0.12f)) * (0.55f + 0.45f * sin(ph * 0.7f - u * 5)));
+            st.row(x + (wx[i] + nx * w) * s, y + (wy[i] + ny * w) * s, x + (wx[i] - nx * w) * s, y + (wy[i] - ny * w) * s, nx, ny, argb, argb);
         }
-        p.stroke(path, Pen.rgba(0xffffff, 0.40f * a), 1.6f * s);
+        for (int i = 0; i <= n; i++) {
+            st.px[i] = x + wx[i] * s;
+            st.py[i] = y + wy[i] * s;
+        }
+        st.stroke(n + 1, 1.6f * s, p.mul(Pen.rgba(0xffffff, 0.40f * a), 1));
+        st.flush();
     }
 
     private final float[] wx = new float[19], wy = new float[19];

@@ -46,7 +46,7 @@ final class BloodArt {
     private static final int[] MOTE_COLS = {0x8a0c20, 0xd81c36, 0xff8a96};
     private boolean init;
 
-    private float lastT = Float.NaN, tilt, bank, q1, q2;
+    private float lastT = Float.NaN, lastAlpha, tilt, bank, q1, q2;
 
     BloodArt(Pen p) {
         this.p = p;
@@ -121,19 +121,31 @@ final class BloodArt {
         float yEnd = (TH - TY) * S;
         boolean opening = u0 < 3;
         float size = opening ? 0.60f + 0.40f * spring((u0 - 0.06f) / 0.95f) : 1, hem = opening ? 0.22f + 0.78f * spring((u0 - 0.42f) / 0.66f) : 1;
+        float roll = bank * 0.42f, cr = (float) Math.cos(roll), sr = (float) Math.sin(roll);
+        // 只跟第几列有关的：呼吸走到哪了、那道波的相位
+        for (int k = 0; k <= mc; k++) {
+            float ax = Math.abs((gx + gw * k / mc - TX) * S), span = clamp((ax - 10) / 128f, 0, 1);
+            colB[k] = breath(s - 0.22f * span) * 2 - 1; // -1 收 .. 1 张
+            double a = t * 5.6f - span * 2.4f;
+            colS[k] = Math.sin(a);
+            colC[k] = Math.cos(a);
+        }
         for (int r = 0; r <= mr; r++) {
             float y0 = (gy + gh * r / mr - TY) * S;
+            double a0 = clamp(y0 / 120f, -0.5f, 1f) * 0.9f, rowS = Math.sin(a0), rowC = Math.cos(a0);
+            float u = clamp((y0 - 26) / (yEnd - 26), 0, 1), droop = sm(34, 74, y0);
+            float sway = (float) Math.sin(t * 5.0f - u * 5.4f) * 13f * u + (bank - lerp(q1, q2, u)) * -46f * u - q2 * 14f * u;
             for (int side = -1; side <= 1; side += 2) {
                 float x = 0, z = 0, pr = 0;
                 // 从心口往外走：左半边列号递减，右半边递增
                 int k0 = side < 0 ? (int) Math.floor((TX - gx) / gw * mc) : (int) Math.floor((TX - gx) / gw * mc) + 1;
                 for (int k = k0; k >= 0 && k <= mc; k += side) {
                     float x0 = (gx + gw * k / mc - TX) * S, ax = Math.abs(x0);
-                    float robe = sm(34, 74, y0) * (1 - sm(26, 52, ax));
+                    float robe = droop * (1 - sm(26, 52, ax));
                     float yy = opening && y0 > 26 ? lerp(y0, 26 + (y0 - 26) * hem, robe) : y0; // 血袍卷着，展开时垂落下来
                     float span = clamp((ax - 10) / 128f, 0, 1), wing = sm(8, 60, ax) * (1 - robe);
-                    float b = breath(s - 0.22f * span) * 2 - 1; // -1 收 .. 1 张
-                    float wave = (float) Math.sin(t * 5.6f - span * 2.4f - clamp(y0 / 120f, -0.5f, 1f) * 0.9f);
+                    float b = colB[k];
+                    float wave = (float) (colS[k] * rowC - colC[k] * rowS);
                     float th = wing * (0.16f + 0.34f * wave * (0.45f + 0.55f * span) - 0.20f * b);
                     float fo = 0;
                     if (opening) {
@@ -147,11 +159,8 @@ final class BloodArt {
                     float ang = -wing * (0.085f * b + 0.05f * side * bank) + 1.18f * fo * sm(4, 40, ax);
                     float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
                     float px = (x * ca - (yy + 4) * sa * (1 - 0.55f * clamp(fo, 0, 1))) * size, py = (x * sa + (yy + 4) * ca) * size - 4;
-                    float roll = bank * 0.42f, wx = side * px, rx = wx * (float) Math.cos(roll) + z * (float) Math.sin(roll),
-                            rz = z * (float) Math.cos(roll) - wx * (float) Math.sin(roll);
+                    float wx = side * px, rx = wx * cr + z * sr, rz = z * cr - wx * sr;
                     float per = 420f / Math.max(200f, 420f - rz);
-                    float u = clamp((y0 - 26) / (yEnd - 26), 0, 1);
-                    float sway = (float) Math.sin(t * 5.0f - u * 5.4f) * 13f * u + (bank - lerp(q1, q2, u)) * -46f * u - q2 * 14f * u;
                     int n = r * (mc + 1) + k;
                     out[n * 2] = rx * per + sway * robe;
                     out[n * 2 + 1] = (py - rz * 0.42f) * per + robe * u * 5f * b;
@@ -164,6 +173,9 @@ final class BloodArt {
         }
     }
 
+    private final float[] colB = new float[MC + 1];
+    private final double[] colS = new double[MC + 1], colC = new double[MC + 1];
+
     /** (x, y) = 心口；st = 道具生效后的秒数 */
     void draw(float x, float y, float vx, float vy, float t, float st, float fade) {
         ensure();
@@ -171,6 +183,8 @@ final class BloodArt {
         float alpha = clamp(p.ga * fade, 0, 1), ga0 = p.ga;
         if (alpha <= 0.003f) return;
         float s = st - (float) C.BLOOD_BURST, u0 = s / (float) C.BLOOD_UNFOLD;
+        twin = t == lastT && alpha == lastAlpha;
+        lastAlpha = alpha;
         if (t != lastT) { // 跨屏双绘时只推进一次
             float dt = Float.isNaN(lastT) || t < lastT || t - lastT > 0.25f ? 1 : t - lastT;
             lastT = t;
@@ -268,7 +282,7 @@ final class BloodArt {
 
         // 展开：血珠从心口一股股涌出去，落到刀羽的位置上凝住；心核先亮透，再慢慢沉下来
         if (raw > 0) {
-            motes.draw(p, ItemArt.bodyAux, mesh, raw, 0, -1, 140f, MOTE_COLS, 1f);
+            motes.draw(p, ItemArt.bodyMask, mesh, raw, 0, -1, 140f, MOTE_COLS, 1f);
             core();
             float pop = sm(0, 0.10f, u0), dim = 1 - sm(0.40f, 1.0f, u0), beat = 1 + 0.10f * (float) Math.sin(t * 60);
             p.glowCircle(0, -1, (16f + 52f * pop) * beat, coreGlow, 0.95f * dim);
@@ -284,7 +298,7 @@ final class BloodArt {
 
         // 6. 退场：化开的血一缕缕流回心口，聚成一点，再炸成雷
         if (out > 0) {
-            motes.draw(p, ItemArt.bodyAux, mesh, out, 0, -1, 140f, MOTE_COLS, 1f);
+            motes.draw(p, ItemArt.bodyMask, mesh, out, 0, -1, 140f, MOTE_COLS, 1f);
             core();
             float in = out * out * (3 - 2 * out), pinch = clamp((out - 0.84f) / 0.16f, 0, 1);
             p.glowCircle(0, -1, (20f + 48f * in) * (1 - 0.65f * pinch * pinch), coreGlow, 0.2f + 0.8f * in);
@@ -306,6 +320,12 @@ final class BloodArt {
     private Paint bloomPaint;
     private boolean bloomBad;
     private final SoftLayer bloomLayer = new SoftLayer();
+    private final SoftLayer smogLayer = new SoftLayer();
+    /** 贴着屏幕边时左右各画一份：第二份和第一份一模一样，离屏的两层直接再贴一次 */
+    private boolean twin;
+    private float smogX, smogY;
+    /** 一个屏幕像素多少单位（Scene 定好屏幕大小后设一次） */
+    float px = 1 / 3.375f;
     private static final float BR = 128;
 
     /** 收墨时四面八方往心口抽的线：越靠近越快、越细 */
@@ -324,10 +344,11 @@ final class BloodArt {
             try {
                 if (bloomFx == null) {
                     bloomPaint = new Paint();
-                    bloomPaint.setShader((RuntimeShader) (bloomFx = new RuntimeShader(AgslBloodbloom.SRC)));
+                    bloomPaint.setShader((RuntimeShader) (bloomFx = Noise.fx(AgslBloodbloom.SRC)));
                 }
                 RuntimeShader f = (RuntimeShader) bloomFx;
                 float e = BR * 1.45f;
+                if (twin && bloomLayer.again(c, -e, -e)) return;
                 f.setFloatUniform("uA", u, t % 500f, a, BR);
                 f.setFloatUniform("uB", 11.3f, zip);
                 Canvas lc = bloomLayer.begin(c, e * 2, e * 2, 1.7f), q = lc == null ? c : lc;
@@ -367,6 +388,7 @@ final class BloodArt {
         Bitmap aux = ItemArt.bodyAux;
         if (a <= 0.01f) return;
         if (smogFx.ok() && aux != null) {
+            if (twin && smogLayer.again(c, smogX, smogY)) return;
             RuntimeShader sh = smogFx.shader();
             sh.setFloatUniform("uT", t % 1000f);
             sh.setFloatUniform("uAlpha", a);
@@ -376,7 +398,23 @@ final class BloodArt {
             sh.setFloatUniform("uOut", out);
             sh.setFloatUniform("uSrc", TX, TY);
             sh.setFloatUniform("uDim", TW, TH);
-            if (smogFx.drawMesh(c, aux, smog)) return;
+            // 煞烟是一团团软的：按网格的外框开一层低清的，画完放大铺回去
+            float l = 1e9f, u = 1e9f, r = -1e9f, d = -1e9f;
+            for (int i = 0; i < smog.length; i += 2) {
+                l = Math.min(l, smog[i]);
+                r = Math.max(r, smog[i]);
+                u = Math.min(u, smog[i + 1]);
+                d = Math.max(d, smog[i + 1]);
+            }
+            smogX = l;
+            smogY = u;
+            Canvas lc = smogLayer.begin(c, r - l, d - u, SoftLayer.density(px, 1.35f)), q = lc == null ? c : lc;
+            q.save();
+            if (lc != null) q.translate(-l, -u);
+            boolean ok = smogFx.drawMesh(q, aux, smog);
+            q.restore();
+            if (lc != null) smogLayer.end(c, l, u);
+            if (ok) return;
         }
         p.glowOval(0, 34, 150 * (0.7f + 0.3f * b), 140 * (0.7f + 0.3f * b), fallback, a * (1 - out));
     }

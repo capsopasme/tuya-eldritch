@@ -327,13 +327,12 @@ final class InkGateArt {
         blot.close();
     }
 
-    /** 着色器预热：几乎看不见地画一遍 */
+    /** 着色器预热 */
     void warm(Pen p, View2 v, Warp dummy, ThemeArt world) {
         float ga0 = p.ga;
-        p.ga = 1.2f / 255;
         build();
         p.glowCircle(dummy.ax > 0 ? (float) dummy.ax : v.W / 2, v.H / 2, 20, paper, 1);
-        ink(p, v, v.W / 2, v.H / 2, 40, 10, 1.2f / 255, false, 1);
+        ink(p, v, v.W / 2, v.H / 2, 40, 10, p.ga, false, 1);
         p.ga = ga0;
     }
 }

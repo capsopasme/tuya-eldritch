@@ -2,7 +2,6 @@ package io.github.capsopasme.tuya.gfx;
 
 import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -26,18 +25,7 @@ final class DinoSprite {
     void initResources(Resources res) {
         if (started || res == null) return;
         started = true;
-        Thread t = new Thread(() -> {
-            try {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inScaled = false;
-                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                bmp = BitmapFactory.decodeResource(res, R.drawable.dino_sprites, opts);
-            } catch (Throwable e) {
-                Log.w(TAG, "小霸王龙精灵图解码失败，用 2D 画法", e);
-            }
-        }, "dino-sprites");
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
+        Loader.run("小霸王龙", Loader.SOON, () -> bmp = Loader.art(res, R.drawable.dino_sprites)); // 失败了就用 2D 画法
     }
 
     boolean ok() {

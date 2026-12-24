@@ -7,21 +7,18 @@ uniform float4 uA;       // 根部半径, 全长, 虚焦（单位）, 一个像�
 uniform float4 uB;       // 雾, 根部的雾, 扭转, 时间
 uniform float4 uD;       // 吸盘张开, 种子, 透明度, 冷光底色
 uniform float4 uP;       // 两道心跳光：位置, 强度, 位置, 强度
+uniform shader uHash;    // Noise：哈希表
 
 // 衰减：自变量封顶，免得有的 GPU / 软件管线在很负的指数上算出脏值
 float fall(float x) {
     return exp(-min(x, 24.0));
 }
-float h2(float2 p) {
-    p = fract(p * float2(0.1031, 0.1130));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.y * 7.13);
-}
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 x) {
     float2 i = floor(x);
     float2 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).g);
 }
 float skin(float2 q) {
     float a = vn(q * float2(3.4, 2.6));
@@ -72,11 +69,9 @@ half4 main(float2 p) {
     float2 q = float2(s, th * 1.25 + uD.y);
     float e = 0.045;
     float s0 = skin(q);
-    float gs = (skin(q + float2(e, 0.0)) - s0) / e;
-    float gt = (skin(q + float2(0.0, e)) - s0) / e;
     float detail = smoothstep(1.4, 5.0, w / uA.w * 0.25) * (1.0 - smoothstep(1.5, 7.0, uA.z));
-    float amp = 0.115 * detail;
-    float2 gr = float2(gs, gt) * amp;
+    float2 gr = float2(0.0);
+    if (detail > 0.0) gr = float2(skin(q + float2(e, 0.0)) - s0, skin(q + float2(0.0, e)) - s0) / e * (0.115 * detail);   // 太细、太虚的看不出皮纹
 
     // 两排吸盘
     float dth = th - ph;

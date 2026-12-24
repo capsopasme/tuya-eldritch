@@ -2,6 +2,8 @@ package io.github.capsopasme.tuya.app;
 
 import android.content.Context;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Message;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -74,7 +76,7 @@ final class Haptics {
 
     volatile boolean enabled = true;
     /** 初始化出了问题：整个震动功能关闭（设置里显示“不支持”） */
-    private boolean broken;
+    private volatile boolean broken;
 
     // 正在播的那一段：到什么时候、优先级多少
     private long busyUntil;
@@ -121,14 +123,30 @@ final class Haptics {
         vib = v;
         has = v != null && v.hasVibrator();
         ampControl = has && v.hasAmplitudeControl();
-        if (!has) return;
+        fx = has ? FxThread.handler(this::handle) : null;
+        if (has) fx.sendEmptyMessage(INIT);
+    }
+
+    /** 查预设、查原语、生成波形要好几次跨进程调用，震动本身也是一次：都放在 {@link FxThread} 线程上，主线程只管挑震哪个 */
+    private static final int INIT = 0, PLAY = 1, CANCEL = 2;
+    private final Handler fx;
+    private volatile boolean ready;
+
+    private boolean handle(Message m) {
         try {
-            init();
+            if (m.what == INIT) {
+                init();
+                ready = true;
+            } else if (m.what == PLAY) vib.vibrate(((Cue) m.obj).effect);
+            else vib.cancel();
         } catch (RuntimeException e) {
             // 震动只是锦上添花：不管哪一步出了岔子，都只是关掉震动，绝不能让游戏起不来
-            Log.w(TAG, "震动初始化失败，已关闭震动", e);
-            broken = true;
+            if (m.what == INIT) {
+                Log.w(TAG, "震动初始化失败，已关闭震动", e);
+                broken = true;
+            } // 少数系统在后台 / 省电时会拒绝震动，忽略
         }
+        return true;
     }
 
     private void init() {
@@ -399,17 +417,12 @@ final class Haptics {
     }
 
     private void play(Cue c) {
-        if (c.effect == null) return;
+        if (!ready || c.effect == null) return;
         long now = SystemClock.uptimeMillis();
         if (now - c.last < c.gap) return;
         // 正在播更大的一段：小的不打断
         if (now < busyUntil && c.prio < busyPrio) return;
-        try {
-            vib.vibrate(c.effect);
-        } catch (RuntimeException e) {
-            // 少数系统在后台 / 省电时会拒绝，忽略
-            return;
-        }
+        fx.obtainMessage(PLAY, c).sendToTarget();
         c.last = now;
         lastPlayed = c;
         busyUntil = now + c.total;
@@ -421,9 +434,7 @@ final class Haptics {
         if (!has || broken) return;
         pending = null;
         busyUntil = 0;
-        try {
-            vib.cancel();
-        } catch (RuntimeException ignored) {
-        }
+        fx.removeMessages(PLAY);
+        fx.sendEmptyMessage(CANCEL);
     }
 }

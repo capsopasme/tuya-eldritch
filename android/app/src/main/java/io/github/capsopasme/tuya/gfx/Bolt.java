@@ -1,6 +1,10 @@
 package io.github.capsopasme.tuya.gfx;
 
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RuntimeShader;
+import android.os.Build;
 
 /**
  * 闪电：两点之间的锯齿折线（中段抖得最厉害、两端钉住），外加一根小分叉。
@@ -10,7 +14,6 @@ final class Bolt {
     private Bolt() {}
 
     private static final int MAXN = 14;
-    private static final float[] PX = new float[MAXN + 1], PY = new float[MAXN + 1];
     private static final Path PATH = new Path();
 
     /** 0..1 的哈希噪声 */
@@ -30,41 +33,100 @@ final class Bolt {
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         if (len < 2 || al <= 0.01f) return;
         int n = Math.max(3, Math.min(MAXN, (int) (len / 16)));
-        float nx = -dy / len, ny = dx / len;
         float q = (float) Math.floor(clock * 36);
         float amp = Math.min(26, len * 0.13f);
-        Path path = PATH;
-        path.rewind();
+        // 折点放在自己的坐标系里：原点在起点、+x 指向终点
+        float maxY = 0, minY = 0;
         for (int i = 0; i <= n; i++) {
-            float u = (float) i / n;
-            float off = 0;
+            float u = (float) i / n, off = 0;
             if (i > 0 && i < n) {
                 float env = (float) Math.sin(u * Math.PI);
                 off = (hash(seed + i, q) - 0.5f) * 2 * amp * (0.35f + 0.65f * env);
             }
-            float px = x0 + dx * u + nx * off, py = y0 + dy * u + ny * off;
-            PX[i] = px;
-            PY[i] = py;
-            if (i == 0) path.moveTo(px, py);
-            else path.lineTo(px, py);
+            PTS[i * 2] = len * u;
+            PTS[i * 2 + 1] = off;
+            maxY = Math.max(maxY, off);
+            minY = Math.min(minY, off);
         }
         // 分叉：从中段某个折点斜着劈出去一小截
-        if (n >= 4) {
+        boolean fork = n >= 4;
+        if (fork) {
             int k = 1 + (int) (hash(seed, 7.1f) * (n - 2));
             float side = hash(seed + 3, q) < 0.5f ? -1 : 1;
             float bl = len * (0.18f + 0.14f * hash(seed + 5, q));
-            float bx = PX[k], by = PY[k];
-            path.moveTo(bx, by);
-            float ux = dx / len, uy = dy / len;
+            FORK[0] = PTS[k * 2];
+            FORK[1] = PTS[k * 2 + 1];
             for (int j = 1; j <= 3; j++) {
                 float t = j / 3f;
                 float jit = (hash(seed + 11 + j, q) - 0.5f) * bl * 0.35f;
-                path.lineTo(bx + (ux * 0.6f + nx * side * 0.8f) * bl * t + nx * jit, by + (uy * 0.6f + ny * side * 0.8f) * bl * t + ny * jit);
+                FORK[j * 2] = FORK[0] + 0.6f * bl * t;
+                FORK[j * 2 + 1] = FORK[1] + 0.8f * side * bl * t + jit;
+                maxY = Math.max(maxY, FORK[j * 2 + 1]);
+                minY = Math.min(minY, FORK[j * 2 + 1]);
             }
         }
-        p.stroke(path, Pen.rgba(glow, 0.32f * al), w * 4.2f);
-        p.stroke(path, Pen.rgba(mid, 0.9f * al), w * 1.6f);
-        p.stroke(path, Pen.rgba(core, al), w * 0.6f);
+        Canvas c = p.c;
+        c.save();
+        c.translate(x0, y0);
+        c.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
+        if (!shaded(p, n, len, w, al, glow, mid, core, fork, minY, maxY)) {
+            Path path = PATH;
+            path.rewind();
+            path.moveTo(PTS[0], PTS[1]);
+            for (int i = 1; i <= n; i++) path.lineTo(PTS[i * 2], PTS[i * 2 + 1]);
+            if (fork) {
+                path.moveTo(FORK[0], FORK[1]);
+                for (int j = 1; j <= 3; j++) path.lineTo(FORK[j * 2], FORK[j * 2 + 1]);
+            }
+            p.stroke(path, Pen.rgba(glow, 0.32f * al), w * 4.2f);
+            p.stroke(path, Pen.rgba(mid, 0.9f * al), w * 1.6f);
+            p.stroke(path, Pen.rgba(core, al), w * 0.6f);
+        }
+        c.restore();
+    }
+
+    private static final float[] PTS = new float[(MAXN + 1) * 2], FORK = new float[8];
+    private static Paint fx;
+    private static boolean broken;
+
+    /**
+     * 三遍描边在着色器里一次算完（量到折线的距离）。用 Path 描的话，一道闪电就是三张半个屏幕大的抗锯齿蒙版，
+     * 形状每帧都算新的，全得在 CPU 上重画再传进显存。
+     */
+    private static boolean shaded(Pen p, int n, float len, float w, float al, int glow, int mid, int core, boolean fork, float minY, float maxY) {
+        float step = len / n, m = w * 2.1f;
+        // 太粗的（外光够得着隔壁再隔壁那一段）退回描边
+        if (broken || Build.VERSION.SDK_INT < 33 || !p.c.isHardwareAccelerated() || m > step * 0.9f) return false;
+        try {
+            if (fx == null) {
+                Paint q = new Paint();
+                q.setShader(new RuntimeShader(AgslBolt.SRC));
+                fx = q;
+            }
+            RuntimeShader s = (RuntimeShader) fx.getShader();
+            float px = p.unit();
+            for (int i = n + 1; i <= MAXN; i++) PTS[i * 2] = PTS[i * 2 + 1] = 0;
+            s.setFloatUniform("uP", PTS);
+            s.setFloatUniform("uB", FORK);
+            s.setFloatUniform("uN", n, 1 / step, px, fork ? 1 : 0);
+            s.setFloatUniform("uW", w * 2.1f * px, w * 0.8f * px, w * 0.3f * px);
+            color(s, "uC0", p.mul(Pen.rgba(glow, 0.32f * al), 1), w * 4.2f * px);
+            color(s, "uC1", p.mul(Pen.rgba(mid, 0.9f * al), 1), w * 1.6f * px);
+            color(s, "uC2", p.mul(Pen.rgba(core, al), 1), w * 0.6f * px);
+            float g = m + 1 / px, x1 = len;
+            if (fork) x1 = Math.max(x1, FORK[6]);
+            p.c.drawRect(-g, minY - g, x1 + g, maxY + g, fx);
+            return true;
+        } catch (RuntimeException e) {
+            android.util.Log.w("tuya", "闪电的着色器不可用", e);
+            broken = true;
+            return false;
+        }
+    }
+
+    /** 不到一个像素宽的线按宽度减淡 */
+    private static void color(RuntimeShader s, String name, int argb, float wpx) {
+        s.setFloatUniform(name, (argb >> 16 & 255) / 255f, (argb >> 8 & 255) / 255f, (argb & 255) / 255f, (argb >>> 24) / 255f * Math.min(1, wpx));
     }
 
     /** 血铠配色 */

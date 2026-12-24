@@ -45,6 +45,20 @@ final class AbyssLens {
             "  return c;",
             "}");
 
+    /** 菜单预热：虚焦 + 扭曲连着走一遍，4 个像素大 */
+    void warm(Canvas c) {
+        if (broken || Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return;
+        RenderNode n = new RenderNode("lens_warm");
+        n.setPosition(0, 0, 4, 4);
+        n.beginRecording(4, 4).drawColor(0xfff7f4e1);
+        n.endRecording();
+        if (warp == null) warp = new RuntimeShader(SRC);
+        RuntimeShader s = (RuntimeShader) warp;
+        s.setFloatUniform("uSize", 4, 4);
+        n.setRenderEffect(RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(s, "src"), RenderEffect.createBlurEffect(2, 2, Shader.TileMode.CLAMP)));
+        c.drawRenderNode(n);
+    }
+
     /** 返回要画到的画布；画不了返回 null */
     Canvas begin(Canvas c) {
         if (broken || Build.VERSION.SDK_INT < 31 || !c.isHardwareAccelerated()) return null;

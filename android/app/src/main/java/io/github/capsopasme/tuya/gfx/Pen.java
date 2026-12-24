@@ -27,6 +27,9 @@ public final class Pen {
     public final Path path = new Path();
     public final Path path2 = new Path();
     public final RectF rect = new RectF();
+    /** 一个坐标单位有几个屏幕像素（窗口大小定下来时由 Scene 填） */
+    public float px = 3;
+    private Strips strips;
 
     public static final Typeface BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
     public static final Typeface NORMAL = Typeface.DEFAULT;
@@ -210,6 +213,18 @@ public final class Pen {
     }
 
     // ---------- 绘制 ----------
+    /** 眼下一个坐标单位合几个屏幕像素（抗锯齿那一圈要用） */
+    float unit() {
+        float u = c instanceof BatchCanvas b ? b.unit() : 0;
+        return u > 0 ? u : px;
+    }
+
+    /** 开始攒一批每帧都在变形的线条 / 飘带（画完记得 flush） */
+    Strips strips() {
+        if (strips == null) strips = new Strips();
+        return strips.begin(c, unit());
+    }
+
     public void fill(Path p, int argb) {
         prepFill(mul(argb, 1));
         c.drawPath(p, fill);
@@ -232,12 +247,16 @@ public final class Pen {
     }
 
     public void circle(float x, float y, float r, int argb) {
-        prepFill(mul(argb, 1));
+        int col = mul(argb, 1);
+        if (c instanceof BatchCanvas b && b.disc(x, y, r, col)) return;
+        prepFill(col);
         c.drawCircle(x, y, r, fill);
     }
 
     public void circleStroke(float x, float y, float r, int argb, float w) {
-        setStroke(mul(argb, 1), w);
+        int col = mul(argb, 1);
+        if (c instanceof BatchCanvas b && b.ring(x, y, r, w, col)) return;
+        setStroke(col, w);
         c.drawCircle(x, y, r, stroke);
     }
 
@@ -255,6 +274,10 @@ public final class Pen {
     public void glowCircle(float x, float y, float r, Shader s, float alpha) {
         int a = clamp255(alpha * ga);
         if (a == 0 || r <= 0) return;
+        if (c instanceof BatchCanvas b && s instanceof Grad.Glow g) {
+            b.glow(x, y, r, r, 1, 0, a << 24 | g.rgb);
+            return;
+        }
         setShade(s, a);
         c.save();
         c.translate(x, y);
@@ -267,6 +290,10 @@ public final class Pen {
     public void glowOval(float cx, float cy, float rx, float ry, Shader s, float alpha) {
         int a = clamp255(alpha * ga);
         if (a == 0 || rx <= 0 || ry <= 0) return;
+        if (c instanceof BatchCanvas b && s instanceof Grad.Glow g) {
+            b.glow(cx, cy, rx, ry, 1, 0, a << 24 | g.rgb);
+            return;
+        }
         setShade(s, a);
         c.save();
         c.translate(cx, cy);
@@ -279,6 +306,11 @@ public final class Pen {
     public void glowOvalRot(float cx, float cy, float rx, float ry, float deg, Shader s, float alpha) {
         int a = clamp255(alpha * ga);
         if (a == 0 || rx <= 0 || ry <= 0) return;
+        if (c instanceof BatchCanvas b && s instanceof Grad.Glow g) {
+            double t = Math.toRadians(deg);
+            b.glow(cx, cy, rx, ry, (float) Math.cos(t), (float) Math.sin(t), a << 24 | g.rgb);
+            return;
+        }
         setShade(s, a);
         c.save();
         c.translate(cx, cy);
@@ -289,8 +321,10 @@ public final class Pen {
     }
 
     public void ovalFill(float cx, float cy, float rx, float ry, int argb) {
+        int col = mul(argb, 1);
+        if (c instanceof BatchCanvas b && b.oval(cx, cy, rx, ry, col)) return;
         rect.set(cx - rx, cy - ry, cx + rx, cy + ry);
-        prepFill(mul(argb, 1));
+        prepFill(col);
         c.drawOval(rect, fill);
     }
 
@@ -335,7 +369,9 @@ public final class Pen {
     }
 
     public void line(float x0, float y0, float x1, float y1, int argb, float w) {
-        setStroke(mul(argb, 1), w);
+        int col = mul(argb, 1);
+        if (strokeCap == Paint.Cap.ROUND && c instanceof BatchCanvas b && b.line(x0, y0, x1, y1, w, col)) return;
+        setStroke(col, w);
         c.drawLine(x0, y0, x1, y1, stroke);
     }
 
@@ -344,6 +380,14 @@ public final class Pen {
         if (floatCount < 4) return;
         int col = mul(argb, 1);
         if ((col >>> 24) == 0) return;
+        if (strokeCap == Paint.Cap.ROUND && c instanceof BatchCanvas b) {
+            for (int i = 0; i + 3 < floatCount; i += 4)
+                if (!b.line(pts[i], pts[i + 1], pts[i + 2], pts[i + 3], w, col)) {
+                    setStroke(col, w);
+                    c.drawLine(pts[i], pts[i + 1], pts[i + 2], pts[i + 3], stroke);
+                }
+            return;
+        }
         setStroke(col, w);
         c.drawLines(pts, 0, floatCount, stroke);
     }

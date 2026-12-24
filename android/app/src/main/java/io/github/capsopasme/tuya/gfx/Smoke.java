@@ -18,7 +18,7 @@ import io.github.capsopasme.tuya.game.Boss;
 final class Smoke {
     private static final int VARIANTS = 4, SIZE = 128, PUFFS = 64, EMBERS = 34;
 
-    private Bitmap[] puffs;
+    private volatile Bitmap[] puffs;
     /** [死法][0 远处的暗烟 / 1 近处的亮烟 / 2 烟心透出的灾光] */
     private final ColorMatrixColorFilter[][] tint = new ColorMatrixColorFilter[3][3];
     private final PorterDuffXfermode screen = new PorterDuffXfermode(PorterDuff.Mode.SCREEN);
@@ -34,8 +34,13 @@ final class Smoke {
 
     /** 生成贴图和调色（只做一次） */
     void build() {
+        if (puffs == null) bake();
+    }
+
+    /** 在后台算好（几十万次噪声）；真要用时还没好就等它算完，不会算两遍 */
+    synchronized void bake() {
         if (puffs != null) return;
-        puffs = new Bitmap[VARIANTS];
+        Bitmap[] puffs = new Bitmap[VARIANTS];
         int[] pix = new int[SIZE * SIZE];
         for (int v = 0; v < VARIANTS; v++) {
             for (int y = 0; y < SIZE; y++) {
@@ -57,7 +62,7 @@ final class Smoke {
                     pix[y * SIZE + x] = Pen.clamp255(d) << 24 | l << 16 | l << 8 | l;
                 }
             }
-            puffs[v] = Bitmap.createBitmap(pix, SIZE, SIZE, Bitmap.Config.ARGB_8888);
+            puffs[v] = Loader.gpu(Bitmap.createBitmap(pix, SIZE, SIZE, Bitmap.Config.ARGB_8888));
         }
         // 暗部 -> 亮部
         tint[Boss.KILL_SHOTS][0] = ramp(0x0d0716, 0x4a2e6a);
@@ -69,6 +74,7 @@ final class Smoke {
         tint[Boss.KILL_BLOOD][0] = ramp(0x0c0308, 0x4a1a30);
         tint[Boss.KILL_BLOOD][1] = ramp(0x18060e, 0xae5e78);
         tint[Boss.KILL_BLOOD][2] = ramp(0x000000, 0xf02c58);
+        this.puffs = puffs;
     }
 
     private static ColorMatrixColorFilter ramp(int dark, int light) {

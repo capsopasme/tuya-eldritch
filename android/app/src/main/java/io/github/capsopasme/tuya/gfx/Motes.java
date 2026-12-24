@@ -1,6 +1,5 @@
 package io.github.capsopasme.tuya.gfx;
 
-import android.graphics.Bitmap;
 
 /**
  * 退场时的“归流”：身体从远端往心口化掉，化下来的细屑沿弧线飞回心口，越近越快、越亮。
@@ -27,13 +26,14 @@ final class Motes {
         for (int i = 0; i < BUCKETS; i++) seg[i] = new float[n * 4];
     }
 
-    /** aux：半尺寸数据图（蓝通道 = 到轮廓的有向距离，> 128 在里面） */
-    private void plant(Bitmap aux) {
+    /** aux：半尺寸数据图的蓝通道（到轮廓的有向距离，> 128 在里面）；菜单预热时就撒好，退场那一刻不用现算 */
+    void plant(ItemArt.Mask aux) {
+        if (ready || aux == null) return;
         ready = true;
-        int w = aux.getWidth(), h = aux.getHeight(), k = 0;
+        int w = aux.w(), h = aux.h(), k = 0;
         for (int i = 1; i < 6000 && k < n; i++) {
             float u = i * 0.754877666f % 1, v = i * 0.569840291f % 1; // 低差异序列：铺得匀，不扎堆
-            if ((aux.getPixel((int) (u * (w - 1)), (int) (v * (h - 1))) & 255) < 132) continue;
+            if (aux.at((int) (u * (w - 1)), (int) (v * (h - 1))) < 132) continue;
             float cx = u * mc, cy = v * mr;
             int c = Math.min(mc - 1, (int) cx), r = Math.min(mr - 1, (int) cy);
             cell[k] = r * (mc + 1) + c;
@@ -46,9 +46,9 @@ final class Motes {
     /**
      * k = 退场进度 0..1；(hx, hy) = 心口；reach = 最远端离心口多远；cols = 由暗到亮三种颜色。
      */
-    void draw(Pen p, Bitmap aux, float[] mesh, float k, float hx, float hy, float reach, int[] cols, float alpha) {
+    void draw(Pen p, ItemArt.Mask aux, float[] mesh, float k, float hx, float hy, float reach, int[] cols, float alpha) {
         if (aux == null || k <= 0 || alpha <= 0.01f) return;
-        if (!ready) plant(aux);
+        plant(aux);
         cnt[0] = cnt[1] = cnt[2] = 0;
         int row = (mc + 1) * 2;
         for (int i = 0; i < n; i++) {

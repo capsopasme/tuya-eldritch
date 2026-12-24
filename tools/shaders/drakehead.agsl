@@ -9,19 +9,16 @@ uniform float4 uT;       // 雾的颜色 rgb, 眼里的光
 uniform float2 uZ;       // 贴图宽高
 uniform float4 uK;       // 从头顶飞过去的那位身上的光 rgb, 强度
 uniform float2 uKd;      // 它在哪个方向（贴图坐标系里）
+uniform shader uHash;    // Noise：哈希表
 
 float fall(float x) { return exp(-min(x, 24.0)); }
 float sq(float x) { return x * x; }
-float h2(float2 p) {
-    p = fract(p * float2(0.1031, 0.1130));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.y * 7.13);
-}
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 x) {
     float2 i = floor(x);
     float2 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).g);
 }
 // 焦、浓、重、淡、清：明暗落进五层墨里，层与层之间渗开，边上积一道水痕
 float3 wash(float x, float2 p) {

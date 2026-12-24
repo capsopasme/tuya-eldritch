@@ -173,7 +173,7 @@ final class StormArt {
         try {
             if (fx == null) {
                 paint = new Paint();
-                paint.setShader((RuntimeShader) (fx = new RuntimeShader(AgslThunder.SRC)));
+                paint.setShader((RuntimeShader) (fx = Noise.fx(AgslThunder.SRC)));
             }
             RuntimeShader s = (RuntimeShader) fx;
             // 雷环：一圈锯齿贴着冲击波滚出去，每秒换三十来个样子
@@ -222,7 +222,7 @@ final class StormArt {
         try {
             if (jetFx == null) {
                 jetPaint = new Paint();
-                jetPaint.setShader((RuntimeShader) (jetFx = new RuntimeShader(AgslBloodjet.SRC)));
+                jetPaint.setShader((RuntimeShader) (jetFx = Noise.fx(AgslBloodjet.SRC)));
             }
             ((RuntimeShader) jetFx).setFloatUniform("uA", t, clock % 100, a, 5.3f);
             float w = 118;

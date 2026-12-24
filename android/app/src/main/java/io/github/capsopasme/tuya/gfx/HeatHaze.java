@@ -24,12 +24,31 @@ final class HeatHaze {
     void prewarm() {
         if (broken || Build.VERSION.SDK_INT < 33 || shader33 != null) return;
         try {
-            shader33 = new RuntimeShader(AgslHeathaze.SRC);
+            shader33 = Noise.fx(AgslHeathaze.SRC);
             node33 = new RenderNode("heat_haze");
         } catch (RuntimeException e) {
             Log.w("tuya", "热浪着色器不可用", e);
             broken = true;
         }
+    }
+
+    /** 菜单预热：真的走一遍，4 个像素大 */
+    void warm(Canvas c, View2 v) {
+        prewarm();
+        if (broken || Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return;
+        RenderNode n = new RenderNode("haze_warm");
+        n.setPosition(0, 0, 4, 4);
+        n.beginRecording(4, 4).drawColor(0xfff7f4e1);
+        n.endRecording();
+        RuntimeShader s = (RuntimeShader) shader33;
+        s.setFloatUniform("uOrg", 0, 0);
+        s.setFloatUniform("uSize", 4, 4);
+        s.setFloatUniform("uScale", 1);
+        s.setFloatUniform("uW", v.W);
+        s.setFloatUniform("uY", 0, 4);
+        s.setFloatUniform("uK", 1);
+        n.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "src"));
+        c.drawRenderNode(n);
     }
 
     /** 返回要画到的画布；这一帧不需要（或画不了）返回 null */

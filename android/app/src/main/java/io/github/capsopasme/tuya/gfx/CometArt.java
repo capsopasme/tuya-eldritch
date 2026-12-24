@@ -28,7 +28,7 @@ import static io.github.capsopasme.tuya.gfx.Art.deg;
 final class CometArt {
     private final Pen p;
 
-    private final BloodArt blood;
+    final BloodArt blood;
 
     CometArt(Pen p) {
         this.p = p;
@@ -162,6 +162,11 @@ final class CometArt {
                 bloodShFailed = true;
             }
         }
+        Strips st = p.strips();
+        st.line(x, y, x + 8, y + 3, 4, 0x40ffffff);
+        st.flush();
+        st.line(x, y, x + 8, y + 3, 4, 0x40ffffff);
+        st.flush(grads[2][0]);
         Path q = paths[0];
         q.rewind();
         q.moveTo(0, -0.05f);
@@ -201,7 +206,6 @@ final class CometArt {
         init();
         kind = kind == 1 ? 1 : 0;
         float[][] layers = kind == 1 ? LAYERS_B : LAYERS;
-        LinearGradient[] gr = grads[kind];
         float wobA = WOB_A[kind], wobT = WOB_T[kind];
         int newest = g.cometNew;
         float newestAge = (float) (now - g.cometT[newest]);
@@ -235,15 +239,9 @@ final class CometArt {
             }
             // 血铠模式叠加沿实际轨迹扭动的 AGSL 体积暗烟与动脉血焰飘带；成功后跳过冗余的 0..2 底层宽路径过绘，保留电弧丝与亮芯
             boolean ribDrawn = kind == 1 && drawBloodRibbons(c, tclk, rf);
-            for (int L = ribDrawn ? 3 : 0; L < NL; L++) {
-                if (!has[L]) continue;
-                c.save();
-                c.translate(gx0[L], gy0[L]);
-                c.rotate(gDeg[L]);
-                c.scale(gLen[L], gLen[L]);
-                p.fillShader(paths[L], gr[L], rf);
-                c.restore();
-            }
+            Strips mesh = p.strips();
+            for (int L = ribDrawn ? 3 : 0; L < NL; L++) if (has[L]) ribbon(mesh, kind, L, rf, 0);
+            mesh.flush();
             if (off != 0) c.restore();
         }
         if (mid != null) mid.run(); // 夹在尾迹和人之间的东西（墨蛟探到近前的头）
@@ -295,10 +293,9 @@ final class CometArt {
             float ex0 = dragon.eyeX(s), ey0 = dragon.eyeY(s);
             sample(g, active, hx + ex0, hy + ey0, (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, (active ? hx : (float) g.cometRawX) + ex0, g.cometXu[newest], ey0 + (float) C.CENTER);
             if (np < 2) continue;
-            smoothSpeed();
-            for (int i = 0; i < np; i++) bout[i] = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
+            swing(now, tanNow);
             build(LAYERS_D, from, to, WOB_A[2], WOB_T[2], (float) now + (s < 0 ? 0 : 0.4f), s);
-            paint(p.c, grads[2], from, to, fade * vis * trail, W);
+            paint(2, from, to, fade * vis * trail, W);
         }
         if (!front || !active) return;
         // 眼：一团收得很小的热光，里面一道细长的金色眼缝，前端朝吻尖收拢
@@ -356,10 +353,9 @@ final class CometArt {
             float ex0 = dragon.eyeX(side), ey0 = dragon.eyeY(side);
             sample(g, true, hx + ex0, hy + ey0, (float) d.vx, dragon.speed() * -(float) C.DRAGON_V, now, hx + ex0, g.cometXu[g.cometNew], ey0 + (float) C.CENTER);
             if (np < 3) return;
-            smoothSpeed();
+            swing(now, tanNow);
             for (int i = 0; i < np; i++) {
-                float out = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
-                lx[i] = bx[i] + bvx[i] * kx * age[i] + side * out * (1 - ky) * flare(age[i]);
+                lx[i] = bx[i] + bvx[i] * kx * age[i] + side * bout[i] * (1 - ky) * flareAt[i];
                 ly[i] = by[i] + bvy[i] * ky * age[i] - cam;
             }
             if (s == 0) {
@@ -378,7 +374,30 @@ final class CometArt {
         hz.power = power;
     }
 
-    private final float[] tmpV = new float[MAXP];
+    private final float[] tmpV = new float[MAXP], swungV = new float[MAXP], flareAt = new float[MAXP];
+    private double swungAt = Double.NaN;
+    private float swungTan;
+    private int swungN;
+
+    /**
+     * 抹匀速度、算出每个点往外甩多快、甩开的势头还剩多少。这几样只跟飞过的轨迹有关，和左眼右眼、垫底那遍还是透出来那遍都没关系：
+     * 一帧里要用六次（热浪、尾迹、瞳光各左右两条），只算一次。
+     */
+    private void swing(double now, float tanNow) {
+        if (now == swungAt && np == swungN && tanNow == swungTan) {
+            System.arraycopy(swungV, 0, bvy, 0, np);
+            return;
+        }
+        smoothSpeed();
+        System.arraycopy(bvy, 0, swungV, 0, np);
+        for (int i = 0; i < np; i++) {
+            bout[i] = Math.min(EYE_OUT_MAX, (0.5f * tanNow + 0.5f * eyeTan(bvy[i])) * Math.abs(bvy[i]));
+            flareAt[i] = flare(age[i]);
+        }
+        swungAt = now;
+        swungN = np;
+        swungTan = tanNow;
+    }
 
     /** 每次拍翼的加减速来得很急，直接用会让飘带折出硬角：沿尾迹把速度抹匀 */
     private void smoothSpeed() {
@@ -396,20 +415,108 @@ final class CometArt {
         }
     }
 
+    // 每一层轮廓的控制点（左侧从头到尾，再从右侧回到头；已经转进这一层的渐变坐标系）
+    private final float[][] outX = new float[NL][], outY = new float[NL][];
+    private final int[] outM = new int[NL];
+    private final float[] rowT = new float[MAXP * 2 + 8];
+
     /** 把 build() 建好的几层画出来，跨屏幕边缘时另一边再画一份 */
-    private void paint(Canvas c, LinearGradient[] gr, int from, int to, float fade, float W) {
+    private void paint(int kind, int from, int to, float fade, float W) {
+        Strips st = p.strips();
         for (int pass = -1; pass <= 1; pass++) {
             if (pass == -1 && maxX <= W || pass == 1 && minX >= 0) continue;
-            for (int L = from; L < to; L++) {
-                if (!has[L]) continue;
-                c.save();
-                c.translate(gx0[L] + pass * W, gy0[L]);
-                c.rotate(gDeg[L]);
-                c.scale(gLen[L], gLen[L]);
-                p.fillShader(paths[L], gr[L], fade);
-                c.restore();
-            }
+            for (int L = from; L < to; L++) if (has[L]) ribbon(st, kind, L, fade, pass * W);
         }
+        st.flush();
+    }
+
+    /**
+     * 一层飘带：轮廓是用中点二次曲线磨圆的（和原来那条 Path 一样），左右两侧按同样的参数成对取点，拼成一条带子。
+     * 渐变沿 x 分段线性，直接算在顶点颜色上——八层、左右两条尾迹、跨屏的那一份都能并成一次绘制。
+     * 急转弯时带子内侧会自己叠到自己，半透明的地方就会重一层，这时退回 Path 单独画。
+     */
+    private void ribbon(Strips st, int kind, int L, float fade, float dx) {
+        float[] X = outX[L], Y = outY[L];
+        int m = outM[L], ne = m * 2;
+        float len = gLen[L], cosR = (float) Math.cos(Math.toRadians(gDeg[L])), sinR = (float) Math.sin(Math.toRadians(gDeg[L]));
+        float ox = gx0[L] + dx, oy = gy0[L];
+        if (folded(X, Y, m)) {
+            st.flush();
+            Path path = paths[L];
+            path.rewind();
+            path.moveTo(X[0], Y[0]);
+            for (int i = 1; i < ne - 1; i++) path.quadTo(X[i], Y[i], (X[i] + X[i + 1]) * 0.5f, (Y[i] + Y[i + 1]) * 0.5f);
+            path.lineTo(X[ne - 1], Y[ne - 1]);
+            path.close();
+            Canvas c = p.c;
+            c.save();
+            c.translate(ox, oy);
+            c.rotate(gDeg[L]);
+            c.scale(len, len);
+            p.fillShader(path, grads[kind][L], fade);
+            c.restore();
+            return;
+        }
+        int[] cols = (kind == 0 ? COLS : kind == 1 ? COLS_B : COLS_D)[L];
+        float al = Pen.clamp255(fade * p.ga) / 255f;
+        st.cut();
+        // 行：头 → 各段中点和曲线顶点交替 → 尾
+        for (int k = 0; k <= 2 * (m - 1); k++) {
+            int i = k >> 1;
+            float lx0, ly0, rx0, ry0;
+            int r = ne - 1 - i;
+            if ((k & 1) == 1) { // 相邻两个控制点的中点
+                lx0 = (X[i] + X[i + 1]) * 0.5f;
+                ly0 = (Y[i] + Y[i + 1]) * 0.5f;
+                rx0 = (X[r] + X[r - 1]) * 0.5f;
+                ry0 = (Y[r] + Y[r - 1]) * 0.5f;
+            } else if (i == 0) {
+                lx0 = X[0];
+                ly0 = Y[0];
+                rx0 = X[r];
+                ry0 = Y[r];
+            } else { // 尾端 i = m-1 时，左右两个控制点相邻，曲线从左边绕到右边：正好取到收尾那两段的顶点
+                lx0 = (X[i - 1] + 6 * X[i] + X[i + 1]) * 0.125f;
+                ly0 = (Y[i - 1] + 6 * Y[i] + Y[i + 1]) * 0.125f;
+                rx0 = (X[r - 1] + 6 * X[r] + X[r + 1]) * 0.125f;
+                ry0 = (Y[r - 1] + 6 * Y[r] + Y[r + 1]) * 0.125f;
+            }
+            float nx = lx0 - rx0, ny = ly0 - ry0, l2 = nx * nx + ny * ny;
+            if (l2 < 1e-12f) { // 尖上：用下一行的方向
+                int j = Math.min(m - 1, i + 1);
+                nx = X[j] - X[ne - 1 - j];
+                ny = Y[j] - Y[ne - 1 - j];
+                l2 = nx * nx + ny * ny + 1e-20f;
+            }
+            float l = 1 / (float) Math.sqrt(l2);
+            nx *= l;
+            ny *= l;
+            st.row(ox + (lx0 * cosR - ly0 * sinR) * len, oy + (lx0 * sinR + ly0 * cosR) * len, ox + (rx0 * cosR - ry0 * sinR) * len, oy + (rx0 * sinR + ry0 * cosR) * len,
+                    nx * cosR - ny * sinR, nx * sinR + ny * cosR, at(cols, lx0, al), at(cols, rx0, al));
+        }
+    }
+
+    /** 某一侧的边往回走了（弯得比带子的半宽还急） */
+    private static boolean folded(float[] X, float[] Y, int m) {
+        int ne = m * 2;
+        for (int i = 0; i + 1 < m; i++) {
+            int r = ne - 1 - i;
+            float cx = X[i + 1] + X[r - 1] - X[i] - X[r], cy = Y[i + 1] + Y[r - 1] - Y[i] - Y[r];
+            if ((X[i + 1] - X[i]) * cx + (Y[i + 1] - Y[i]) * cy < 0 || (X[r - 1] - X[r]) * cx + (Y[r - 1] - Y[r]) * cy < 0) return true;
+        }
+        return false;
+    }
+
+    /** 分段渐变（STOPS）在 u 处的颜色，乘上透明度 a；系统的渐变是预乘后再插值的，这里照做 */
+    private static int at(int[] cols, float u, float a) {
+        int i = u < STOPS[1] ? 0 : u < STOPS[2] ? 1 : 2;
+        float t = clamp((u - STOPS[i]) / (STOPS[i + 1] - STOPS[i]), 0, 1);
+        int c0 = cols[i], c1 = cols[i + 1];
+        float a0 = (c0 >>> 24) * (1 - t), a1 = (c1 >>> 24) * t, s = a0 + a1;
+        if (s < 1e-3f) return c1 & 0xffffff;
+        float k0 = a0 / s, k1 = a1 / s;
+        int r = (int) ((c0 >> 16 & 255) * k0 + (c1 >> 16 & 255) * k1 + 0.5f), g = (int) ((c0 >> 8 & 255) * k0 + (c1 >> 8 & 255) * k1 + 0.5f), b = (int) ((c0 & 255) * k0 + (c1 & 255) * k1 + 0.5f);
+        return (int) (s * a + 0.5f) << 24 | r << 16 | g << 8 | b;
     }
 
     /** 沿轨迹采样到 bx / by / bvx / bvy / age（下标 0 = 头） */
@@ -470,7 +577,8 @@ final class CometArt {
                     break;
                 }
                 float w = wob == 0 ? 0 : wob * (float) Math.sin(a * wobA - tclk * wobT + ph) * Math.min(1, a * invRamp);
-                lx[m] = bx[i] + bvx[i] * kx * a + w * (side < 0 ? -1 : 1) + side * bout[i] * (1 - ky) * flare(a);
+                lx[m] = bx[i] + bvx[i] * kx * a + w * (side < 0 ? -1 : 1);
+                if (side != 0) lx[m] += side * bout[i] * (1 - ky) * flareAt[i];
                 ly[m] = by[i] + bvy[i] * ky * a;
                 m++;
             }
@@ -528,13 +636,13 @@ final class CometArt {
                 ex[i] = (px * cosR + py * sinR) * invLen;
                 ey[i] = (-px * sinR + py * cosR) * invLen;
             }
-            // 用中点二次曲线把折线磨圆
-            Path path = paths[L];
-            path.rewind();
-            path.moveTo(ex[0], ey[0]);
-            for (int i = 1; i < ne - 1; i++) path.quadTo(ex[i], ey[i], (ex[i] + ex[i + 1]) * 0.5f, (ey[i] + ey[i + 1]) * 0.5f);
-            path.lineTo(ex[ne - 1], ey[ne - 1]);
-            path.close();
+            if (outX[L] == null) {
+                outX[L] = new float[MAXP * 2];
+                outY[L] = new float[MAXP * 2];
+            }
+            System.arraycopy(ex, 0, outX[L], 0, ne);
+            System.arraycopy(ey, 0, outY[L], 0, ne);
+            outM[L] = m;
             has[L] = true;
         }
     }
@@ -572,7 +680,7 @@ final class CometArt {
             return;
         }
         try {
-            ribbonSh = new android.graphics.RuntimeShader(AgslBloodsmoke.SRC);
+            ribbonSh = Noise.fx(AgslBloodsmoke.SRC);
             ribbonPaint = new Paint();
             ribbonPaint.setShader(ribbonSh);
             ribbonPaint.setAntiAlias(false);

@@ -82,6 +82,11 @@ final class Slime3D {
         tailY = Pen.clamp(tailY, -h - 14, 34);
     }
 
+    /** 下一次画的时候各种晃动从头来，等同于中间插画过另一只 */
+    void settle() {
+        lastT = 0;
+    }
+
     private void still(float w, float h) {
         sway = swayV = faceX = faceXV = faceY = faceYV = tailXV = tailYV = 0;
         tailX = tailSide * 0.40f * w;

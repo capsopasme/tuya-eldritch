@@ -123,6 +123,15 @@ public final class DragonWing {
      * out：VERTS × (x, y)；lum：VERTS 个亮度（可为 null）。
      */
     public static void solve(int s, float ph, float open, float bank, float[] out, float[] lum) {
+        solve(s, ph, open, bank, out, lum, 0, ROWS);
+    }
+
+    /** 平面内往后收的两次旋转只跟第几列有关：每列算一次 */
+    private static final float[] C1 = new float[COLS + 1], N1 = new float[COLS + 1], C2 = new float[COLS + 1], N2 = new float[COLS + 1];
+    private static final boolean[] T1 = new boolean[COLS + 1], T2 = new boolean[COLS + 1];
+
+    /** 只解 [r0, r1] 这几行（行与行之间互不相干） */
+    private static void solve(int s, float ph, float open, float bank, float[] out, float[] lum, int r0, int r1) {
         float op = open < 0 ? 0 : open > 1 ? 1 : open;
         float roll = bank * 0.40f, cosR = (float) Math.cos(roll), sinR = (float) Math.sin(roll);
         // 上提的速度：手翼跟着往后收
@@ -136,7 +145,19 @@ public final class DragonWing {
         fold += 0.16f * inner;
 
         float dX = (X_TIP - X_ROOT) / COLS;
-        for (int r = 0; r <= ROWS; r++) {
+        for (int k = 0; k <= COLS; k++) {
+            float X = X_ROOT + dX * k;
+            float a1 = sweep * sm(X_SHOULDER * 0.6f, X_SHOULDER * 2.2f, X), a2 = fold * sm(X_WRIST * 0.72f, X_WRIST * 1.5f, X);
+            if (T1[k] = a1 != 0) {
+                C1[k] = (float) Math.cos(a1);
+                N1[k] = (float) Math.sin(a1);
+            }
+            if (T2[k] = a2 != 0) {
+                C2[k] = (float) Math.cos(a2);
+                N2[k] = (float) Math.sin(a2);
+            }
+        }
+        for (int r = r0; r <= r1; r++) {
             float y0 = (TEX_Y + (float) TEX_H * r / ROWS - CY) * S;
             float chord = Math.max(0f, Math.min(1f, (y0 + 72f) / 118f)); // 0 = 前缘，1 = 后缘
             float x = X_ROOT, y = y0, z = 0, pfx = X_ROOT, pfy = y0;
@@ -144,16 +165,14 @@ public final class DragonWing {
                 float X = X_ROOT + dX * k;
                 float span = Math.max(0f, (X - X_SHOULDER) / SPAN);
                 // 平面内：整翼绕肩、手翼绕腕往后收
-                float a1 = sweep * sm(X_SHOULDER * 0.6f, X_SHOULDER * 2.2f, X);
-                float a2 = fold * sm(X_WRIST * 0.72f, X_WRIST * 1.5f, X);
                 float fx = X, fy = y0;
-                if (a2 != 0) {
-                    float c = (float) Math.cos(a2), n = (float) Math.sin(a2), px = fx - X_WRIST, py = fy - Y_WRIST;
+                if (T2[k]) {
+                    float c = C2[k], n = N2[k], px = fx - X_WRIST, py = fy - Y_WRIST;
                     fx = X_WRIST + px * c - py * n * 0.45f;
                     fy = Y_WRIST + px * n * 0.80f + py * c;
                 }
-                if (a1 != 0) {
-                    float c = (float) Math.cos(a1), n = (float) Math.sin(a1), px = fx - X_SHOULDER, py = fy - Y_SHOULDER;
+                if (T1[k]) {
+                    float c = C1[k], n = N1[k], px = fx - X_SHOULDER, py = fy - Y_SHOULDER;
                     fx = X_SHOULDER + px * c - py * n * 0.4f;
                     fy = Y_SHOULDER + px * n + py * c;
                 }
@@ -198,8 +217,8 @@ public final class DragonWing {
 
     /** 某个翼尖此刻的位置（相对角色原点，不含身体起伏），火星从这里甩出去 */
     public static void tipPoint(int side, int tip, float ph, float bank, float[] o) {
-        solve(side, ph, 1f, bank, buf, null);
         int c = Math.round(TIP_X[tip] / TEX_W * COLS), r = Math.round((TIP_Y[tip] - TEX_Y) / TEX_H * ROWS);
+        solve(side, ph, 1f, bank, buf, null, r, r); // 只要一个点：解它所在的那一行就够
         int i = r * (COLS + 1) + c;
         o[0] = buf[i * 2];
         o[1] = buf[i * 2 + 1];

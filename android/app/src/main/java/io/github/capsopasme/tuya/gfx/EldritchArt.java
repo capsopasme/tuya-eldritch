@@ -7,7 +7,6 @@ import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
 import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
@@ -42,9 +41,11 @@ public final class EldritchArt {
     static final float VOID_PORTAL_NY = -0.0261f;
 
     // 预分配贴图
-    Bitmap bossWing, seal, voidCrown;
+    volatile Bitmap bossWing, seal, voidCrown;
     /** 岩浆末世邪神的立绘（见 tools/boss_art/build_boss.py） */
-    Bitmap bossOne, bossOneGlow, bossTwo, bossTwoGlow, bossTwoWing, bossTwoWingGlow, bossTwoHalo;
+    volatile Bitmap bossOne, bossOneGlow, bossTwo, bossTwoGlow, bossTwoWing, bossTwoWingGlow, bossTwoHalo;
+    /** 登场 / 失焦时用的虚化版（1/8 大小） */
+    volatile Bitmap softOne, softTwo, softWing;
     private boolean loaded;
 
     // 预分配调色滤镜（零分配切换狂暴 / 深海 / 虚空 / 受击闪白）
@@ -60,7 +61,7 @@ public final class EldritchArt {
     private final float[] impThinLines = new float[22 * 4];
     private final float[] impAccLines = new float[22 * 4];
     private Object auraShader, beamShader, inkShader, peekEyeShader;
-    private boolean agslReady;
+    private volatile boolean agslReady;
     private final RadialGradient focusDarkGrad = new RadialGradient(
             0f, 0f, 1f,
             new int[]{0x00080a16, 0x00080a16, 0x6c060812, 0xc204050e},
@@ -213,20 +214,19 @@ public final class EldritchArt {
         });
         cfHitWhite = new PorterDuffColorFilter(0xbbffffff, PorterDuff.Mode.SRC_ATOP);
         cfBurnDark = new PorterDuffColorFilter(0x88140604, PorterDuff.Mode.SRC_ATOP);
-        if (Build.VERSION.SDK_INT >= 33) {
-            try {
-                auraShader = new RuntimeShader(AURA_AGSL);
-                inkShader = new RuntimeShader(INK_PAPER_AGSL);
-                beamShader = new RuntimeShader(BEAM_AGSL);
-                peekEyeShader = new RuntimeShader(PEEK_EYE_AGSL);
-                agslReady = true;
-            } catch (Throwable ignored) {
-                auraShader = null;
-                inkShader = null;
-                beamShader = null;
-                peekEyeShader = null;
-                agslReady = false;
-            }
+    }
+
+    /** 末世用的几个着色器：开机时在后台编译，好之前走普通画法 */
+    @android.annotation.TargetApi(33)
+    private void compile() {
+        try {
+            auraShader = new RuntimeShader(AURA_AGSL);
+            inkShader = new RuntimeShader(INK_PAPER_AGSL);
+            beamShader = new RuntimeShader(BEAM_AGSL);
+            peekEyeShader = new RuntimeShader(PEEK_EYE_AGSL);
+            agslReady = true;
+        } catch (Throwable ignored) {
+            auraShader = beamShader = inkShader = peekEyeShader = null;
         }
     }
 
@@ -237,22 +237,36 @@ public final class EldritchArt {
     public void initResources(Resources res) {
         if (loaded || res == null) return;
         loaded = true;
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inScaled = false;
-        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        try {
-            bossOne = BitmapFactory.decodeResource(res, R.drawable.boss_one, opts);
-            bossOneGlow = BitmapFactory.decodeResource(res, R.drawable.boss_one_glow, opts);
-            bossTwo = BitmapFactory.decodeResource(res, R.drawable.boss_two, opts);
-            bossTwoGlow = BitmapFactory.decodeResource(res, R.drawable.boss_two_glow, opts);
-            bossTwoWing = BitmapFactory.decodeResource(res, R.drawable.boss_two_wing, opts);
-            bossTwoWingGlow = BitmapFactory.decodeResource(res, R.drawable.boss_two_wing_glow, opts);
-            bossTwoHalo = BitmapFactory.decodeResource(res, R.drawable.boss_two_halo, opts);
-            bossWing = BitmapFactory.decodeResource(res, R.drawable.boss_old_one_wing, opts);
-            seal = BitmapFactory.decodeResource(res, R.drawable.boss_eldritch_seal, opts);
-            voidCrown = BitmapFactory.decodeResource(res, R.drawable.void_crown, opts);
-        } catch (Throwable ignored) {
-        }
+        if (Build.VERSION.SDK_INT >= 33) Loader.run("末世着色器", Loader.SOON, this::compile);
+        // 十张大立绘：以前在主线程同步解码，一开机就卡两三百毫秒；现在排到后台，进末世之前早就好了
+        Loader.run("邪神", Loader.SOON, () -> {
+            seal = Loader.art(res, R.drawable.boss_eldritch_seal);
+            voidCrown = Loader.art(res, R.drawable.void_crown);
+            bossWing = Loader.art(res, R.drawable.boss_old_one_wing);
+            Bitmap one = Loader.soft(res, R.drawable.boss_one);
+            softOne = soften(one);
+            bossOneGlow = Loader.art(res, R.drawable.boss_one_glow);
+            bossOne = Loader.gpu(one);
+            Bitmap wing = Loader.soft(res, R.drawable.boss_two_wing), two = Loader.soft(res, R.drawable.boss_two);
+            softWing = soften(wing);
+            softTwo = soften(two);
+            bossTwoGlow = Loader.art(res, R.drawable.boss_two_glow);
+            bossTwoWingGlow = Loader.art(res, R.drawable.boss_two_wing_glow);
+            bossTwoHalo = Loader.art(res, R.drawable.boss_two_halo);
+            bossTwoWing = Loader.gpu(wing);
+            bossTwo = Loader.gpu(two);
+        });
+    }
+
+    boolean ready() {
+        return bossTwo != null;
+    }
+
+    private static Bitmap soften(Bitmap src) {
+        Bitmap half = Bitmap.createScaledBitmap(src, src.getWidth() / 3, src.getHeight() / 3, true);
+        Bitmap out = Bitmap.createScaledBitmap(half, src.getWidth() / 8, src.getHeight() / 8, true);
+        if (half != out && half != src) half.recycle();
+        return Loader.gpu(out);
     }
 
     /** 绘制贴图矩形，指定缩放中心、大小和透明/滤镜 */
@@ -301,6 +315,21 @@ public final class EldritchArt {
         }
         p.glowCircle(cx, cy, radius * 1.15f, Grad.glow(c1 & 0xffffff), alpha * 0.72f);
         p.glowCircle(cx, cy, radius * 0.72f, Grad.glow(c2 & 0xffffff), alpha * 0.55f);
+    }
+
+    /** 菜单预热：能量光环、定格宣纸、光柱这几个着色器各画一小块 */
+    void warm(Pen p, float x, float y, float t) {
+        if (!agslReady || Build.VERSION.SDK_INT < 33) return;
+        float a = p.ga;
+        Canvas c = p.c;
+        c.save();
+        c.clipRect(x, y, x + 1, y + 1);
+        drawAura(p, x, y, 1, t, 0xffffffff, 0xffffffff, a);
+        drawBeamShader(c, x, y - 4, x, y + 4, 4, t, 0xffffffff, 0xffffffff, a);
+        RuntimeShader ink = (RuntimeShader) inkShader;
+        shaderPaint.setShader(ink);
+        c.drawRect(x, y, x + 1, y + 1, shaderPaint);
+        c.restore();
     }
 
     /** 奥义·星海湮灭的双螺旋光柱着色器（API 33+ 走 AGSL，旧系统走多层脉冲光束） */

@@ -94,15 +94,24 @@ final class TrainArt {
     }
 
     private float qx, qy, qd;
+    private int atSeg;
 
     private void at(float s) {
         s = clamp(s, 0, ws[N]);
-        int lo = 0, hi = N;
-        while (hi - lo > 1) {
-            int m = (lo + hi) >>> 1;
-            if (ws[m] <= s) lo = m;
-            else hi = m;
+        // 描轨是一路往前走的：先从上次落的那一段往后挪几格，挪不到再二分
+        int lo = atSeg, hi = lo + 1;
+        if (ws[lo] <= s) for (int i = 0; i < 6 && hi < N && ws[hi] <= s; i++) hi++;
+        lo = hi - 1;
+        if (ws[lo] > s || hi < N && ws[hi] <= s) {
+            lo = 0;
+            hi = N;
+            while (hi - lo > 1) {
+                int m = (lo + hi) >>> 1;
+                if (ws[m] <= s) lo = m;
+                else hi = m;
+            }
         }
+        atSeg = lo;
         float f = (s - ws[lo]) / Math.max(1e-4f, ws[hi] - ws[lo]);
         qx = lerp(wx[lo], wx[hi], f);
         qy = lerp(wy[lo], wy[hi], f);
@@ -333,9 +342,21 @@ final class TrainArt {
         if (three) {
             try {
                 RuntimeShader s = (RuntimeShader) skyFx;
-                if (s == null) sky.setShader((RuntimeShader) (skyFx = s = new RuntimeShader(AgslStarrail.SRC)));
+                if (s == null) sky.setShader((RuntimeShader) (skyFx = s = Noise.fx(AgslStarrail.SRC)));
                 s.setFloatUniform("uE", p.ga * k, H, clock % 600f, sm((t - 0.6f) / 2.6f));
                 s.setFloatUniform("uS", X, Y, R, hz);
+                float yb = hz + 4; // 低清层往下多画一点，再按原来的边裁齐，接缝处才不会发虚
+                Canvas lc = k < 1 || p.ga < 1 ? null : layer.begin(c, x1 - x0, yb - y0, SoftLayer.density(px, 1.35f));
+                s.setFloatUniform("uPass", lc == null ? 0 : 1);
+                if (lc != null) { // 完全亮起来以后：天和银河是柔的，画在低清层里；星点和日面再按原分辨率盖上去
+                    lc.translate(-x0, -y0);
+                    lc.drawRect(x0, y0, x1 + 4, yb + 4, sky);
+                    c.save();
+                    c.clipRect(x0, y0, x1, hz + 1);
+                    layer.end(c, x0, y0);
+                    c.restore();
+                    s.setFloatUniform("uPass", 2);
+                }
                 c.drawRect(x0, y0, x1, hz + 1, sky);
             } catch (RuntimeException e) {
                 Log.w(TAG, "银河的着色器不可用", e);
@@ -404,7 +425,7 @@ final class TrainArt {
             float a = k * sm(age / 0.12f) * (1 - sm(age / 4.2f)) * clamp((3200 - qd) / 1800, 0, 1);
             if (a <= 0.01f) continue;
             float r = (6 + 15 * age) * w;
-            int col = Pen.mixRgb(0xffe6cf, id % 3 == 0 ? 0xb79cff : id % 3 == 1 ? 0xff9ec0 : 0x9cc8ff, clamp(age / 1.6f, 0, 1));
+            int col = Pen.mixRgb(0xffe6cf, id % 3 == 0 ? 0xb79cff : id % 3 == 1 ? 0xff9ec0 : 0x9cc8ff, (int) (32 * clamp(age / 1.6f, 0, 1)) / 32f); // 分 32 档：看不出差别，渐变能重复用
             p.glowCircle(x, y, r * 1.5f, Grad.glow(col), (0.16f + 0.26f * clamp(age / 0.8f, 0, 1)) * a);
             for (int j = 0; j < 2; j++) {
                 float b = hash(id * 7 + j), ang = b * 6.28f;

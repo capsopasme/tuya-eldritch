@@ -1,11 +1,14 @@
 package io.github.capsopasme.tuya.gfx;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.Build;
 
 import java.util.ArrayList;
 
@@ -143,8 +146,28 @@ final class Sprites {
         });
     }
 
+    private Thread building;
+
+    /** 窗口还没量出来之前，先按整块屏幕的大小在后台把图集画起来，省得第一次布局时主线程等几十毫秒 */
+    void prebuild(float k) {
+        building = new Thread(() -> paint(k), "atlas");
+        building.start();
+    }
+
     void rebuild(float k) {
+        if (building != null) {
+            try {
+                building.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            building = null;
+        }
         if (Math.abs(k - this.k) < 1e-4f && atlas != null) return;
+        paint(k);
+    }
+
+    private void paint(float k) {
         this.k = k;
 
         ArrayList<PackEntry> list = new ArrayList<>(80);
@@ -295,6 +318,7 @@ final class Sprites {
             shFill[t] = makeMip(-m, -m, 2 * m, 2 * m, () -> shapePath(kind, true));
             shInk[t] = makeMip(-m, -m, 2 * m, 2 * m, () -> shapePath(kind, false));
         }
+        shapeSheet();
         float pm = PUFF_R + 3;
         puffSp = makeMip(-pm, -pm, 2 * pm, 2 * pm, () -> {
             pen.circle(0, 0, PUFF_R, 0xfffffdf3);
@@ -358,6 +382,30 @@ final class Sprites {
         else pen.stroke(path, Pen.INK, lw);
     }
 
+    /** 八张粒子贴图（四种形状 × 填色 / 墨线）拼成一张：满屏的粒子就能并成一次绘制。小系统版本没有各向异性采样接口（取它的三线性），照旧逐个画 */
+    private void shapeSheet() {
+        shapePaint = null;
+        if (Build.VERSION.SDK_INT < 33) return;
+        shTile = Math.max(shFill[0].bw, shFill[0].bh) + 31 & ~31; // 对齐到 32，缩小几级以后还是各归各
+        Bitmap b = Bitmap.createBitmap(shTile * 4, shTile * 2, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        for (int t = 0; t < 4; t++) {
+            c.drawBitmap(shFill[t].b, t * shTile, 0, null);
+            c.drawBitmap(shInk[t].b, t * shTile, shTile, null);
+        }
+        b.setHasMipMap(true);
+        b.prepareToDraw();
+        BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        s.setMaxAnisotropy(1); // 1 = 不做各向异性，只要它附带的线性 + mipmap 采样（和 drawBitmap 一样）
+        Paint q = new Paint();
+        q.setColor(0xffffffff);
+        q.setShader(s);
+        shapePaint = q;
+    }
+
+    private Paint shapePaint;
+    private int shTile;
+
     /** 普通 RGBA 贴图 + mipmap（粒子经常缩得很小，用 mipmap 采样才不闪），启动时上传一次 GPU */
     private MipSp makeMip(float x0, float y0, float w, float h, Runnable draw) {
         int bw = Math.max(1, (int) Math.ceil(w * k)), bh = Math.max(1, (int) Math.ceil(h * k));
@@ -386,6 +434,14 @@ final class Sprites {
      */
     void shape(Canvas c, int kind, float x, float y, float scale, float rotDeg, int fill, int ink) {
         MipSp f = shFill[kind];
+        if (shapePaint != null && c instanceof BatchCanvas b) {
+            double a = Math.toRadians(rotDeg);
+            float cs = (float) Math.cos(a) * scale, sn = (float) Math.sin(a) * scale;
+            float ox = x + f.x0 * cs - f.y0 * sn, oy = y + f.x0 * sn + f.y0 * cs, u = kind * shTile;
+            if (fill >>> 24 != 0) b.sprite(shapePaint, ox, oy, f.w * cs, f.w * sn, -f.h * sn, f.h * cs, u, 0, u + f.bw, f.bh, fill);
+            if (ink >>> 24 != 0) b.sprite(shapePaint, ox, oy, f.w * cs, f.w * sn, -f.h * sn, f.h * cs, u, shTile, u + f.bw, shTile + f.bh, ink | 0xffffff);
+            return;
+        }
         sm.setScale(f.w / f.bw * scale, f.h / f.bh * scale);
         sm.postTranslate(f.x0 * scale, f.y0 * scale);
         if (rotDeg != 0) sm.postRotate(rotDeg);

@@ -97,7 +97,7 @@ final class SwampArt {
         if (broken || Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated()) return false;
         try {
             RuntimeShader s = (RuntimeShader) marshFx;
-            if (s == null) marsh.setShader((RuntimeShader) (marshFx = s = new RuntimeShader(AgslMarsh.SRC)));
+            if (s == null) marsh.setShader((RuntimeShader) (marshFx = s = Noise.fx(AgslMarsh.SRC)));
             DullahanArt g = vista.dullahan;
             SoftLayer l = which == 0 ? skyL : which == 1 ? waterL : which == 2 ? mistL : lowL;
             float h = (which == 0 ? H * HORIZON + 14 : y1) - top;
@@ -423,22 +423,28 @@ final class SwampArt {
     /** 画面两个下角的芦苇和蒲棒 */
     private void reeds(float x, int dir) {
         float wind = vista.dullahan.wind * vista.dullahan.windDir;
+        Strips st = p.strips();
         for (int i = 0; i < 9; i++) {
             float bx = x + dir * (i * 5.4f - 6), h = 54 + 58 * rnd(i + 330 + dir * 20), sw = sin(time * 0.95 + i * 0.7 + dir) * 4.5f + dir * (3 + i * 1.6f) + wind * 26, by = y1 + 4;
             int col = Pen.mixRgb(0x24484a, 0x4f8468, rnd(i + 350));
-            Path q = p.begin();
-            q.moveTo(bx - 1.5f, by);
-            q.quadTo(bx - 0.6f, by - h * 0.55f, bx + sw, by - h);
-            q.quadTo(bx + 1.6f, by - h * 0.5f, bx + 1.9f, by);
-            q.close();
-            p.fill(q, 0xff000000 | col);
+            int argb = p.mul(0xff000000 | col, 1);
+            // 叶片：左右两条弯边从根收到尖（每帧都在摇，直接拼成一条带子）
+            st.cut();
+            for (int k = 0; k <= 14; k++) {
+                float t = k / 14f, a0 = (1 - t) * (1 - t), a1 = 2 * t * (1 - t), a2 = t * t;
+                float lx = a0 * (bx - 1.5f) + a1 * (bx - 0.6f) + a2 * (bx + sw), ly = by - (a1 * 0.55f + a2) * h;
+                float rx = a0 * (bx + 1.9f) + a1 * (bx + 1.6f) + a2 * (bx + sw), ry = by - (a1 * 0.5f + a2) * h;
+                float tx = 2 * (1 - t) * 0.3f + 2 * t * (sw - 0.5f), ty = -(2 * (1 - t) * 0.525f + 2 * t * 0.475f) * h, l = 1 / (float) Math.sqrt(tx * tx + ty * ty);
+                st.row(lx, ly, rx, ry, ty * l, -tx * l, argb, argb);
+            }
             if (i % 3 == 1) { // 蒲棒
                 float tx = bx + sw * 0.86f, ty = by - h * 1.02f;
-                p.line(bx, by, tx, ty, 0xff000000 | col, 1.5f);
-                p.line(tx, ty, tx + sw * 0.06f, ty - 12, 0xff4a3b3e, 4.4f);
-                p.line(tx + sw * 0.06f, ty - 13, tx + sw * 0.08f, ty - 18, 0xff000000 | col, 0.9f);
+                st.line(bx, by, tx, ty, 1.5f, argb);
+                st.line(tx, ty, tx + sw * 0.06f, ty - 12, 4.4f, p.mul(0xff4a3b3e, 1));
+                st.line(tx + sw * 0.06f, ty - 13, tx + sw * 0.08f, ty - 18, 0.9f, argb);
             }
         }
+        st.flush();
     }
 
     /** 身前：几粒慢慢往上飘的孢子，偶尔一片很大很淡的雾从眼前过去 */

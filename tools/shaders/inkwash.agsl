@@ -42,9 +42,17 @@ half4 main(float2 p) {
     float d = length(q);
     float2 dir = q / max(d, 1.0);
 
-    float big = fbm(p * 0.017 + float2(0.0, uTime * 0.3)) - 0.47;
-    float fine = fbm(p * 0.09 - float2(uTime * 0.2, 0.0)) - 0.47;
-    float ray = fbm(dir * 6.0 + float2(d * 0.009, 3.7)) - 0.47;
+    // 起伏最多把边推开 98 个单位：离两道边都够远的地方，要么全是墨、要么什么都没有，不用算毛边
+    if (d - 98.0 > uCover + 40.0 || (uHole >= 0.5 && d + 98.0 < uHole - 70.0)) return half4(0.0);
+    float far = step(d + 98.0, uCover - 22.0) * (1.0 - step(0.5, uHole) * step(d - 98.0, uHole + 62.0));
+    float big = 0.0;
+    float fine = 0.0;
+    float ray = 0.0;
+    if (far < 0.5) {
+        big = fbm(p * 0.017 + float2(0.0, uTime * 0.3)) - 0.47;
+        fine = fbm(p * 0.09 - float2(uTime * 0.2, 0.0)) - 0.47;
+        ray = fbm(dir * 6.0 + float2(d * 0.009, 3.7)) - 0.47;
+    }
     float n = big * 86.0 + fine * 24.0 + ray * 74.0;
 
     float wc = d + n * clamp(uCover / 170.0, 0.2, 1.0);

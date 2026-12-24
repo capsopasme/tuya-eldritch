@@ -43,6 +43,7 @@ final class VoidEye {
     private RuntimeShader shader;
     private Paint paint;
     private boolean failed;
+    private final SoftLayer whip = new SoftLayer();
 
     private VoidEye() {
     }
@@ -51,7 +52,7 @@ final class VoidEye {
         VoidEye v = new VoidEye();
         if (Build.VERSION.SDK_INT >= 33) {
             try {
-                v.shader = new RuntimeShader(SRC);
+                v.shader = Noise.fx(SRC);
                 v.paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 v.paint.setShader(v.shader);
                 v.paint.setAntiAlias(false);
@@ -82,16 +83,10 @@ final class VoidEye {
         Bitmap src = itemKind == 0 ? ItemArt.dragon : ItemArt.blood;
         if (src != null && !src.isRecycled()) {
             if (itemKind == 0) {
-                if (shDragon == null) {
-                    reflDragon = Bitmap.createScaledBitmap(src, 180, Math.round(180f * src.getHeight() / src.getWidth()), true);
-                    shDragon = new BitmapShader(reflDragon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                }
+                if (shDragon == null) shDragon = new BitmapShader(reflDragon = src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 return shDragon;
             }
-            if (shBlood == null) {
-                reflBlood = Bitmap.createScaledBitmap(src, 150, Math.round(150f * src.getHeight() / src.getWidth()), true);
-                shBlood = new BitmapShader(reflBlood, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            }
+            if (shBlood == null) shBlood = new BitmapShader(reflBlood = src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             return shBlood;
         }
         if (shNone == null) shNone = new BitmapShader(reflNone, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -155,6 +150,16 @@ final class VoidEye {
         alpha = 1 - gone;
     }
 
+    /** 菜单预热：眼睛正中 2 个单位见方画一下 */
+    void warm(Canvas c, float x, float y) {
+        ItemArt.needLegacyRefl(); // 角膜里的倒影也趁早解码
+        float a0 = alpha;
+        timeline(3, 6.5f);
+        alpha = 1;
+        draw(c, x - 1, y - 1, x + 1, y + 1, x, y, 0.3f, 1, 0, 0);
+        alpha = a0;
+    }
+
     /** 眼睛 + 周围的皮。(cx, cy) 是眼睛中心，画在 [left, top, right, bottom] 里 */
     void draw(Canvas c, float left, float top, float right, float bottom, float cx, float cy, float px, float clock, float lookX, float lookY) {
         if (failed || shader == null || alpha <= 0.002f) return;
@@ -196,6 +201,15 @@ final class VoidEye {
                 sh.setFloatUniform("uTexSz", 2f, 2f);
                 sh.setFloatUniform("uHasTex", 0f);
             }
+            if (Math.abs(pan) > 0.15f) { // 甩镜时每个像素取 8 个点横着抹开，画面本来就是糊的：半分辨率算
+                Canvas lc = whip.begin(c, right - left, bottom - top, 0.5f / px);
+                if (lc != null) {
+                    lc.translate(-left, -top);
+                    lc.drawRect(left, top, right, bottom, paint);
+                    whip.end(c, left, top);
+                    return;
+                }
+            }
             c.drawRect(left, top, right, bottom, paint);
         } catch (RuntimeException e) {
             Log.w(TAG, "虚空之眼绘制失败，退回旧画法", e);
@@ -229,17 +243,17 @@ final class VoidEye {
             "uniform float uHasTex;",
             "uniform float2 uTexSz;",
             "uniform shader uTex;",
+            "uniform shader uHash;",
             "",
             "float hash(float2 p) {",
             "  p = fract(p * float2(0.1031, 0.1030));",
             "  p += dot(p, p.yx + 33.33);",
             "  return fract((p.x + p.y) * p.x);",
             "}",
-            "float vn(float2 p) {",
+            "float vn(float2 p) {", // 四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
             "  float2 i = floor(p), f = fract(p);",
             "  f = f * f * (3.0 - 2.0 * f);",
-            "  return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), f.x),",
-            "             mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), f.x), f.y);",
+            "  return float(uHash.eval(i + f + 0.5).r);",
             "}",
             "float2 rot(float2 v, float a) {",
             "  float s = sin(a), c = cos(a);",
@@ -277,7 +291,15 @@ final class VoidEye {
             "  float aa = uPx / (uS * uZoom) * 1.2 + foc * 0.09 + abs(uPan) * 0.02;",
             "  float eyeM = smoothstep(-aa, aa, inside);",
             "",
-            "  // ---- 皮肤：绕着眼眶流动、离眼越远越疏的厚褶皱；只有少数脊线里透出紫光 ----",
+            "  // ---- 皮肤：绕着眼眶流动、离眼越远越疏的厚褶皱；只有少数脊线里透出紫光（整块被眼球盖住的地方不算） ----",
+            "  float skinI = 0.0;",
+            "  float glowSk = 0.0;",
+            "  float lit = 0.0;",
+            "  float ridge = 0.0;",
+            "  float near = 0.0;",
+            "  float vein = 0.0;",
+            "  float rim = 0.0;",
+            "  if (eyeM < 1.0) {",
             "  float2 sk = e + 0.012 * float2(sin(uT * 0.6), cos(uT * 0.5));",
             "  float2 wp = float2(vn(sk * 1.6 + float2(1.7, 0.3)), vn(sk * 1.6 + float2(6.2, 3.9))) - 0.5;",
             "  float2 sw = sk + wp * 0.55;",
@@ -288,19 +310,20 @@ final class VoidEye {
             "  float ph1 = g * 3.14159 * 1.0;",
             "  float fold = 0.5 + 0.5 * sin(ph1);",
             "  float sharp = mix(5.0, 1.4, foc);",
-            "  float ridge = pow(1.0 - abs(fold * 2.0 - 1.0), sharp);",
+            "  ridge = pow(1.0 - abs(fold * 2.0 - 1.0), sharp);",
             "  float ph2 = g * 3.14159 * 2.3 + 2.0 * wp.y + 1.7;",
             "  float ridge2 = pow(1.0 - abs(0.5 + 0.5 * sin(ph2) - 0.5) * 2.0, mix(9.0, 2.0, foc));",
             "  // 褶皱的立体感：光从右上来，脊的两侧一亮一暗",
-            "  float lit = cos(ph1) * dot(rdir, float2(0.62, -0.78));",
+            "  lit = cos(ph1) * dot(rdir, float2(0.62, -0.78));",
             "  float peb = hash(floor(sw * 52.0)) * det;",
-            "  float near = exp(-rr * 1.15);",
-            "  float glowSk = near * (0.22 + 0.9 * uGlow + 0.7 * uBurst);",
+            "  near = exp(-rr * 1.15);",
+            "  glowSk = near * (0.22 + 0.9 * uGlow + 0.7 * uBurst);",
             "  float vm1 = smoothstep(0.54, 0.80, vn(sw * 1.9 + float2(7.0, 3.0)));",
             "  float vm2 = smoothstep(0.60, 0.84, vn(sw * 3.4 + float2(2.0, 9.0)));",
-            "  float vein = (ridge * vm1 + ridge2 * vm2 * 0.7) * (0.70 + 0.30 * sin(rr * 7.0 - uT * 2.2));",
-            "  float sparkle = pow(vn(sw * 30.0 + 3.0), 18.0) * 4.0 * det * (vm1 + vm2);",
-            "  float skinI = 0.006 + 0.016 * peb",
+            "  vein = (ridge * vm1 + ridge2 * vm2 * 0.7) * (0.70 + 0.30 * sin(rr * 7.0 - uT * 2.2));",
+            "  float sparkle = det * (vm1 + vm2);",
+            "  if (sparkle > 0.0) sparkle *= pow(vn(sw * 30.0 + 3.0), 18.0) * 4.0;",
+            "  skinI = 0.006 + 0.016 * peb",
             "      + glowSk * (0.05 + 0.30 * max(lit, 0.0) + 0.10 * ridge)",
             "      + vein * (0.05 + 0.80 * near * (0.35 + uGlow))",
             "      + sparkle * near * 0.7;",
@@ -308,8 +331,9 @@ final class VoidEye {
             "  // 眼睑边缘：厚重的上眼睑投下的暗影",
             "  float lidShadow = smoothstep(0.0, 0.30, -inside);",
             "  skinI *= mix(0.12, 1.0, lidShadow * lidShadow * (3.0 - 2.0 * lidShadow) * 0.5 + 0.5 * lidShadow);",
-            "  float rim = exp(-abs(inside) / (0.05 + foc * 0.12)) * (0.08 + 0.34 * uGlow + 0.45 * uBurst) * (0.4 + 0.6 * vn(sw * 6.0));",
+            "  rim = exp(-abs(inside) / (0.05 + foc * 0.12)) * (0.08 + 0.34 * uGlow + 0.45 * uBurst) * (0.4 + 0.6 * vn(sw * 6.0));",
             "  skinI += rim * (1.0 - eyeM * 0.6);",
+            "  }",
             "",
             "  // ---- 眼球（瞳孔竖直，不跟着眼眶歪） ----",
             "  float2 pq = rot(q, 0.05);",
@@ -321,6 +345,15 @@ final class VoidEye {
             "  float2 dn = d / max(dl, 1e-4);",
             "  // 瞳孔一缩，虹膜的纤维被拉向瞳孔：把半径坐标压向中心，领环（瞳孔边那圈亮带）和隐窝也跟着往里收",
             "  float rs = r * (1.0 + 0.85 * uStrain);",
+            "  // 上眼睑往下压的阴影，下沿反光",
+            "  float lidTop = smoothstep(0.0, 0.60, e.y - yu);",
+            "  // 竖瞳：两头尖的菱形",
+            "  float ph = 0.66 * (1.0 + 0.10 * uDil);",
+            "  float py = clamp(abs(d.y) / ph, 0.0, 1.0);",
+            "  float pw = 0.105 * uPupil * (1.0 + 0.07 * sin(uT * 2.6) * (1.0 - uStrain)) * pow(1.0 - py, mix(0.80, 0.42, uDil)) + 0.004;",
+            "  float pupilM = (1.0 - smoothstep(pw - aa * 0.8, pw + aa * 0.8, abs(d.x))) * (1.0 - smoothstep(ph - aa, ph + aa, abs(d.y)));",
+            "  float eyeI = 0.0;",
+            "  if (eyeM > 0.0) {",
             "  float fib = vn(dn * 9.0 + rs * 1.2);",
             "  float fib2 = vn(dn * 22.0 + float2(rs * 2.0, 5.0));",
             "  float collar = smoothstep(0.14, 0.30, rs) * (1.0 - smoothstep(0.34, 0.70, rs));",
@@ -330,21 +363,14 @@ final class VoidEye {
             "  iris += 0.10 * smoothstep(0.5, 0.95, r) * fib;",
             "  iris *= 1.0 - 0.88 * crypt;",
             "  iris *= 1.0 - 0.92 * smoothstep(0.62, 1.0, r);",
-            "  // 上眼睑往下压的阴影，下沿反光",
-            "  float lidTop = smoothstep(0.0, 0.60, e.y - yu);",
             "  iris *= mix(0.25, 1.0, lidTop);",
             "  iris *= 1.0 - 0.38 * uDil;",
             "  iris += 0.30 * uStrain * collar;",
             "  iris *= mix(0.80, 1.20, smoothstep(-0.4, 0.5, e.y));",
             "  float irisM = 1.0 - smoothstep(1.0 - 0.015 - foc * 0.08, 1.0 + 0.015 + foc * 0.08, r);",
-            "  // 竖瞳：两头尖的菱形",
-            "  float ph = 0.66 * (1.0 + 0.10 * uDil);",
-            "  float py = clamp(abs(d.y) / ph, 0.0, 1.0);",
-            "  float pw = 0.105 * uPupil * (1.0 + 0.07 * sin(uT * 2.6) * (1.0 - uStrain)) * pow(1.0 - py, mix(0.80, 0.42, uDil)) + 0.004;",
-            "  float pupilM = (1.0 - smoothstep(pw - aa * 0.8, pw + aa * 0.8, abs(d.x))) * (1.0 - smoothstep(ph - aa, ph + aa, abs(d.y)));",
             "  float pupilRim = exp(-max(abs(d.x) - pw, 0.0) / 0.035) * (1.0 - py * py) * (1.0 - pupilM);",
             "  float ballI = mix(0.020, 0.85, uSclera) * mix(0.4, 1.0, lidTop) * mix(1.0, 0.45, smoothstep(0.45, 1.0, abs(ex)));",
-            "  float eyeI = mix(ballI, iris * (0.30 + 0.95 * uGlow), irisM);",
+            "  eyeI = mix(ballI, iris * (0.30 + 0.95 * uGlow), irisM);",
             "  eyeI += pupilRim * (0.20 + 0.9 * uGlow) * irisM;",
             "  eyeI = mix(eyeI, 0.012 + 0.03 * uGlow * (1.0 - py), pupilM);",
             "  // 虹膜里的反光",
@@ -352,9 +378,13 @@ final class VoidEye {
             "  // 瞳孔周围的爆闪",
             "  float bl = exp(-length(d * float2(1.0, 0.75)) * 3.0);",
             "  eyeI += uBurst * (0.50 * bl + 0.55 * exp(-length(d) * 8.0)) * (1.0 - 0.9 * pupilM);",
+            "  }",
             "",
             "  // ---- 角膜上的倒影：道具的原画被凸面压缩、映在虹膜和瞳孔上（瞳孔的黑里最亮），边缘按菲涅尔更强、被眼睑遮住的上半截压暗 ----",
             "  float cr = clamp(dl / R, 0.0, 1.4);",
+            "  float3 refC = float3(0.0);",
+            "  float refA = 0.0;",
+            "  if (uRefl > 0.002 && eyeM > 0.0) {",
             "  float2 rcen = ic + uLook * float2(0.10, 0.06) + float2(0.0, 0.07);",
             "  float2 rd = pq - rcen;",
             "  float sc = 0.58 * (1.0 - 0.38 * cr * cr);",
@@ -362,13 +392,14 @@ final class VoidEye {
             "  float inT = step(0.0, tc.x) * step(tc.x, 1.0) * step(0.0, tc.y) * step(tc.y, 1.0);",
             "  half4 tx = uTex.eval(clamp(tc, 0.0, 1.0) * uTexSz);",
             "  float corneaM = (1.0 - smoothstep(0.86, 1.0, cr)) * (0.60 + 0.40 * cr * cr) * mix(0.35, 1.0, lidTop);",
-            "  float3 refC = float3(tx.rgb) * inT * uHasTex * 1.35;",
-            "  float refA = float(tx.a) * inT * uHasTex;",
+            "  refC = float3(tx.rgb) * inT * uHasTex * 1.35;",
+            "  refA = float(tx.a) * inT * uHasTex;",
             "  // 角膜高光：道具光色的软光斑（贴图没解码好时只剩它）",
             "  float glint = exp(-length(rd * float2(1.0, 1.35)) * 5.5) * 0.55 + exp(-length(rd) * 18.0) * 0.8;",
             "  refC += uItem * glint * (0.55 + 0.45 * (1.0 - uHasTex));",
             "  refC *= uRefl * corneaM;",
             "  refA *= uRefl * corneaM;",
+            "  }",
             "",
             "  float I = mix(skinI, eyeI, eyeM);",
             "  // 失焦：虹膜 / 眼眶的光晕被抹成一团光斑",
@@ -383,8 +414,7 @@ final class VoidEye {
             "  float st = exp(-abs(sp.y) / wy) * exp(-abs(sp.x) / L);",
             "  float st2 = exp(-abs(sp.y) / (wy * 4.0)) * exp(-abs(sp.x) / (L * 0.5));",
             "  float flare = uFlare * (1.10 * st + 0.28 * st2) * smoothstep(0.0, 0.1, uFlare) * (1.0 - 0.45 * pupilM);",
-            "  float rayA = vn(float2(atan(sp.y, sp.x + 1e-5) * 5.0, 3.0));",
-            "  flare += uBurst * 0.35 * exp(-length(sp) * 2.2) * (0.6 + 0.8 * rayA);",
+            "  if (uBurst > 0.0) flare += uBurst * 0.35 * exp(-length(sp) * 2.2) * (0.6 + 0.8 * vn(float2(atan(sp.y, sp.x + 1e-5) * 5.0, 3.0)));",
             "",
             "  float3 col = ramp(I);",
             "  // 道具的光从下往上打亮眼眶的皮褶和眼睑边缘（只有这一小段时间，整个画面的色温被它带偏一下）",

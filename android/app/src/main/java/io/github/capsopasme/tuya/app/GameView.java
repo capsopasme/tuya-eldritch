@@ -13,6 +13,7 @@ import android.view.MotionEvent;
 import android.view.RoundedCorner;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 
 import java.util.List;
 
@@ -95,13 +96,33 @@ final class GameView extends View implements Choreographer.FrameCallback {
         this.sfx = sfx;
         this.hap = hap;
         this.host = host;
+        Point sz = screenSize(ctx);
+        scene.prebuild(sz.x, sz.y); // 全屏应用，窗口多半就是整块屏：图集先在后台画起来
+        scene.hero.use3d = store.hero3d;
+        scene.hero.skin = store.skin; // 先告诉它选的是谁：选了史莱姆就把它的贴图排在最前面解码
         scene.initResources(ctx.getResources());
         ui = new Ui(scene, store, tilt);
-        ui.vibSupported = hap.supported();
         applySettings();
         game.best = store.best;
         setFocusable(true);
         setHapticFeedbackEnabled(false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Point screenSize(Context ctx) {
+        WindowManager wm = ctx.getSystemService(WindowManager.class);
+        Point p = new Point();
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect b = Api30.bounds(wm);
+            p.set(b.width(), b.height());
+        } else wm.getDefaultDisplay().getRealSize(p);
+        return p;
+    }
+
+    private static final class Api30 {
+        static Rect bounds(WindowManager wm) {
+            return wm.getMaximumWindowMetrics().getBounds();
+        }
     }
 
     @Override
@@ -113,6 +134,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         tilt.sens = Store.SENS[store.sens];
         sfx.enabled = store.sound;
         hap.enabled = store.vibrate;
+        ui.vibSupported = hap.supported();
         if (!store.vibrate) hap.cancel();
         scene.hero.use3d = store.hero3d;
         scene.hero.skin = store.skin;
@@ -139,6 +161,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         sleeping = false;
         hap.cancel();
         removeCallbacks(wakeRun);
+        wakePosted = false;
         Choreographer.getInstance().removeFrameCallback(this);
         pause();
         syncSensor();
@@ -150,6 +173,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
     }
 
     private void wakeUi() {
+        wakePosted = false;
         if (!running || !sleeping) return;
         sleeping = false;
         syncClock();
@@ -157,10 +181,15 @@ final class GameView extends View implements Choreographer.FrameCallback {
         Choreographer.getInstance().postFrameCallback(this);
     }
 
+    /** 设置页里手机歪了一点（传感器线程调用）：把摇杆条画到停稳为止就够，不必像点了屏幕那样多画近一秒 */
     void wakeOnTilt() {
-        dirtyUntil = System.nanoTime() + 900_000_000L;
-        if (running && sleeping) post(wakeRun);
+        if (!running || !sleeping || wakePosted) return;
+        wakePosted = true;
+        dirtyUntil = System.nanoTime() + 150_000_000L;
+        post(wakeRun);
     }
+
+    private volatile boolean wakePosted;
 
     void poke() {
         dirtyUntil = System.nanoTime() + 900_000_000L;
@@ -455,12 +484,16 @@ final class GameView extends View implements Choreographer.FrameCallback {
             vHead = (vHead + 1) % vsyncs.length;
             if (vCount < vsyncs.length) vCount++;
         }
-        // 帧率上限：仅当屏幕实际刷新率高于目标档位（如 HyperOS 未切到 60Hz）时隔帧绘制，避免面板已切 60Hz 时误丢帧
-        if (host.displayHz() > store.fps + 5 && now - lastDraw < (long) (1e9 / store.fps) - 2_500_000L) {
+        // 帧率上限：屏幕实际刷新率是目标档位的两倍以上（如 HyperOS 没切到 60Hz）时，固定每 skip 次刷新画一帧。
+        // 不成整数倍（90 / 60、144 / 60）就往快里取整：节奏始终均匀，也绝不会低于目标档位
+        float hz = host.displayHz();
+        int skip = (int) (hz / store.fps + 0.08f);
+        if (skip > 1 && now - lastDraw < (long) (1e9 / hz * (skip - 0.5))) {
             perfTick(now, false);
             return;
         }
         lastDraw = now;
+        sfx.playing = ui.screen == Ui.PLAY;
         if (t0Ns == 0) t0Ns = now;
         boolean perf = store.perf;
         long t0 = perf ? System.nanoTime() : 0;
@@ -504,7 +537,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             game.nEvents = 0;
             // 环境声：雨天的雨、大漠的风（风声跟着画面里那阵大风起落）
             int amb = game.phase != Game.PLAY ? -1 : game.theme == C.TH_RAIN ? Snd.RAIN : game.theme == C.TH_DESERT ? Snd.SANDWIND : game.theme == C.TH_SWAMP ? Snd.SWAMP : -1;
-            sfx.ambient(amb, amb == Snd.SANDWIND ? Scene.desertGust(scene.clock) : 0f, dt);
+            sfx.ambient(amb, amb == Snd.SANDWIND ? Scene.desertGust(scene.clock) : 0f);
             double d = game.score - shownScore;
             shownScore = Math.abs(d) < 0.5 ? game.score : shownScore + d * (1 - Math.exp(-dt * 16));
             if (game.phase == Game.OVER) {
@@ -526,6 +559,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
         int s = ui.screen;
         if (s == Ui.PLAY) {
             scene.draw(c, game, alpha, false, (int) Math.round(shownScore), perf ? perfText : null);
+            if (ui.tIn < 0.3) scene.warm(c); // 刚开局画面还盖在纸色底下：菜单里没来得及预热完的接着做
             // 开局时场景从纸色里淡入
             if (ui.tIn < 0.35) c.drawColor(Pen.rgba(0xf7f4e1, 1 - (float) ui.tIn / 0.35f));
         } else if (s == Ui.PAUSE || s == Ui.OVER) {
@@ -533,7 +567,7 @@ final class GameView extends View implements Choreographer.FrameCallback {
             ui.draw(c, game.score, newBest);
         } else {
             ui.draw(c, game.score, newBest);
-            if (s == Ui.MENU) scene.warm(c);
+            scene.warm(c);
         }
         if (perf) cpuNs += System.nanoTime() - t0;
     }
@@ -671,6 +705,8 @@ final class GameView extends View implements Choreographer.FrameCallback {
 
     private void ciScene(String s) {
         Log.i("tuya", "CI 场景：" + s);
+        rng.seed(20261224); // 同一个场景每次都定格在同一幅画面：截图能逐张对，测帧耗时才有可比性
+        io.github.capsopasme.tuya.game.Rng.seedFx(20261224);
         boolean twoD = s.startsWith("2d-");
         if (twoD) s = s.substring(3);
         boolean slimeSkin = s.startsWith("slime-");

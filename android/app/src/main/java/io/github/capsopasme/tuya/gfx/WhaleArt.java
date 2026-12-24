@@ -115,7 +115,7 @@ final class WhaleArt {
 
     private void sky(Canvas c, float H, float x0, float y0, float x1, float y1, float t, float clock, float px, float k) {
         RuntimeShader s = (RuntimeShader) skyFx;
-        if (s == null) sky.setShader((RuntimeShader) (skyFx = s = new RuntimeShader(AgslPolarsky.SRC)));
+        if (s == null) sky.setShader((RuntimeShader) (skyFx = s = Noise.fx(AgslPolarsky.SRC)));
         Canvas lc = skyL.begin(c, x1 - x0, y1 - y0, 0.42f / px), q = lc == null ? c : lc;
         q.save();
         if (lc != null) q.translate(-x0, -y0);

@@ -5,12 +5,15 @@ import static io.github.capsopasme.tuya.gfx.Art.deg;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 import static io.github.capsopasme.tuya.gfx.Pen.lerp;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
+import android.graphics.Shader;
 import android.os.Build;
 import android.util.Log;
 
@@ -36,12 +39,54 @@ final class InkStarArt {
     private final HeroArt hero;
     private final Hero mime = new Hero();
     private float viewScale = 1;
-    private Object node, worldFx, plumFx;
+    // 水墨世界、墨梅各编两份：查表的（平时用）和现算的（表还没烘好那几秒，或者烘失败了）
+    private Object node, worldFx, worldRaw, plumFx, plumRaw;
     private static Object brushFx;
     private static final Paint brushP = new Paint();
     private final Paint plumP = new Paint();
     /** 去色成墨：亮处留白，暗处压下去，微微偏紫 */
-    private final Paint layer = new Paint();
+    private final Paint layer = new Paint(), fadeP = new Paint();
+    /**
+     * 折点上那几个墨影：姿势是定格的，各画一次留在显存里，往后跟着镜头的推拉、侧转、抖动直接贴（不然每帧要给每个小人重走一遍光线步进）。
+     * 按 1.5 倍的精度录，缩回来以后边缘和现画的一样干净。
+     */
+    private final SoftLayer[] prints = new SoftLayer[C.ULT_LEGS];
+    private final int[] printed = new int[C.ULT_LEGS];
+    private static final float FINE = 1.5f, BOX = 70;
+
+    /** (0, 0) = 墨影的中心。描边的宽窄跟着屏幕像素走，录得再细也按屏幕的算 */
+    private void figure(Canvas c) {
+        c.scale(1.12f, 1.12f);
+        hero.drawAt(mime, 0, (float) C.CENTER, viewScale);
+    }
+
+    /** 贴第 i 个墨影；没有离屏层可用时返回 false */
+    private boolean print(Pen p, int i, float x, float y, float alpha) {
+        if (Build.VERSION.SDK_INT < 29 || p.ga != 1) return false;
+        SoftLayer l = prints[i];
+        if (l == null) l = prints[i] = new SoftLayer(layer);
+        Canvas c = p.c;
+        int now = 1 | (mime.kataDir > 0 ? 2 : 0) | (hero.use3d ? 4 : 0) | (hero.slimeOn() ? 8 : 0) | hero.skin << 4;
+        l.alpha(alpha);
+        if (printed[i] == now && l.again(c, x - BOX, y - BOX)) {
+            hero.settle(); // 现画墨影时，史莱姆主角身上的晃动会跟着清零：直接贴也照旧，大招里脸不会多晃一下
+            return true;
+        }
+        Canvas rc = l.begin(c, BOX * 2, BOX * 2, viewScale * FINE);
+        if (rc == null) return false;
+        try {
+            p.c = rc;
+            rc.translate(BOX, BOX);
+            figure(rc);
+        } finally {
+            p.c = c;
+        }
+        l.alpha(alpha);
+        l.end(c, x - BOX, y - BOX);
+        printed[i] = now;
+        return true;
+    }
+
 
     InkStarArt(HeroArt hero) {
         this.hero = hero;
@@ -122,8 +167,7 @@ final class InkStarArt {
         RenderNode n = (RenderNode) node;
         n.endRecording();
         try {
-            RuntimeShader f = (RuntimeShader) worldFx;
-            if (f == null) worldFx = f = new RuntimeShader(AgslInkworld.SRC);
+            RuntimeShader f = world(c.getWidth(), c.getHeight());
             float back = bloom(g), t = (float) g.flashAge;
             f.setFloatUniform("uS", c.getWidth(), c.getHeight(), s, clock % 300f);
             f.setFloatUniform("uC", back > 0 && !g.flashStill ? bx : cx, back > 0 && !g.flashStill ? by : cy, back > 0 && !g.flashStill ? 4000 : spread(g), g.flashStill ? 0 : back);
@@ -135,6 +179,72 @@ final class InkStarArt {
             n.setRenderEffect(null);
         }
         c.drawRenderNode(n);
+    }
+
+    /** 后台烘好的宣纸和山脊；没好就先给空图、让着色器现算 */
+    final InkBake bake = new InkBake();
+    private Bitmap boundPaper, nonePaper;
+
+    /** 着色器里 uBaked 换成常量 1：现算噪声的那半边整个不编进去，指令和寄存器都少一截 */
+    private static String baked(String src) {
+        return src.replace("uniform float uBaked;", "const float uBaked = 1.0;");
+    }
+
+    private RuntimeShader world(int w, int h) {
+        Bitmap a = bake.paper, b = bake.ridge, t = bake.table;
+        if (a == null || b == null || t == null || a.getWidth() != w || a.getHeight() != h) {
+            RuntimeShader f = (RuntimeShader) worldRaw;
+            if (f == null) {
+                worldRaw = f = new RuntimeShader(AgslInkworld.SRC);
+                f.setInputBuffer("uPap", data(none()));
+                f.setInputBuffer("uRid", data(none()));
+                f.setInputBuffer("uTab", smooth(none()));
+                f.setFloatUniform("uTop", 0);
+                f.setFloatUniform("uBaked", 0);
+            }
+            return f;
+        }
+        RuntimeShader f = (RuntimeShader) worldFx;
+        if (f == null) worldFx = f = new RuntimeShader(baked(AgslInkworld.SRC));
+        if (boundPaper != a) {
+            boundPaper = a;
+            f.setInputBuffer("uPap", data(a));
+            f.setInputBuffer("uRid", smooth(b));
+            f.setFloatUniform("uTop", h - b.getHeight());
+            f.setInputBuffer("uTab", smooth(t));
+        }
+        return f;
+    }
+
+    private RuntimeShader plumShader() {
+        Bitmap t = bake.table;
+        RuntimeShader s = (RuntimeShader) (t == null ? plumRaw : plumFx);
+        if (s != null) return s;
+        s = new RuntimeShader(t == null ? AgslInkplum.SRC : baked(AgslInkplum.SRC));
+        s.setInputBuffer("uTab", smooth(t == null ? none() : t));
+        if (t == null) plumRaw = s;
+        else plumFx = s;
+        if (t == null) s.setFloatUniform("uBaked", 0);
+        return s;
+    }
+
+    private Bitmap none() {
+        if (nonePaper == null) nonePaper = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+        return nonePaper;
+    }
+
+    /** 查找表、远山：要插值，不做色彩转换 */
+    private static BitmapShader smooth(Bitmap b) {
+        BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        s.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+        return s;
+    }
+
+    /** 图里存的是数据，像素一对一取，不插值、不做色彩转换 */
+    private static BitmapShader data(Bitmap b) {
+        BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        s.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);
+        return s;
     }
 
     // ================= 笔 =================
@@ -186,7 +296,7 @@ final class InkStarArt {
         }
         try {
             RuntimeShader s = (RuntimeShader) brushFx;
-            if (s == null) brushP.setShader((RuntimeShader) (brushFx = s = new RuntimeShader(AgslBrush.SRC)));
+            if (s == null) brushP.setShader((RuntimeShader) (brushFx = s = Noise.fx(AgslBrush.SRC)));
             s.setFloatUniform("uA", prog, bleed, p.ga * a, seed);
             s.setFloatUniform("uB", len, hw, 0.32f, dry);
             s.setFloatUniform("uT", ((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 0);
@@ -310,17 +420,17 @@ final class InkStarArt {
             mime.faceK = 1;
             mime.x = mime.px = x;
             mime.y = mime.py = y;
-            layer.setAlpha(Pen.clamp255(p.ga * 0.90f * a));
-            c.save();
-            c.translate(x, y);
-            c.scale(1.12f, 1.12f);
-            float g0 = p.ga;
-            p.ga = 1;
-            c.saveLayer(-62, -62, 62, 62, layer);
-            hero.drawAt(mime, 0, (float) C.CENTER, viewScale);
-            c.restore();
-            p.ga = g0;
-            c.restore();
+            if (!print(p, i, x, y, 0.90f * a)) {
+                fadeP.setColorFilter(layer.getColorFilter());
+                fadeP.setAlpha(Pen.clamp255(p.ga * 0.90f * a));
+                float g0 = p.ga;
+                p.ga = 1;
+                c.saveLayer(x - 69.44f, y - 69.44f, x + 69.44f, y + 69.44f, fadeP);
+                c.translate(x, y);
+                figure(c);
+                c.restore();
+                p.ga = g0;
+            }
             for (int j = 0; j < 7; j++) {
                 float an = hash(i * 31 + j) * TAU, r = 24 + 22 * hash(i * 37 + j), s = 0.8f + 2.6f * hash(i * 41 + j) * hash(i * 43 + j);
                 p.circle(x + cos(an) * r, y + sin(an) * r, s, Pen.rgba(INK, 0.62f * a));
@@ -341,8 +451,8 @@ final class InkStarArt {
             return;
         }
         try {
-            RuntimeShader s = (RuntimeShader) plumFx;
-            if (s == null) plumP.setShader((RuntimeShader) (plumFx = s = new RuntimeShader(AgslInkplum.SRC)));
+            RuntimeShader s = plumShader();
+            if (plumP.getShader() != s) plumP.setShader(s);
             s.setFloatUniform("uA", g, p.ga * a, clock % 100f, R);
             s.setFloatUniform("uB", R * 0.80f, R * 0.84f, still ? 0 : clamp((f - 0.26f) / 0.11f, 0, 1), 5.5f);
             s.setFloatUniform("uC", 0.30f, 0.05f * f, 0, 0);
@@ -416,18 +526,34 @@ final class InkStarArt {
         p.ga = ga0;
     }
 
+    /** 宣纸烘好以后把整屏水墨真的走一遍（4 个像素大），极之身法第一次放出来那一帧就不用现编译 */
+    void warmWorld(Canvas c, float s) {
+        if (worldless() || !c.isHardwareAccelerated()) return;
+        RenderNode n = new RenderNode("ink_warm");
+        n.setPosition(0, 0, 4, 4);
+        n.beginRecording(4, 4).drawColor(PAPER | 0xff000000);
+        n.endRecording();
+        try {
+            RuntimeShader f = world(bake.paper.getWidth(), bake.paper.getHeight());
+            f.setFloatUniform("uS", 4, 4, s, 0);
+            f.setFloatUniform("uC", 2, 2, 900, 0);
+            f.setFloatUniform("uK", 0, 0, 0, 1);
+            n.setRenderEffect(RenderEffect.createRuntimeShaderEffect(f, "src"));
+            c.drawRenderNode(n);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "水墨世界的着色器不可用", e);
+            broken = true;
+        }
+    }
+
+    /** 墨梅也一样，等噪声表好了再走一遍 */
+    void warmPlum(Pen p, float x, float y) {
+        plum(p, x, y, 20, 0.3f, false, 0);
+    }
+
     /** 菜单阶段先把着色器都编译好 */
     void warm(Pen p, float x, float y) {
         line(x, y, x + 40, y + 10, 0.02f, 4);
         stroke(p, 4, 1, 0, 0.02f, 1, 0.5f, INK);
-        plum(p, x, y, 20, 0.3f, false, 0);
-        if (Build.VERSION.SDK_INT >= 33 && worldFx == null && !broken) {
-            try {
-                worldFx = new RuntimeShader(AgslInkworld.SRC);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "水墨世界的着色器不可用", e);
-                broken = true;
-            }
-        }
     }
 }

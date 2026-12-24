@@ -70,7 +70,7 @@ final class SpriteFx {
         SpriteFx f = new SpriteFx(mc, mr, x0, y0, w, h);
         if (Build.VERSION.SDK_INT >= 33) {
             try {
-                f.shader = new RuntimeShader(src);
+                f.shader = Noise.fx(src);
                 f.paint = new Paint();
                 f.paint.setShader(f.shader);
                 f.paint.setAntiAlias(false);

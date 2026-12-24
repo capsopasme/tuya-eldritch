@@ -3,17 +3,14 @@ uniform shader uCity;
 uniform float4 uBox;  // 贴图宽, 高（像素）, 逻辑宽, 逻辑高
 uniform float4 uT;    // 时间, 显出来多少 0..1, 热气的力度, 沙幕的前沿（0..1，从左往右）
 uniform float uSeed;
+uniform shader uHash;    // Noise：哈希表
 
-float h2(float2 p) {
-    p = fract(p * float2(0.1031, 0.1130));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.y * 7.13);
-}
+// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 float vn(float2 x) {
     float2 i = floor(x);
     float2 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+    return float(uHash.eval(i + f + 0.5).g);
 }
 half4 city(float2 q) {
     if (q.x < 0.0 || q.x > uBox.z || q.y < 0.0 || q.y > uBox.w) return half4(0.0);

@@ -31,9 +31,11 @@ final class DesertArt {
     private float x0, y0, x1, y1, H, cam;
     private double time;
 
-    private Bitmap backBmp, nearBmp;
-    private int bakedW, bakedH;
-    private final RectF backDst = new RectF(), nearDst = new RectF();
+    /** 不会动的水墨，在后台一次画好：整屏远景、最前面的沙丘、后面那排沙丘单独抠出来的一条（蜃楼画完再盖回去） */
+    private record Baked(int w, int h, Bitmap back, Bitmap near, Bitmap dunes, RectF backDst, RectF nearDst, RectF duneDst) {
+    }
+
+    private volatile Baked baked;
     private final Paint blit = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
 
     private static boolean built;
@@ -62,7 +64,7 @@ final class DesertArt {
         return (float) (-98 - 19 * Math.sin(x * 0.0175 + 1.1) - 6 * Math.sin(x * 0.043));
     }
 
-    private static void build() {
+    private static synchronized void build() {
         if (built) return;
         built = true;
         // 骆驼（朝右，脚底在 y=0）：双峰、长脖子
@@ -116,31 +118,62 @@ final class DesertArt {
 
     // ================= 烘焙：不会动的水墨 =================
 
-    private void bake(View2 v) {
-        if (backBmp != null && bakedW == v.pw && bakedH == v.ph) return;
-        bakedW = v.pw;
-        bakedH = v.ph;
-        float k = clamp(v.s, 1f, 3f);
-        Pen q = new Pen();
+    /** 屏幕大小一定下来就排到后台去画（一整屏软件绘制要一两百毫秒，不能等进图那一帧） */
+    void prepare(View2 v) {
+        View2 c = new View2();
+        c.set(v.pw, v.ph);
+        Loader.run("大漠", Loader.SOON, () -> bake(c));
+    }
 
-        backDst.set(x0, y0, x1, y1);
-        backBmp = Bitmap.createBitmap(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k)), Bitmap.Config.ARGB_8888);
-        q.c = new Canvas(backBmp);
-        q.c.scale(backBmp.getWidth() / (x1 - x0), backBmp.getHeight() / (y1 - y0));
+    boolean ready() {
+        return baked != null;
+    }
+
+    /** 画好了直接返回；后台正画着就等它画完，不会画两遍 */
+    private synchronized Baked bake(View2 v) {
+        Baked b = baked;
+        if (b == null || b.w != v.pw || b.h != v.ph) {
+            DesertArt a = new DesertArt(new Pen(), r, null); // 单独一份画笔和路径，不和主线程抢
+            a.begin(v, 0, 0);
+            baked = b = a.paint(v);
+        }
+        return b;
+    }
+
+    private static Pen on(Bitmap b, float x0, float y0, float x1, float y1) {
+        Pen q = new Pen();
+        q.c = new Canvas(b);
+        q.c.scale(b.getWidth() / (x1 - x0), b.getHeight() / (y1 - y0));
         q.c.translate(-x0, -y0);
+        return q;
+    }
+
+    private static Bitmap sheet(float w, float h, float k) {
+        return Bitmap.createBitmap(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), Bitmap.Config.ARGB_8888);
+    }
+
+    private Baked paint(View2 v) {
+        float k = clamp(v.s, 1f, 3f);
+        Bitmap back = sheet(x1 - x0, y1 - y0, k);
+        Pen q = on(back, x0, y0, x1, y1);
         paper(q);
         sun(q);
         mountains(q);
         backDunes(q);
         midDune(q);
+        RectF whole = new RectF(x0, y0, x1, y1), d = new RectF();
+        duneMask.computeBounds(d, true);
+        d.inset(-2, -2);
+        if (!d.intersect(whole)) d.set(x0, y1 - 1, x1, y1);
+        Bitmap dunes = sheet(d.width(), d.height(), k);
+        q = on(dunes, d.left, d.top, d.right, d.bottom);
+        q.c.clipPath(duneMask);
+        q.c.drawBitmap(back, null, whole, blit);
 
         float top = H - 150;
-        nearDst.set(x0, top, x1, y1);
-        nearBmp = Bitmap.createBitmap(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - top) * k)), Bitmap.Config.ARGB_8888);
-        q.c = new Canvas(nearBmp);
-        q.c.scale(nearBmp.getWidth() / (x1 - x0), nearBmp.getHeight() / (y1 - top));
-        q.c.translate(-x0, -top);
-        nearDune(q);
+        Bitmap near = sheet(x1 - x0, y1 - top, k);
+        nearDune(on(near, x0, top, x1, y1));
+        return new Baked(v.pw, v.ph, Loader.gpu(back), Loader.gpu(near), Loader.gpu(dunes), whole, new RectF(x0, top, x1, y1), d);
     }
 
     /** 宣纸：细细的纤维、几块淡淡的旧渍 */
@@ -258,22 +291,38 @@ final class DesertArt {
     /** w0 起笔粗细、w1 行笔最粗、w2 收笔；dry > 0 时在旁边带几丝飞白 */
     private void brush(Pen q, float w0, float w1, float w2, int rgb, float alpha, int seed, float dry) {
         if (sn < 2) return;
-        Path b = q.begin();
-        for (int side = 0; side < 2; side++)
-            for (int j = 0; j < sn; j++) {
-                int i = side == 0 ? j : sn - 1 - j;
+        if (q == p) { // 每帧都在走样的一笔（风）：直接拼成一条带子
+            Strips s = q.strips();
+            int argb = q.mul(Pen.rgba(rgb, alpha), 1);
+            for (int i = 0; i < sn; i++) {
                 float u = (float) i / (sn - 1);
                 float w = u < 0.3f ? lerp(w0, w1, u / 0.3f) : lerp(w1, w2, (u - 0.3f) / 0.7f);
-                w *= 0.82f + 0.36f * rnd(seed + i * 3 + side);
+                float wa = w * (0.82f + 0.36f * rnd(seed + i * 3)) * 0.5f, wb = w * (0.82f + 0.36f * rnd(seed + i * 3 + 1)) * 0.5f;
                 int a = Math.max(0, i - 1), c = Math.min(sn - 1, i + 1);
-                float tx = sx[c] - sx[a], ty = sy[c] - sy[a], len = (float) Math.hypot(tx, ty);
+                float tx = sx[c] - sx[a], ty = sy[c] - sy[a], len = (float) Math.sqrt(tx * tx + ty * ty);
                 if (len < 1e-4f) len = 1;
-                float nx = -ty / len, ny = tx / len, s = side == 0 ? 0.5f : -0.5f;
-                if (side == 0 && j == 0) b.moveTo(sx[i] + nx * w * s, sy[i] + ny * w * s);
-                else b.lineTo(sx[i] + nx * w * s, sy[i] + ny * w * s);
+                float nx = -ty / len, ny = tx / len;
+                s.row(sx[i] + nx * wa, sy[i] + ny * wa, sx[i] - nx * wb, sy[i] - ny * wb, nx, ny, argb, argb);
             }
-        b.close();
-        q.fill(b, Pen.rgba(rgb, alpha));
+            s.flush();
+        } else {
+            Path b = q.begin();
+            for (int side = 0; side < 2; side++)
+                for (int j = 0; j < sn; j++) {
+                    int i = side == 0 ? j : sn - 1 - j;
+                    float u = (float) i / (sn - 1);
+                    float w = u < 0.3f ? lerp(w0, w1, u / 0.3f) : lerp(w1, w2, (u - 0.3f) / 0.7f);
+                    w *= 0.82f + 0.36f * rnd(seed + i * 3 + side);
+                    int a = Math.max(0, i - 1), c = Math.min(sn - 1, i + 1);
+                    float tx = sx[c] - sx[a], ty = sy[c] - sy[a], len = (float) Math.hypot(tx, ty);
+                    if (len < 1e-4f) len = 1;
+                    float nx = -ty / len, ny = tx / len, s = side == 0 ? 0.5f : -0.5f;
+                    if (side == 0 && j == 0) b.moveTo(sx[i] + nx * w * s, sy[i] + ny * w * s);
+                    else b.lineTo(sx[i] + nx * w * s, sy[i] + ny * w * s);
+                }
+            b.close();
+            q.fill(b, Pen.rgba(rgb, alpha));
+        }
         if (dry <= 0) return;
         for (int k = 0; k < 3; k++) {
             float off = w1 * (0.55f + 0.45f * k) * (k == 1 ? -1 : 1);
@@ -484,23 +533,21 @@ final class DesertArt {
 
     void back(View2 v, float camY, double clock) {
         begin(v, camY, clock);
-        bake(v);
+        Baked b = baked;
+        if (b == null || b.w != v.pw || b.h != v.ph) b = bake(v);
         Canvas c = p.c;
         float g = gust();
-        c.drawBitmap(backBmp, null, backDst, blit);
+        c.drawBitmap(b.back, null, b.backDst, blit);
         if (vista.on(C.TH_DESERT)) { // 蜃楼在沙脊背后：先画城，再把沙丘那一块盖回来
             vista.desert(H, x0, y0, x1, y1, g);
-            c.save();
-            c.clipPath(duneMask);
-            c.drawBitmap(backBmp, null, backDst, blit);
-            c.restore();
+            c.drawBitmap(b.dunes, null, b.duneDst, blit);
         }
         windStrokes(g);
         geese();
         flag(g);
         caravan();
         crestSand(g);
-        c.drawBitmap(nearBmp, null, nearDst, blit);
+        c.drawBitmap(b.near, null, b.nearDst, blit);
         tufts(g);
         groundDrift(g);
         veils(g);
@@ -538,12 +585,11 @@ final class DesertArt {
             curveStart();
             curve(x, y, x + len * 0.3f, y - bend, x + len * 0.62f, y + bend * 0.8f, x + len, y - bend * 0.3f, 22);
             brush(p, 0.1f, 4.2f + 2 * g, 0.1f, OCHRE, a, 2540 + i * 29, 0);
-            for (int k = -1; k <= 1; k += 2) {
-                Path w = p.begin();
-                w.moveTo(x + 18, y + k * 5);
-                w.cubicTo(x + len * 0.34f, y + k * 5 - bend, x + len * 0.6f, y + k * 5 + bend * 0.8f, x + len * 0.86f, y + k * 4.4f);
-                p.stroke(w, Pen.rgba(INK, a * 0.4f), 0.7f);
-            }
+            Strips s = p.strips();
+            for (int k = -1; k <= 1; k += 2)
+                s.stroke(s.cubic(s.start(x + 18, y + k * 5), x + len * 0.34f, y + k * 5 - bend, x + len * 0.6f, y + k * 5 + bend * 0.8f, x + len * 0.86f, y + k * 4.4f),
+                        0.7f, p.mul(Pen.rgba(INK, a * 0.4f), 1));
+            s.flush();
         }
     }
 
@@ -551,15 +597,19 @@ final class DesertArt {
     private void geese() {
         float span = x1 - x0 + 200;
         float lx = x0 - 60 + wrap(time * 11 + 190, span), ly = H * 0.22f + (float) Math.sin(time * 0.6) * 5;
+        Strips s = p.strips();
+        int ink = p.mul(0xd82a2018, 1);
         for (int i = 0; i < 7; i++) {
             int rank = (i + 1) / 2, side = (i & 1) == 0 ? 1 : -1;
             float x = lx - rank * 14, y = ly + side * rank * 7;
             float flap = (float) Math.sin(time * 5.4 - rank * 0.7) * 3.2f;
-            Path w = p.begin();
-            w.moveTo(x - 7, y - flap);
-            w.quadTo(x - 3, y - 3.6f - flap * 0.3f, x, y);
-            w.quadTo(x + 3, y - 3.6f - flap * 0.3f, x + 7, y - flap * 0.8f);
-            p.stroke(w, 0xd82a2018, 1.5f);
+            int n = s.quad(s.start(x - 7, y - flap), x - 3, y - 3.6f - flap * 0.3f, x, y);
+            s.stroke(s.quad(n, x + 3, y - 3.6f - flap * 0.3f, x + 7, y - flap * 0.8f), 1.5f, ink);
+        }
+        s.flush();
+        for (int i = 0; i < 7; i++) {
+            int rank = (i + 1) / 2, side = (i & 1) == 0 ? 1 : -1;
+            float x = lx - rank * 14, y = ly + side * rank * 7;
             p.ovalFill(x + 0.6f, y + 0.4f, 2.6f, 1.3f, 0xe02a2018);
         }
     }
@@ -583,6 +633,8 @@ final class DesertArt {
 
     /** 芨芨草：几丛散锋，被风压得往右伏 */
     private void tufts(float g) {
+        Strips s = p.strips();
+        int ink = p.mul(0xcc2a2018, 1);
         for (int t = 0; t < 4; t++) {
             float tx = t == 0 ? 26 : t == 1 ? 58 : t == 2 ? 214 : 330;
             float ty = H - (t == 0 ? 19 : t == 1 ? 9 : t == 2 ? 44 : 26);
@@ -590,13 +642,12 @@ final class DesertArt {
                 float a = (i - 5) * 0.16f + (rnd(2000 + t * 11 + i) - 0.5f) * 0.3f, len = 12 + 17 * rnd(2060 + t * 11 + i);
                 float lean = 4 + len * (0.42f * g + 0.09f * (float) Math.sin(time * 5.5 + i * 0.6 + t * 2));
                 float ex = tx + (float) Math.sin(a) * len + lean, ey = ty - (float) Math.cos(a) * len * (1 - 0.2f * g);
-                Path w = p.begin();
-                w.moveTo(tx, ty);
-                w.quadTo(tx + (ex - tx) * 0.25f, ty - len * 0.7f, ex, ey);
-                p.stroke(w, 0xcc2a2018, i % 3 == 0 ? 1.4f : 0.8f);
+                s.stroke(s.quad(s.start(tx, ty), tx + (ex - tx) * 0.25f, ty - len * 0.7f, ex, ey), i % 3 == 0 ? 1.4f : 0.8f, ink);
             }
-            p.ovalFill(tx, ty + 1, 8, 2.2f, 0x8c2a2018);
         }
+        s.flush();
+        for (int t = 0; t < 4; t++) // 草根的影子压在草叶上面（隔壁那几丛的叶子够不着）
+            p.ovalFill(t == 0 ? 26 : t == 1 ? 58 : t == 2 ? 214 : 330, H - (t == 0 ? 18 : t == 1 ? 8 : t == 2 ? 43 : 25), 8, 2.2f, 0x8c2a2018);
     }
 
     /** 三峰骆驼和领路的人，沿着中间那道沙脊往右走 */
@@ -668,15 +719,15 @@ final class DesertArt {
     /** 贴着地面流过去的沙线 */
     private void groundDrift(float g) {
         float span = x1 - x0 + 120;
+        Strips s = p.strips();
+        int sand = p.mul(Pen.rgba(0xf4e4c0, 0.42f + 0.3f * g), 1);
         for (int i = 0; i < 12; i++) {
             float x = x0 - 60 + wrap(rnd(i + 2700) * span + time * (70 + 60 * rnd(i + 2710)), span);
             float y = H - 6 - rnd(i + 2720) * 30 + (float) Math.sin(time * 2 + i) * 2;
             float len = (14 + 22 * rnd(i + 2730)) * (1 + g);
-            Path w = p.begin();
-            w.moveTo(x, y);
-            w.quadTo(x + len * 0.5f, y - 3.4f, x + len, y - 0.6f);
-            p.stroke(w, Pen.rgba(0xf4e4c0, 0.42f + 0.3f * g), 1.1f);
+            s.stroke(s.quad(s.start(x, y), x + len * 0.5f, y - 3.4f, x + len, y - 0.6f), 1.1f, sand);
         }
+        s.flush();
     }
 
     /** 身前：风里的沙粒和沙幕；大风起时一团团黄沙连着飞白从左往右漫过去（够淡，踏板的焦墨边仍然看得清） */

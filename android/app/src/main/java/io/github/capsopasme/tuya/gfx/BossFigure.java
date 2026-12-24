@@ -45,7 +45,6 @@ final class BossFigure {
     /** 二阶段原画太亮，压一档：层次出得来，招式也看得清 */
     private final ColorFilter cfDim = new PorterDuffColorFilter(0x34140630, PorterDuff.Mode.SRC_ATOP);
 
-    private Bitmap softOne, softTwo, softWing, srcOne, srcTwo, srcWing;
 
     // ---- 这一帧的演出参数（BossArt 设置） ----
     /** 受光 0~1（登场时是剪影）、对焦 0~1、眼睛亮起 0~1、蓄力提示 0~1 */
@@ -66,32 +65,6 @@ final class BossFigure {
 
     private static boolean ok(Bitmap b) {
         return b != null && !b.isRecycled();
-    }
-
-    private void ensureSoft() {
-        try {
-            if (ok(ea.bossOne) && srcOne != ea.bossOne) {
-                srcOne = ea.bossOne;
-                softOne = soften(ea.bossOne);
-            }
-            if (ok(ea.bossTwo) && srcTwo != ea.bossTwo) {
-                srcTwo = ea.bossTwo;
-                softTwo = soften(ea.bossTwo);
-            }
-            if (ok(ea.bossTwoWing) && srcWing != ea.bossTwoWing) {
-                srcWing = ea.bossTwoWing;
-                softWing = soften(ea.bossTwoWing);
-            }
-        } catch (Throwable e) {
-            Log.w("tuya", "软贴图生成失败", e);
-        }
-    }
-
-    private static Bitmap soften(Bitmap src) {
-        Bitmap half = Bitmap.createScaledBitmap(src, src.getWidth() / 3, src.getHeight() / 3, true);
-        Bitmap out = Bitmap.createScaledBitmap(half, src.getWidth() / 8, src.getHeight() / 8, true);
-        if (half != out && half != src) half.recycle();
-        return out;
     }
 
     // ---------- 网格 ----------
@@ -162,7 +135,6 @@ final class BossFigure {
      * @param burnCf 定格时用的焦黑滤镜
      */
     void draw(Boss b, float clock, boolean still, ColorFilter burnCf) {
-        ensureSoft();
         float t = still ? 0.5f : clock;
         float flash = still ? 0 : clamp((float) (b.flash / 0.09), 0, 1);
         ColorFilter tint = still ? burnCf : b.rage ? cfRage : null;
@@ -189,7 +161,7 @@ final class BossFigure {
             }
         }
         warpBody(ea.bossOne, ONE_AX, ONE_AY, ONE_S, 330, 520, 150, 420, still ? 0 : 17, t, 820);
-        layers(ea.bossOne, softOne, ea.bossOneGlow, tint, glowA, flash, still);
+        layers(ea.bossOne, ea.softOne, ea.bossOneGlow, tint, glowA, flash, still);
         if (!still) flare((ONE_EX - ONE_AX) * ONE_S, (ONE_EY - ONE_AY) * ONE_S, b.rage ? 0xff5a68 : 0xc870ff, t, 0.8f);
         c.restore();
     }
@@ -243,14 +215,14 @@ final class BossFigure {
                 c.rotate(ang);
                 c.scale(stretch, (1 - 0.07f * beat) * (1 + 0.06f * snap));
                 warpWing(wing, ph - 0.7f, still ? 0 : 20 + 26 * snap);
-                layers(wing, softWing, ea.bossTwoWingGlow, tint, clamp(glowA + 0.4f * snap, 0, 1), flash, still);
+                layers(wing, ea.softWing, ea.bossTwoWingGlow, tint, clamp(glowA + 0.4f * snap, 0, 1), flash, still);
                 c.restore();
             }
         }
 
         // 3) 身躯与长焰
         warpBody(ea.bossTwo, TWO_AX, TWO_AY, TWO_S, 310, 340, 110, 330, still ? 0 : 13, t, 620);
-        layers(ea.bossTwo, softTwo, ea.bossTwoGlow, tint, glowA, flash, still);
+        layers(ea.bossTwo, ea.softTwo, ea.bossTwoGlow, tint, glowA, flash, still);
 
         // 4) 赤色星瞳：蓄力时拉出长长的十字星芒
         if (!still) flare(0, -14, 0xff3a6a, t, cast == Boss.A_ECHO || cast == Boss.A_NOVA ? 1.7f : 1.1f);
@@ -271,7 +243,6 @@ final class BossFigure {
 
     /** 菜单阶段把贴图先画一遍传上显存 */
     void warm() {
-        ensureSoft();
         Bitmap[] all = {ea.bossOne, ea.bossOneGlow, ea.bossTwo, ea.bossTwoGlow, ea.bossTwoWing, ea.bossTwoWingGlow, ea.bossTwoHalo};
         for (Bitmap b : all) ea.drawBitmapRect(p.c, b, 120, 160, 200, 240, 255, null, false);
     }

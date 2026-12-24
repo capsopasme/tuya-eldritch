@@ -196,6 +196,10 @@ final class DullahanArt {
     private int cloakAt, tailAt, reinAt, maneAt;
 
     /** ItemArt 的后台线程读完 res/raw/dullahan.bin 就交给这里 */
+    static boolean ready() {
+        return ready != null;
+    }
+
     static void prepare(byte[] b) {
         DullahanArt d = new DullahanArt();
         d.load(b);
@@ -231,6 +235,14 @@ final class DullahanArt {
         tailAt = d.tailAt;
         reinAt = d.reinAt;
         maneAt = d.maneAt;
+        maneV = d.maneV;
+        maneK = d.maneK;
+        maneShade = d.maneShade;
+        foldAt = d.foldAt;
+        colS = d.colS;
+        colC = d.colC;
+        shadeF = d.shadeF;
+        shadeB = d.shadeB;
         System.arraycopy(d.cu, 0, cu, 0, cu.length);
         System.arraycopy(d.cv, 0, cv, 0, cv.length);
         System.arraycopy(d.rest, 0, rest, 0, rest.length);
@@ -284,7 +296,7 @@ final class DullahanArt {
         dep = new float[nv];
         c1 = new int[nv];
         c2 = new int[nv];
-        key = new int[nt];
+        key = new int[nt + 1];
         out = new short[nt * 3];
         short[] all = new short[nt * 3];
         int k = 0;
@@ -604,10 +616,6 @@ final class DullahanArt {
         xy[i * 2] = a;
         xy[i * 2 + 1] = b;
         dep[i] = D;
-        if (a < gx0) gx0 = a;
-        if (a > gx1) gx1 = a;
-        if (b < gy0) gy0 = b;
-        if (b > gy1) gy1 = b;
         int r = 128 + (int) ((nx * c + nz * s) * 126), g = 128 + (int) (ny * 126);
         c1[i] = 0xff000000 | r << 16 | g << 8 | shade;
         if (y < WADE + 0.16f) { // 没进水里的部分化开
@@ -640,8 +648,6 @@ final class DullahanArt {
     }
 
     private void skin() {
-        gx0 = gy0 = 1e9f;
-        gx1 = gy1 = -1e9f;
         hz = SwampArt.HORIZON * H;
         float c = cos(yaw), s = sin(yaw), D0 = depth();
         for (int k = 0; k < INST.length; k++) {
@@ -664,55 +670,103 @@ final class DullahanArt {
         rein(0, c, s, D0);
         rein(1, c, s, D0);
         mane(c, s, D0);
+        final float[] q = xy;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int i = 0, n = nv * 2; i < n; i += 2) {
+            float a = q[i], b = q[i + 1];
+            if (a < x0) x0 = a;
+            if (a > x1) x1 = a;
+            if (b < y0) y0 = b;
+            if (b > y1) y1 = b;
+        }
+        gx0 = x0;
+        gy0 = y0;
+        gx1 = x1;
+        gy1 = y1;
     }
 
     /** 颈脊（颈坐标，和 model.c 的 CREST 一样）：鬃毛长在这条线上，过了枕骨接着长到额头上 */
     private static final float[] CX = {-0.98f, -0.34f, 0.62f, 1.66f}, CY = {0.34f, 1.10f, 2.86f, 2.41f};
     private final float[] mw = new float[ML * MU * MV * 3];
 
-    /** 鬃：一绺一绺收尖的长带子，从颈脊翻到右边，被风往后带；只有梢上那一点化进黑气里 */
-    private void mane(float c, float s, float D0) {
-        float time = (float) (clock % 600), w = gaitK, c2 = cyc * 4 * PI, ca = cos(HEAD_REST), sa = sin(HEAD_REST);
+    /** 鬃里不随时间变的那部分：颈脊上的落点、跟着头走的分量、明暗，每个顶点 7 个数；每一绺 4 个数 */
+    private float[] maneV, maneK;
+    private int[] maneShade;
+
+    private void combMane() {
+        float ca = cos(HEAD_REST), sa = sin(HEAD_REST);
+        maneK = new float[ML * 4];
+        float[] q = new float[ML * MU * MV * 7];
+        maneShade = new int[ML * MU * MV];
         for (int k = 0; k < ML; k++) {
-            float r1 = hash(k * 13 + 5), r2 = hash(k * 7 + 41), r3 = hash(k * 29 + 3), mid = 0.09f + 1.03f * (k + 0.35f + 0.3f * r3) / ML, fore = sm((mid - 0.97f) / 0.09f);
-            float L = lerp((0.86f + 0.74f * r1) * (0.72f + 0.48f * sin(PI * Math.min(1, mid * 1.05f))), 0.62f, fore);
-            float back = lerp(0.20f + 0.26f * w + 0.34f * r2, -0.34f, fore), side = lerp((k % 4 == 3 ? 0.20f : 0.42f) + 0.28f * (1 - Math.min(1, mid)), 0.22f, fore), wide = 0.062f + 0.026f * r1;
+            float r1 = hash(k * 13 + 5), r2 = hash(k * 7 + 41), r3 = hash(k * 29 + 3), mid = 0.09f + 1.03f * (k + 0.35f + 0.3f * r3) / ML, fore = sm((mid - 0.97f) / 0.09f), wide = 0.062f + 0.026f * r1;
+            maneK[k * 4] = lerp((0.86f + 0.74f * r1) * (0.72f + 0.48f * sin(PI * Math.min(1, mid * 1.05f))), 0.62f, fore);
+            maneK[k * 4 + 1] = fore;
+            maneK[k * 4 + 2] = r2;
+            maneK[k * 4 + 3] = lerp((k % 4 == 3 ? 0.20f : 0.42f) + 0.28f * (1 - Math.min(1, mid)), 0.22f, fore);
             for (int i = 0; i < MU; i++) {
                 float e = 2 * i / (float) (MU - 1) - 1;
                 for (int j = 0; j < MV; j++) {
                     float v = j / (float) (MV - 1), v2 = v * v, U = mid + e * wide * (1 - 0.35f * v) * (1 - v2 * v), u = Math.min(U, 1), v0 = 1 - u;
                     float a0 = v0 * v0 * v0, a1 = 3 * v0 * v0 * u, a2 = 3 * v0 * u * u, a3 = u * u * u;
-                    float x = a0 * CX[0] + a1 * CX[1] + a2 * CX[2] + a3 * CX[3], y = a0 * CY[0] + a1 * CY[1] + a2 * CY[2] + a3 * CY[3];
-                    float X = bx(B_NECK, x, y, 0), Y = by(B_NECK, x, y, 0), Z = bz(B_NECK, x, y, 0), hw = sm((U - 0.86f) / 0.14f); // 靠近枕骨的跟着头走
+                    float x = a0 * CX[0] + a1 * CX[1] + a2 * CX[2] + a3 * CX[3], y = a0 * CY[0] + a1 * CY[1] + a2 * CY[2] + a3 * CY[3], out = Math.max(0, U - 1);
+                    int n = (k * MV + j) * MU + i, o = n * 7;
+                    q[o] = x;
+                    q[o + 1] = y;
+                    q[o + 2] = sm((U - 0.86f) / 0.14f); // 靠近枕骨的跟着头走
+                    q[o + 3] = ca * (x - POLL_X) - sa * (y - POLL_Y) + out * 2.6f;
+                    q[o + 4] = sa * (x - POLL_X) + ca * (y - POLL_Y) - out * 0.25f;
+                    q[o + 5] = 0.13f * sin(PI * Math.min(1, v * 1.7f)) * (1 - 0.5f * fore);
+                    q[o + 6] = (float) Math.pow(v, 0.48);
+                    maneShade[n] = (int) (255 * clamp((0.20f + 0.50f * v) * (1.15f - 0.55f * e * e) + 0.10f * hash(k * 3 + 1), 0, 1));
+                }
+            }
+        }
+        maneV = q;
+    }
+
+    /** 鬃：一绺一绺收尖的长带子，从颈脊翻到右边，被风往后带；只有梢上那一点化进黑气里 */
+    private void mane(float c, float s, float D0) {
+        if (maneV == null) combMane();
+        float time = (float) (clock % 600), w = gaitK, c2 = cyc * 4 * PI;
+        for (int k = 0; k < ML; k++) {
+            float L = maneK[k * 4], fore = maneK[k * 4 + 1], r2 = maneK[k * 4 + 2], side = maneK[k * 4 + 3], back = lerp(0.20f + 0.26f * w + 0.34f * r2, -0.34f, fore);
+            for (int j = 0; j < MV; j++) {
+                float v = j / (float) (MV - 1), v2 = v * v;
+                float gust = sin(time * 1.9 - v * 3.1f + k * 0.9f) * 0.11f * v + sin(time * 3.3 - v * 5 + k * 1.7f) * 0.04f * v + w * 0.10f * v * sin(c2 - v * 2.6f + 0.6f);
+                for (int i = 0; i < MU; i++) {
+                    float e = 2 * i / (float) (MU - 1) - 1;
+                    int n = (k * MV + j) * MU + i, o = n * 3, q = n * 7;
+                    float x = maneV[q], y = maneV[q + 1], hw = maneV[q + 2];
+                    float X = bx(B_NECK, x, y, 0), Y = by(B_NECK, x, y, 0), Z = bz(B_NECK, x, y, 0);
                     if (hw > 0) {
-                        float out = Math.max(0, U - 1), hx = ca * (x - POLL_X) - sa * (y - POLL_Y) + out * 2.6f, hy = sa * (x - POLL_X) + ca * (y - POLL_Y) - out * 0.25f;
+                        float hx = maneV[q + 3], hy = maneV[q + 4];
                         X = lerp(X, bx(B_HEAD, hx, hy, 0), hw);
                         Y = lerp(Y, by(B_HEAD, hx, hy, 0), hw);
                         Z = lerp(Z, bz(B_HEAD, hx, hy, 0), hw);
                     }
-                    float gust = sin(time * 1.9 - v * 3.1f + k * 0.9f) * 0.11f * v + sin(time * 3.3 - v * 5 + k * 1.7f) * 0.04f * v + w * 0.10f * v * sin(c2 - v * 2.6f + 0.6f);
-                    int o = ((k * MV + j) * MU + i) * 3;
                     mw[o] = X - L * (back * v + 0.14f * v2 - 0.10f * v2 * v) + gust * 0.7f;
-                    mw[o + 1] = Y - 0.05f + 0.13f * sin(PI * Math.min(1, v * 1.7f)) * (1 - 0.5f * fore) - L * (0.16f * v + 0.78f * v2) + gust * 0.55f + 0.02f * (1 - e * e);
-                    mw[o + 2] = Z + side * (float) Math.pow(v, 0.48) + (r2 - 0.5f) * 0.20f * v + 0.035f * (1 - e * e) + 0.012f * (k & 1) + gust * 0.4f;
+                    mw[o + 1] = Y - 0.05f + maneV[q + 5] - L * (0.16f * v + 0.78f * v2) + gust * 0.55f + 0.02f * (1 - e * e);
+                    mw[o + 2] = Z + side * maneV[q + 6] + (r2 - 0.5f) * 0.20f * v + 0.035f * (1 - e * e) + 0.012f * (k & 1) + gust * 0.4f;
                 }
             }
         }
         for (int k = 0; k < ML; k++)
-            for (int j = 0; j < MV; j++)
+            for (int j = 0; j < MV; j++) {
+                int mat = 26 << 16 | (int) (255 * 0.75f * sm((j / (float) (MV - 1) - 0.88f) / 0.12f));
                 for (int i = 0; i < MU; i++) {
-                    int o = ((k * MV + j) * MU + i) * 3, l = i > 0 ? o - 3 : o, r = i < MU - 1 ? o + 3 : o, up = j > 0 ? o - MU * 3 : o, dn = j < MV - 1 ? o + MU * 3 : o;
+                    int n = (k * MV + j) * MU + i, o = n * 3, l = i > 0 ? o - 3 : o, r = i < MU - 1 ? o + 3 : o, up = j > 0 ? o - MU * 3 : o, dn = j < MV - 1 ? o + MU * 3 : o;
                     float ax = mw[r] - mw[l], ay = mw[r + 1] - mw[l + 1], az = mw[r + 2] - mw[l + 2], ex = mw[dn] - mw[up], ey = mw[dn + 1] - mw[up + 1], ez = mw[dn + 2] - mw[up + 2];
-                    float al = 1 / (float) Math.sqrt(ax * ax + ay * ay + az * az + 1e-9f), v = j / (float) (MV - 1), e = 2 * i / (float) (MU - 1) - 1;
+                    float al = 1 / (float) Math.sqrt(ax * ax + ay * ay + az * az + 1e-9f), e = 2 * i / (float) (MU - 1) - 1;
                     float nx = ay * ez - az * ey, ny = az * ex - ax * ez, nz = ax * ey - ay * ex, m = 1 / (float) Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-9f);
                     if (nz * c - nx * s < 0) m = -m;
                     nx = nx * m + ax * al * e * 0.75f; // 带子中间鼓、两边塌
                     ny = ny * m + ay * al * e * 0.75f;
                     nz = nz * m + az * al * e * 0.75f;
                     m = 1 / (float) Math.sqrt(nx * nx + ny * ny + nz * nz + 1e-9f);
-                    int shade = (int) (255 * clamp((0.20f + 0.50f * v) * (1.15f - 0.55f * e * e) + 0.10f * hash(k * 3 + 1), 0, 1));
-                    emit(maneAt + (k * MV + j) * MU + i, mw[o], mw[o + 1], mw[o + 2], nx * m, ny * m, nz * m, shade, 26 << 16 | (int) (255 * 0.75f * sm((v - 0.88f) / 0.12f)), c, s, D0);
+                    emit(maneAt + n, mw[o], mw[o + 1], mw[o + 2], nx * m, ny * m, nz * m, maneShade[n], mat, c, s, D0);
                 }
+            }
     }
 
     // ---------- 披风 ----------
@@ -785,22 +839,52 @@ final class DullahanArt {
         return lerp(0.75f, 0.42f, m) * p + lerp(0.25f, 0.58f, m) * q + 0.12f * sin(u * 47 + v * 3);
     }
 
+    /** 布上每个顶点不随时间变的褶（{@link #fold}）和正面的明暗；三道慢浪的相位拆成“行”和“列”两半，正弦按和角公式合起来 */
+    private float[] foldAt, colS, colC;
+    private int[] shadeF, shadeB;
+
+    private void pleat() {
+        float[] f = new float[CU * CV];
+        shadeF = new int[CU * CV];
+        shadeB = new int[CU * CV];
+        colS = new float[CU * 3];
+        colC = new float[CU * 3];
+        for (int i = 0; i < CU; i++)
+            for (int k = 0; k < 3; k++) {
+                float a = cu[i] * (k == 0 ? 3.1f : k == 1 ? 7 : 4);
+                colS[i * 3 + k] = sin(a);
+                colC[i * 3 + k] = cos(a);
+            }
+        for (int j = 0; j < CV; j++)
+            for (int i = 0; i < CU; i++) {
+                int n = j * CU + i;
+                f[n] = fold(cu[i], cv[j]);
+                float a = 255 * clamp(0.55f + 0.45f * f[n] * sm(cv[j] * 3), 0.06f, 1);
+                shadeF[n] = (int) a;
+                shadeB[n] = (int) (a * 0.35f);
+            }
+        foldAt = f;
+    }
+
     private void cloak(float c, float s, float D0) {
+        if (foldAt == null) pleat();
         float time = (float) (clock % 600), w = gaitK, c1p = cyc * 2 * PI;
         int o = B_TORSO * 12;
         float lag = 0.10f * w; // 走动时下摆往后拖
         for (int j = 0; j < CV; j++) {
             float v = cv[j], k = 1 - sm((v - 0.16f) / 0.42f); // 上半截跟着上身拧
             float amp = 0.030f + 0.150f * sm((v - 0.10f) * 1.35f), wave = 0.5f + 0.5f * w;
+            float s1 = sin(time * 1.55 - v * 5.2), k1 = cos(time * 1.55 - v * 5.2), s2 = sin(time * 2.7 - v * 8), k2 = cos(time * 2.7 - v * 8), s3 = sin(time * 1.1), k3 = cos(time * 1.1);
+            float drag = lag * v * v * (1.2f + 0.5f * sin(c1p * 2 + 0.6f - v * 1.5f)), sway = 0.10f * v * v * w * sin(c1p - v * 1.6f);
             for (int i = 0; i < CU; i++) {
                 int q = (j * CU + i) * 3;
-                float u = cu[i], x = rest[q], y = rest[q + 1], z = rest[q + 2];
+                float x = rest[q], y = rest[q + 1], z = rest[q + 2];
                 // 褶：从肩头散开的一道道竖褶，越往下越深；慢慢有浪往下传
-                float f = fold(u, v);
-                float g = amp * f + 0.055f * v * wave * sin(time * 1.55 - v * 5.2 + u * 3.1) + 0.030f * v * sin(time * 2.7 - v * 8 + u * 7);
-                x += restN[q] * g - lag * v * v * (1.2f + 0.5f * sin(c1p * 2 + 0.6f - v * 1.5f));
-                y += restN[q + 1] * g + 0.05f * v * v * sin(time * 1.1 + u * 4);
-                z += restN[q + 2] * g + 0.10f * v * v * w * sin(c1p - v * 1.6f);
+                int n = i * 3;
+                float g = amp * foldAt[j * CU + i] + 0.055f * v * wave * (s1 * colC[n] + k1 * colS[n]) + 0.030f * v * (s2 * colC[n + 1] + k2 * colS[n + 1]);
+                x += restN[q] * g - drag;
+                y += restN[q + 1] * g + 0.05f * v * v * (s3 * colC[n + 2] + k3 * colS[n + 2]);
+                z += restN[q + 2] * g + sway;
                 if (k > 0) { // 跟着上身
                     float lx = x - 0.02f, ly = y - 4.82f, lz = z;
                     float X = M[o] * lx + M[o + 1] * ly + M[o + 2] * lz + M[o + 3], Y = M[o + 4] * lx + M[o + 5] * ly + M[o + 6] * lz + M[o + 7], Z = M[o + 8] * lx + M[o + 9] * ly + M[o + 10] * lz + M[o + 11];
@@ -813,7 +897,8 @@ final class DullahanArt {
                 cw[q + 2] = z;
             }
         }
-        for (int j = 0; j < CV; j++)
+        for (int j = 0; j < CV; j++) {
+            int mat = 30 << 16 | (int) (255 * (sm((cv[j] - 0.90f) / 0.10f) * 0.70f));
             for (int i = 0; i < CU; i++) {
                 int q = (j * CU + i) * 3, l = i > 0 ? q - 3 : q, r = i < CU - 1 ? q + 3 : q, up = j > 0 ? q - CU * 3 : q, dn = j < CV - 1 ? q + CU * 3 : q;
                 float ax = cw[r] - cw[l], ay = cw[r + 1] - cw[l + 1], az = cw[r + 2] - cw[l + 2], bx = cw[dn] - cw[up], by = cw[dn + 1] - cw[up + 1], bz = cw[dn + 2] - cw[up + 2];
@@ -827,16 +912,15 @@ final class DullahanArt {
                 ny *= m;
                 nz *= m;
                 float face = nz * c - nx * s; // 对着镜头的分量；里子翻过来看
-                float v = cv[j], u = cu[i];
-                int shade = (int) (255 * clamp(0.55f + 0.45f * fold(u, v) * sm(v * 3), 0.06f, 1) * (face < 0 ? 0.35f : 1));
+                int shade = face < 0 ? shadeB[j * CU + i] : shadeF[j * CU + i];
                 if (face < 0) {
                     nx = -nx;
                     ny = -ny;
                     nz = -nz;
                 }
-                float fr = sm((v - 0.90f) / 0.10f) * 0.70f;
-                emit(cloakAt + j * CU + i, cw[q], cw[q + 1], cw[q + 2], nx, ny, nz, shade, 30 << 16 | (int) (255 * fr), c, s, D0);
+                emit(cloakAt + j * CU + i, cw[q], cw[q + 1], cw[q + 2], nx, ny, nz, shade, mat, c, s, D0);
             }
+        }
     }
 
     /** 一根弯管子：中线 (ax + ...) 由 pipeX/Y/Z 给，截面 rx（前后）x rz（左右） */
@@ -845,10 +929,10 @@ final class DullahanArt {
         for (int j = 0; j < TV; j++) {
             float v = j / (float) (TV - 1), r = (0.12f + 0.21f * sm(v * 1.9f)) * (1 - 0.80f * sm((v - 0.50f) / 0.50f));
             for (int i = 0; i < TU; i++) {
-                float q = i / (float) (TU - 1) * 2 * PI, cq = cos(q), sq = sin(q), gr = 1 + 0.16f * sin(q * 5 + v * 4);
+                float q = i / (float) (TU - 1) * 2 * PI, cq = cos(q), sq = sin(q), rib = sin(q * 5 + v * 4), rib2 = sin(q * 5 + v * 4 + 1.6f), gr = 1 + 0.16f * rib;
                 float X = x + r * 0.62f * cq * gr, Z = z + r * sq * gr;
-                float nx = cq * 1.2f - 0.55f * sin(q * 5 + v * 4 + 1.6f) * -sq, nz = sq - 0.55f * sin(q * 5 + v * 4 + 1.6f) * cq, l = 1 / (float) Math.sqrt(nx * nx + nz * nz + 0.02f);
-                emit(tailAt + j * TU + i, X, y, Z, nx * l, 0.1f, nz * l, (int) (255 * clamp(0.55f + 0.35f * sin(q * 5 + v * 4), 0, 1)), 60 << 16 | (int) (235 * sm((v - 0.45f) / 0.55f)), c, s, D0);
+                float nx = cq * 1.2f - 0.55f * rib2 * -sq, nz = sq - 0.55f * rib2 * cq, l = 1 / (float) Math.sqrt(nx * nx + nz * nz + 0.02f);
+                emit(tailAt + j * TU + i, X, y, Z, nx * l, 0.1f, nz * l, (int) (255 * clamp(0.55f + 0.35f * rib, 0, 1)), 60 << 16 | (int) (235 * sm((v - 0.45f) / 0.55f)), c, s, D0);
             }
             float st = 3.3f / (TV - 1);
             a = lerp(a, 1.50f, 0.34f) + 0.03f * sin(time * 1.3 - v * 4);
@@ -875,36 +959,37 @@ final class DullahanArt {
 
     /** 背面剔掉，其余由远到近排好，写进 out */
     private void sort() {
+        final float[] xy = this.xy, dep = this.dep;
+        final short[] tri = this.tri, out = this.out;
+        final int[] key = this.key, bucket = this.bucket;
         float lo = 1e9f, hi = -1e9f;
-        for (int i = 0; i < nv; i++) {
+        for (int i = 0, m = nv; i < m; i++) {
             float d = dep[i];
             if (d < lo) lo = d;
             if (d > hi) hi = d;
         }
-        float k = 1022.9f / Math.max(0.01f, hi - lo) / 3;
+        float k = 1022.9f / Math.max(0.01f, hi - lo) / 3, h3 = 3 * hi;
         java.util.Arrays.fill(bucket, 0);
         int n = 0;
-        for (int i = 0; i < nt; i++) {
-            int a = tri[i * 3], b = tri[i * 3 + 1], d = tri[i * 3 + 2];
-            if (i < solidT) {
-                float ax = xy[a * 2], ay = xy[a * 2 + 1];
-                if ((xy[b * 2] - ax) * (xy[d * 2 + 1] - ay) - (xy[d * 2] - ax) * (xy[b * 2 + 1] - ay) >= 0) { // y 朝下：逆时针的变成负的
-                    key[i] = -1;
-                    continue;
-                }
-            }
-            int q = (int) ((3 * hi - dep[a] - dep[b] - dep[d]) * k);
-            key[i] = q;
-            bucket[q + 1]++;
-            n++;
+        // 只把看得见的记下来（深浅 << 20 | 第几个），第二遍就不用再扫一半背面。
+        // 正反面一半一半，写成分支处理器会一直猜错：先记上再决定要不要往前挪一格
+        final int solid = solidT, all = nt;
+        for (int i = 0, o = 0; i < solid; i++, o += 3) {
+            int a = tri[o], b = tri[o + 1], d = tri[o + 2];
+            float ax = xy[a * 2], ay = xy[a * 2 + 1];
+            float cross = (xy[b * 2] - ax) * (xy[d * 2 + 1] - ay) - (xy[d * 2] - ax) * (xy[b * 2 + 1] - ay);
+            key[n] = (int) ((h3 - dep[a] - dep[b] - dep[d]) * k) << 20 | i;
+            n += cross < 0 ? 1 : 0; // y 朝下：逆时针的变成负的
         }
+        for (int i = solid, o = solid * 3; i < all; i++, o += 3)
+            key[n++] = (int) ((h3 - dep[tri[o]] - dep[tri[o + 1]] - dep[tri[o + 2]]) * k) << 20 | i;
+        for (int i = 0; i < n; i++) bucket[(key[i] >>> 20) + 1]++;
         for (int i = 1; i <= 1024; i++) bucket[i] += bucket[i - 1];
-        for (int i = 0; i < nt; i++) {
-            if (key[i] < 0) continue;
-            int at = bucket[key[i]]++ * 3;
-            out[at] = tri[i * 3];
-            out[at + 1] = tri[i * 3 + 1];
-            out[at + 2] = tri[i * 3 + 2];
+        for (int i = 0; i < n; i++) {
+            int e = key[i], o = (e & 0xfffff) * 3, at = bucket[e >>> 20]++ * 3;
+            out[at] = tri[o];
+            out[at + 1] = tri[o + 1];
+            out[at + 2] = tri[o + 2];
         }
         seen = n;
     }
@@ -981,7 +1066,7 @@ final class DullahanArt {
         rc.drawRenderNode(g);
         n.endRecording();
         RuntimeShader s = (RuntimeShader) wraithFx;
-        if (s == null) wraithFx = s = new RuntimeShader(AgslWraith.SRC);
+        if (s == null) wraithFx = s = Noise.fx(AgslWraith.SRC);
         float cx = 160 + wx * scale, cy = hz + ((float) Vista.RIDE_EYE - 5) * scale, lx = SwampArt.MOON_X - cx, ly = cy - SwampArt.MOON_Y * H, ll = (float) Math.sqrt(lx * lx + ly * ly);
         s.setFloatUniform("uS", pw, k * scale / 25.5f, time, haze);
         s.setFloatUniform("uL", lx / ll, ly / ll, 0.42f, 1.0f);
@@ -1010,7 +1095,7 @@ final class DullahanArt {
         flat.setColor(0xffffffff);
         f.endRecording();
         RuntimeShader q = (RuntimeShader) smokeFx;
-        if (q == null) smokeFx = q = new RuntimeShader(AgslWraithsmoke.SRC);
+        if (q == null) smokeFx = q = Noise.fx(AgslWraithsmoke.SRC);
         float spread = gone ? sm((t - GONE) / 1.5f) : 0;
         q.setFloatUniform("uS", qk, time, Math.max(10, lift * (1 + 1.2f * spread)), -14 * gaitK * cos(yaw) * scale / 25.5f);
         q.setFloatUniform("uA", (gone ? 1 - sm((t - GONE) / 1.6f) : 1) * 1.05f, spread, haze * 0.7f, 3);
@@ -1034,7 +1119,7 @@ final class DullahanArt {
                 mc.drawRenderNode(n);
                 m.endRecording();
                 RuntimeShader mf = (RuntimeShader) mirrorFx;
-                if (mf == null) mirrorFx = mf = new RuntimeShader(AgslWetmirror.SRC);
+                if (mf == null) mirrorFx = mf = Noise.fx(AgslWetmirror.SRC);
                 mf.setFloatUniform("uW", mhh, (float) (clock % 400), k * r, 0.55f);
                 m.setRenderEffect(RenderEffect.createRuntimeShaderEffect(mf, "src"));
                 c.save();

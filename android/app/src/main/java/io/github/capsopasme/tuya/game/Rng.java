@@ -30,7 +30,7 @@ public final class Rng {
     private static long fxState = 0x9E3779B97F4A7C15L ^ System.nanoTime();
 
     /** 测试用：把特效随机数也定住（换哪张图、彩蛋演不演都走它） */
-    static void seedFx(long s) {
+    public static void seedFx(long s) {
         fxState = s | 1;
     }
 

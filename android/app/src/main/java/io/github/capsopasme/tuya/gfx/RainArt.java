@@ -151,16 +151,10 @@ final class RainArt {
         }
         rain(100, 76, 8, 360, 0x4ed8ecf4, 0.9f, 0.08f);
 
-        c.save();
-        c.translate(0, H + 2);
-        p.fill(farHill, 0x70486a7e);
-        c.restore();
+        stillFar.draw(p, 0, H + 2, x0, -340, x1, y1 - H, 1, artFar);
         if (vista.on(C.TH_RAIN)) vista.rain(H, x0, y0, x1, y1); // 墨蛟在两层山之间
         mist(H - 168, 0.34f, 1);
-        c.save();
-        c.translate(0, H + 2);
-        p.fill(nearHill, 0xc43a5e6a);
-        c.restore();
+        stillNear.draw(p, 0, H + 2, x0, -230, x1, y1 - H, 1, artNear);
         mist(H - 96, 0.30f, -1);
 
         pond();
@@ -229,6 +223,18 @@ final class RainArt {
         }
     }
 
+    // 不动的山和桥：每样录一次，往后直接贴（见 Still）
+    private final Still stillFar = new Still(), stillNear = new Still(), stillBridge = new Still();
+    private final Still.Art artFar = p -> p.fill(farHill, 0x70486a7e), artNear = p -> p.fill(nearHill, 0xc43a5e6a), artBridge = p -> {
+        p.fill(bridge, 0xff5c737a);
+        p.stroke(bridge, 0xff2c4048, 1.4f);
+        p.stroke(railing, 0xff3a5058, 1.8f);
+        for (int i = 1; i < 10; i++) { // 拱券上的石缝
+            float a = PI + i * PI / 10;
+            p.line(235 + (float) Math.cos(a) * 36, -40 + (float) Math.sin(a) * 36, 235 + (float) Math.cos(a) * 45, -40 + (float) Math.sin(a) * 45, 0x99283c44, 1);
+        }
+    };
+
     private void bridge() {
         Canvas c = p.c;
         // 倒影：翻过来淡淡一层，随水波左右晃
@@ -238,16 +244,7 @@ final class RainArt {
         c.translate(0, 46);
         p.fill(bridge, 0x3c1c3038);
         c.restore();
-        c.save();
-        c.translate(0, H - 2);
-        p.fill(bridge, 0xff5c737a);
-        p.stroke(bridge, 0xff2c4048, 1.4f);
-        p.stroke(railing, 0xff3a5058, 1.8f);
-        for (int i = 1; i < 10; i++) { // 拱券上的石缝
-            float a = PI + i * PI / 10;
-            p.line(235 + (float) Math.cos(a) * 36, -40 + (float) Math.sin(a) * 36, 235 + (float) Math.cos(a) * 45, -40 + (float) Math.sin(a) * 45, 0x99283c44, 1);
-        }
-        c.restore();
+        stillBridge.draw(p, 0, H - 2, 60, -110, 380, 30, 1, artBridge);
         // 撑红伞的人：沿着桥面慢慢走过去
         float u = wrap(time / 26.0 + 0.36, 1.24) - 0.12f;
         if (u < -0.04f || u > 1.04f) return;
