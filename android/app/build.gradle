@@ -4,6 +4,7 @@ plugins {
 
 def appVersionCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
 def appVersionName = (project.findProperty('versionName') ?: '2.0.0').toString()
+def appIdSuffix = (project.findProperty('appIdSuffix') ?: '').toString()
 
 android {
     namespace 'io.github.capsopasme.tuya'
@@ -11,6 +12,7 @@ android {
 
     defaultConfig {
         applicationId 'io.github.capsopasme.tuya'
+        if (appIdSuffix) applicationIdSuffix appIdSuffix
         // 3D 主角用的 AGSL 着色器需要 Android 13（API 33）；低版本自动退回 2D 主角与传统震动/窗口分支
         minSdk 28
         targetSdk 35

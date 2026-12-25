@@ -31,7 +31,7 @@ final class BloodArt {
     private static final int MC = 18, MR = 16, VERTS = (MC + 1) * (MR + 1);
     private static final int HW = 582, HH = 288, HC = 12, HR = 3;
     /** 煞烟的网格：铺得比原画大一圈，下面多留一大截给烟往下拖（贴图像素） */
-    private static final int GC = 14, GR = 16;
+    private static final int GC = 10, GR = 12;
     private static final float GX = -110, GY = -50, GW = 1303, GH = 1700;
 
     private final Pen p;
@@ -374,7 +374,8 @@ final class BloodArt {
     }
 
     private void uniforms(RuntimeShader sh, float t, float a, float b, float out, float sx, float sy, float len, float mist, float tx, float ty) {
-        sh.setFloatUniform("uT", t % 1000f);
+        float tm = t % 1000f;
+        sh.setFloatUniform("uT", tm);
         sh.setFloatUniform("uAlpha", a);
         sh.setFloatUniform("uBreath", b);
         sh.setFloatUniform("uMist", mist);
@@ -382,6 +383,18 @@ final class BloodArt {
         sh.setFloatUniform("uSrc", sx, sy);
         sh.setFloatUniform("uLen", len);
         sh.setFloatUniform("uOut", out);
+        float orb = tm * 0.7f;
+        float l1x = -0.55f + 0.25f * (float) Math.sin(orb), l1y = -0.62f, l1z = 0.62f;
+        float il1 = 1f / (float) Math.sqrt(l1x * l1x + l1y * l1y + l1z * l1z);
+        l1x *= il1; l1y *= il1; l1z *= il1;
+        sh.setFloatUniform("uL1", l1x, l1y, l1z);
+        float h1z = l1z + 1f, ih1 = 1f / (float) Math.sqrt(l1x * l1x + l1y * l1y + h1z * h1z);
+        sh.setFloatUniform("uH1", l1x * ih1, l1y * ih1, h1z * ih1);
+        float l2x = 0.75f, l2y = 0.10f + 0.3f * (float) Math.cos(orb), l2z = 0.60f;
+        float il2 = 1f / (float) Math.sqrt(l2x * l2x + l2y * l2y + l2z * l2z);
+        l2x *= il2; l2y *= il2; l2z *= il2;
+        float h2z = l2z + 1f, ih2 = 1f / (float) Math.sqrt(l2x * l2x + l2y * l2y + h2z * h2z);
+        sh.setFloatUniform("uH2", l2x * ih2, l2y * ih2, h2z * ih2);
     }
 
     private void drawSmog(Canvas c, float t, float a, float b, float out, float speed) {
@@ -408,7 +421,7 @@ final class BloodArt {
             }
             smogX = l;
             smogY = u;
-            Canvas lc = smogLayer.begin(c, r - l, d - u, SoftLayer.density(px, 1.35f)), q = lc == null ? c : lc;
+            Canvas lc = smogLayer.begin(c, r - l, d - u, SoftLayer.density(px, 1.05f)), q = lc == null ? c : lc;
             q.save();
             if (lc != null) q.translate(-l, -u);
             boolean ok = smogFx.drawMesh(q, aux, smog);

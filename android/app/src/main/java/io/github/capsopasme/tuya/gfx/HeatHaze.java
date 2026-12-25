@@ -14,9 +14,9 @@ import android.util.Log;
 final class HeatHaze {
     static final int KNOTS = 16;
 
-    /** 尾迹：每个结点 4 个数（左 x、右 x、热度、空），等高分布在 [y0, y1]（逻辑屏幕坐标） */
+    /** 尾迹：每个结点 4 个数（左 x、右 x、热度、1 / 宽），等高分布在 [y0, y1]（逻辑屏幕坐标） */
     final float[] knots = new float[KNOTS * 4];
-    float y0, y1, power;
+    float y0, y1, minX, maxX, power;
 
     private Object node33, shader33;
     private boolean broken;
@@ -46,6 +46,7 @@ final class HeatHaze {
         s.setFloatUniform("uScale", 1);
         s.setFloatUniform("uW", v.W);
         s.setFloatUniform("uY", 0, 4);
+        s.setFloatUniform("uX", -1e5f, 1e5f);
         s.setFloatUniform("uK", 1);
         n.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "src"));
         c.drawRenderNode(n);
@@ -73,6 +74,8 @@ final class HeatHaze {
         s.setFloatUniform("uScale", v.s);
         s.setFloatUniform("uW", v.W);
         s.setFloatUniform("uY", y0, y1);
+        boolean wrap = minX - 92f < 0f || maxX + 92f > v.W;
+        s.setFloatUniform("uX", wrap ? -1e5f : minX - 92f, wrap ? 1e5f : maxX + 92f);
         s.setFloatUniform("uT", clock % 1000f);
         s.setFloatUniform("uK", power);
         s.setFloatUniform("uP", knots);

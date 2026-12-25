@@ -296,8 +296,8 @@ final class SwampArt {
             {48, -330, 20, 60, 0, 0}, {72, -334, 15, 42, 2, 0}, {30, -224, 15, 40, 3, 0},
             {262, -331, 20, 46, 3, 1}, {238, -353, 26, 80, 1, 1}, {215, -366, 20, 62, 0, 1}, {198, -374, 14, 40, 2, 1}, {262, -522, 26, 78, 0, 1}, {232, -538, 22, 64, 1, 1}, {206, -550, 15, 42, 3, 1}};
     private static final int MR = 8;
-    private final float[] mv = new float[(MR + 1) * 4], mt = new float[(MR + 1) * 4];
-    private final short[] mi = new short[MR * 6];
+    private final float[] mv = new float[BEARDS.length * (MR + 1) * 4], mt = new float[BEARDS.length * (MR + 1) * 4];
+    private final short[] mi = new short[BEARDS.length * MR * 6];
     private android.graphics.BitmapShader mossS;
     private Bitmap mossOf;
     private final Paint mossP = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -309,25 +309,30 @@ final class SwampArt {
             mossOf = b;
             mossS = new android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
             mossP.setShader(mossS);
-            for (int i = 0, k = 0; i < MR; i++) {
-                int a = i * 2;
-                mi[k++] = (short) a;
-                mi[k++] = (short) (a + 1);
-                mi[k++] = (short) (a + 2);
-                mi[k++] = (short) (a + 1);
-                mi[k++] = (short) (a + 3);
-                mi[k++] = (short) (a + 2);
+            int k = 0;
+            for (int n = 0; n < BEARDS.length; n++) {
+                int base = n * (MR + 1) * 2;
+                for (int i = 0; i < MR; i++) {
+                    int a = base + i * 2;
+                    mi[k++] = (short) a;
+                    mi[k++] = (short) (a + 1);
+                    mi[k++] = (short) (a + 2);
+                    mi[k++] = (short) (a + 1);
+                    mi[k++] = (short) (a + 3);
+                    mi[k++] = (short) (a + 2);
+                }
             }
         }
         DullahanArt g = vista.dullahan;
         mossP.setAlpha(Pen.clamp255(p.ga));
+        int vOff = 0;
         for (int n = 0; n < BEARDS.length; n++) {
             float[] q = BEARDS[n];
             float x = q[0], y = q[1] + H * (q[5] == 0 ? NEAR_L : NEAR_R), w = q[2], h = q[3], sx = 132 * q[4];
             float gust = 0.6f + 0.4f * sin(time * 0.31 + x * 0.013) + 2.2f * g.wind;
             for (int i = 0; i <= MR; i++) {
                 float u = i / (float) MR, sw = u * u * (0.5f * sin(time * 1.15 - u * 1.7 + n * 1.9) + 0.25f * sin(time * 2.3 - u * 3.1 + n)) * h * 0.11f * gust + g.wind * u * u * h * 0.30f * g.windDir;
-                int k = i * 4;
+                int k = vOff + i * 4;
                 mv[k] = x - w / 2 + sw;
                 mv[k + 1] = y + h * u - Math.abs(sw) * 0.2f;
                 mv[k + 2] = x + w / 2 + sw;
@@ -337,8 +342,9 @@ final class SwampArt {
                 mt[k + 2] = sx + 131;
                 mt[k + 3] = mt[k + 1];
             }
-            p.c.drawVertices(Canvas.VertexMode.TRIANGLES, mv.length, mv, 0, mt, 0, null, 0, mi, 0, mi.length, mossP);
+            vOff += (MR + 1) * 4;
         }
+        p.c.drawVertices(Canvas.VertexMode.TRIANGLES, mv.length, mv, 0, mt, 0, null, 0, mi, 0, mi.length, mossP);
     }
 
     // ---------- 水面和树根上发光的小东西 ----------
@@ -360,15 +366,32 @@ final class SwampArt {
             int hue = q[3] == 1 ? 0xd9b8ff : 0xffe0b8;
             float gl = 0.55f + 0.25f * sin(time * 1.1 + i * 2.1), fy = y - s * 0.34f;
             p.glowCircle(x, fy, s * 2.3f, Grad.glow(hue), 0.55f * gl + 0.3f * g.rune);
-            Path f = p.begin();
+        }
+        // 花瓣全部合并成一次 Strips 网格提交（消除每帧动态二次贝塞尔 Path 细分与 flush）
+        Strips st = p.strips();
+        for (int i = 0; i < LILY.length; i++) {
+            float[] q = LILY[i];
+            if (q[4] != layer || q[3] == 0) continue;
+            float s = q[2], bob = sin(time * 0.8 + i * 1.7) * 0.05f * s, x = q[0] + sin(time * 0.22 + i) * 1.5f, y = q[1] * H + bob;
+            int hue = q[3] == 1 ? 0xd9b8ff : 0xffe0b8;
+            int argb = p.mul(Pen.rgba(Pen.mixRgb(hue, 0xffffff, 0.45f), 0.95f), 1);
+            float by = y - s * 0.12f;
             for (int k = -2; k <= 2; k++) {
                 float a = k * 0.52f, ca = cos(a - Math.PI / 2), sa = sin(a - Math.PI / 2), l = s * (0.78f - 0.06f * Math.abs(k));
-                f.moveTo(x, fy + s * 0.22f);
-                f.quadTo(x + ca * l * 0.5f - sa * s * 0.22f, fy + s * 0.22f + sa * l * 0.5f + ca * s * 0.22f, x + ca * l, fy + s * 0.22f + sa * l);
-                f.quadTo(x + ca * l * 0.5f + sa * s * 0.22f, fy + s * 0.22f + sa * l * 0.5f - ca * s * 0.22f, x, fy + s * 0.22f);
+                float nx = -sa, ny = ca;
+                st.cut();
+                for (int m = 0; m <= 5; m++) {
+                    float t = m * 0.2f, cx = x + ca * l * t, cy = by + sa * l * t, hw = 2f * t * (1f - t) * s * 0.22f;
+                    st.row(cx + nx * hw, cy + ny * hw, cx - nx * hw, cy - ny * hw, nx, ny, argb, argb);
+                }
             }
-            p.fill(f, Pen.rgba(Pen.mixRgb(hue, 0xffffff, 0.45f), 0.95f));
-            p.circle(x, fy + s * 0.10f, s * 0.14f, 0xfffff4b0);
+        }
+        st.flush();
+        for (int i = 0; i < LILY.length; i++) {
+            float[] q = LILY[i];
+            if (q[4] != layer || q[3] == 0) continue;
+            float s = q[2], bob = sin(time * 0.8 + i * 1.7) * 0.05f * s, x = q[0] + sin(time * 0.22 + i) * 1.5f, y = q[1] * H + bob;
+            p.circle(x, y - s * 0.24f, s * 0.14f, 0xfffff4b0);
         }
     }
 
@@ -384,19 +407,42 @@ final class SwampArt {
             int hue = lilac ? 0xc9a6ff : 0x7cf6d8;
             float k = 0.62f + 0.38f * sin(time * 1.3 + i * 0.9);
             p.glowOval(tx, ty + w * 0.3f, w * 2.1f, w * 1.7f, Grad.glow(hue), 0.50f * k);
-            Path s = p.begin();
-            s.moveTo(x - w * 0.12f, y);
-            s.quadTo(x - w * 0.06f, y - h * 0.5f, tx - w * 0.10f, ty);
-            s.lineTo(tx + w * 0.10f, ty);
-            s.quadTo(x + w * 0.10f, y - h * 0.5f, x + w * 0.16f, y);
-            s.close();
-            p.fill(s, Pen.rgba(Pen.mixRgb(hue, 0xf4fff4, 0.62f), 0.92f));
-            Path cap = p.begin();
-            cap.moveTo(tx - w * 0.5f, ty + w * 0.16f);
-            cap.cubicTo(tx - w * 0.48f, ty - w * 0.44f, tx + w * 0.48f, ty - w * 0.44f, tx + w * 0.5f, ty + w * 0.16f);
-            cap.quadTo(tx, ty + w * 0.02f, tx - w * 0.5f, ty + w * 0.16f);
-            cap.close();
-            p.fill(cap, Pen.mixRgb(lilac ? 0x7a5cc0 : 0x2b9a90, 0xffffff, 0.16f * k) | 0xff000000);
+        }
+        // 9 株蘑菇的茎与帽全部合并成一次 Strips 网格提交（消除 18 条每帧动态贝塞尔 Path）
+        Strips st = p.strips();
+        for (int i = 0; i < SHROOM.length; i++) {
+            float[] q = SHROOM[i];
+            float x = q[0], y = q[1] + H * (q[5] == 0 ? NEAR_L : NEAR_R), h = q[2], w = q[3], tx = x + q[4] + sin(time * 0.9 + i) * 0.35f, ty = y - h;
+            boolean lilac = (i % 3) == 1;
+            int hue = lilac ? 0xc9a6ff : 0x7cf6d8;
+            float k = 0.62f + 0.38f * sin(time * 1.3 + i * 0.9);
+            int stemC = p.mul(Pen.rgba(Pen.mixRgb(hue, 0xf4fff4, 0.62f), 0.92f), 1);
+            st.cut();
+            for (int m = 0; m <= 4; m++) {
+                float t = m * 0.25f, u = 1f - t, u2 = u * u, tu2 = 2f * t * u, t2 = t * t;
+                float lx = u2 * (x - w * 0.12f) + tu2 * (x - w * 0.06f) + t2 * (tx - w * 0.10f);
+                float rx = u2 * (x + w * 0.16f) + tu2 * (x + w * 0.10f) + t2 * (tx + w * 0.10f);
+                float py = u2 * y + tu2 * (y - h * 0.5f) + t2 * ty;
+                st.row(rx, py, lx, py, 1f, 0f, stemC, stemC);
+            }
+            int capC = p.mul(Pen.mixRgb(lilac ? 0x7a5cc0 : 0x2b9a90, 0xffffff, 0.16f * k) | 0xff000000, 1);
+            st.cut();
+            for (int m = 0; m <= 8; m++) {
+                float t = m * 0.125f, u = 1f - t, u2 = u * u, t2 = t * t;
+                float topX = tx + w * (u2 * u * -0.5f + 3f * u2 * t * -0.48f + 3f * u * t2 * 0.48f + t2 * t * 0.5f);
+                float topY = ty + w * (u2 * u * 0.16f + 3f * u2 * t * -0.44f + 3f * u * t2 * -0.44f + t2 * t * 0.16f);
+                float botX = tx + w * (-0.5f + t);
+                float botY = ty + w * (0.16f * (u2 + t2) + 0.04f * t * u);
+                st.row(topX, topY, botX, botY, 0f, -1f, capC, capC);
+            }
+        }
+        st.flush();
+        for (int i = 0; i < SHROOM.length; i++) {
+            float[] q = SHROOM[i];
+            float x = q[0], y = q[1] + H * (q[5] == 0 ? NEAR_L : NEAR_R), h = q[2], w = q[3], tx = x + q[4] + sin(time * 0.9 + i) * 0.35f, ty = y - h;
+            boolean lilac = (i % 3) == 1;
+            int hue = lilac ? 0xc9a6ff : 0x7cf6d8;
+            float k = 0.62f + 0.38f * sin(time * 1.3 + i * 0.9);
             p.ovalFill(tx - w * 0.14f, ty - w * 0.12f, w * 0.16f, w * 0.07f, Pen.rgba(0xffffff, 0.55f));
             p.ovalFill(tx, ty + w * 0.08f, w * 0.36f, w * 0.06f, Pen.rgba(Pen.mixRgb(hue, 0xffffff, 0.5f), 0.55f + 0.4f * k));
         }

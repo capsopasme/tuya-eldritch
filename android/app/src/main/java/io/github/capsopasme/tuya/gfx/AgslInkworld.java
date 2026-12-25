@@ -68,15 +68,16 @@ return half(1.0 - smoothstep(sz * 0.8, sz * 1.1, abs(f.x) + abs(f.y) * 1.6 + 0.5
 half4 main(float2 p) {
 float s = uS.z;
 float2 u = p / s;
-float2 d = p / s - uC.xy / s;
+float2 d = u - uC.xy / s;
 float r = length(d);
 if (r > uC.z + 90.0 || (uC.w > 0.5 && r + 110.0 < uC.w)) return src.eval(p);
 float settled = step(r + 250.0, uC.z) * (uC.w > 0.5 ? step(uC.w + 300.0, r) : 1.0);
 float eo = -1000.0;
 float eb = 1000.0;
 if (settled < 0.5) {
-float w1 = float(fbm(u * 0.021 + 3.0)) - 0.5;
-float w2 = float(fbm(u * 0.075 + 11.0)) - 0.5;
+float w1 = float(fog(u * 0.021 + 3.0)) - 0.5;
+float2 p2 = u * 0.075 + 11.0;
+float w2 = float(vn(p2) * 0.65 + vn(p2 * 2.03 + 4.1) * 0.35) - 0.5;
 float wob = 74.0 * w1 + 22.0 * w2;
 float grow = smoothstep(0.0, 60.0, uC.z);
 eo = r + wob * grow - uC.z;
@@ -100,7 +101,7 @@ float2 vg = (p / uS.xy - 0.5) / 0.72;
 pap = half3((0.965 + 0.050 * fib - 0.0325 * fbm(u * 0.013)) * half(1.0 - 0.13 * smoothstep(0.35, 1.3, dot(vg, vg))), fbm(u * 0.23 + 7.0), leaf(u));
 }
 half gran = 0.62 + 0.76 * pap.g;
-half3 black = half3(0.085, 0.078, 0.108);
+const half3 black = half3(0.085, 0.078, 0.108);
 half3 res = raw.rgb;
 if (k > 0.004) {
 half3 paper = half3(0.955, 0.932, 0.880) * pap.r;
@@ -111,13 +112,10 @@ float2 hi = uS.xy - 1.0;
 float2 c0 = min(p, hi);
 half lx = dot(at(float2(min(p.x + o, hi.x), c0.y)) - at(float2(max(p.x - o, 0.0), c0.y)), Y);
 half ly = dot(at(float2(c0.x, min(p.y + o, hi.y))) - at(float2(c0.x, max(p.y - o, 0.0))), Y);
-float4 k8 = float4(0.955336, 0.295520, 0.676513, 1.282511) * (5.5 * s);
-float4 xp = min(p.x + k8, float4(hi.x));
-float4 xn = max(p.x - k8, float4(0.0));
-float4 yp = min(p.y + k8, float4(hi.y));
-float4 yn = max(p.y - k8, float4(0.0));
-half mean = dot(at(float2(xp.x, yp.y)) + at(float2(xp.z, yp.w)) + at(float2(xn.y, yp.x)) + at(float2(xn.w, yp.z))
-+ at(float2(xn.x, yn.y)) + at(float2(xn.z, yn.w)) + at(float2(xp.y, yn.x)) + at(float2(xp.w, yn.z)), Y) * 0.125;
+float r6 = 6.2 * s;
+half mean = dot(at(clamp(p + float2(0.939693, 0.342020) * r6, float2(0.0), hi))
++ at(clamp(p + float2(-0.766044, 0.642788) * r6, float2(0.0), hi))
++ at(clamp(p + float2(-0.173648, -0.984808) * r6, float2(0.0), hi)), Y) * 0.333333;
 half edge = smoothstep(half(0.05), half(0.42), length(half2(lx, ly)));
 half form = smoothstep(half(0.02), half(0.40), abs(l0 - mean));
 half ink = form * 0.30 * gran;
@@ -128,9 +126,10 @@ half away = half(1.0 - uK.x);
 half3 hs;
 if (uBaked > 0.5) {
 float3 y = p.y - uTop - uK.y * s * float3(0.10, 0.18, 0.30);
-hs = half3(0.0);
-if (max(y.x, max(y.y, y.z)) > 0.0)
-hs = half3(uRid.eval(float2(p.x, y.x)).r, uRid.eval(float2(p.x, y.y)).g, uRid.eval(float2(p.x, y.z)).b) * 1.25;
+hs = half3(
+y.x > 0.0 ? uRid.eval(float2(p.x, y.x)).r : half(0.0),
+y.y > 0.0 ? uRid.eval(float2(p.x, y.y)).g : half(0.0),
+y.z > 0.0 ? uRid.eval(float2(p.x, y.z)).b : half(0.0)) * 1.25;
 } else {
 hs = half3(ridge(float2(u.x + 40.0, u.y - uK.y * 0.10), H * 0.60, 120.0, 2.3, 44.0), ridge(float2(u.x, u.y - uK.y * 0.18), H * 0.73, 96.0, 7.9, 52.0), ridge(float2(u.x - 70.0, u.y - uK.y * 0.30), H * 0.88, 84.0, 14.6, 64.0));
 }

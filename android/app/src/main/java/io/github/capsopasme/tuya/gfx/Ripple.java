@@ -21,7 +21,7 @@ final class Ripple {
     static final float REACH = 900;
     /** 道具 / 终爆三圈 + 换场一圈 */
     private static final int WAVES = Game.RIPPLES + 1;
-    private static final String[] W = {"uW0", "uW1", "uW2", "uW3"}, K = {"uC0", "uC1", "uC2", "uC3"}, G = {"uG0", "uG1", "uG2", "uG3"};
+    private static final String[] W = {"uW0", "uW1", "uW2", "uW3"}, K = {"uC0", "uC1", "uC2", "uC3"}, G = {"uG0", "uG1", "uG2", "uG3"}, B = {"uB0", "uB1", "uB2", "uB3"};
 
     static final String SRC = ""
             + "uniform shader src;\n"
@@ -31,25 +31,30 @@ final class Ripple {
             + "uniform float4 uW1;\n"
             + "uniform float4 uW2;\n"
             + "uniform float4 uW3;\n"
-            + "uniform float4 uG0;\n" // 只跟这一圈有关、和像素无关的几个数：1 / 余波长、波数、最大强度、位移的倍数
+            + "uniform float4 uG0;\n" // 1 / 余波长、波数、最大强度、位移倍数
             + "uniform float4 uG1;\n"
             + "uniform float4 uG2;\n"
             + "uniform float4 uG3;\n"
+            + "uniform float2 uB0;\n" // 像素平方距离上下界（在 sqrt 前剔除波带外像素）
+            + "uniform float2 uB1;\n"
+            + "uniform float2 uB2;\n"
+            + "uniform float2 uB3;\n"
             + "uniform float3 uC0;\n"
             + "uniform float3 uC1;\n"
             + "uniform float3 uC2;\n"
             + "uniform float3 uC3;\n"
-            + "uniform float4 uHit;\n" // 爆心 x, y（像素）、距开炸的秒数（负 = 还在蓄力）、强度
+            + "uniform float4 uHit;\n"
             + "uniform float3 uHitCol;\n"
-            + "uniform float uHitInk;\n" // 1 = 赤黑的冲击帧（血铠起冲）
-            + "uniform float2 uZoom;\n" // 画面朝爆心缩放：处处一样的那份、越远越弱的那份
-            + "uniform float4 uHitK;\n" // 三色错开、闪光、集中线、四周压暗
-            // 位置、相位、法线用 float，颜色和强弱用 half（显卡上快一倍，精度 1/2048）
-            + "void wave(float2 p, float4 w, float4 g, float3 hue, inout float2 off, inout float2 tilt, inout half3 tint, inout half3 glow, inout half dark) {\n"
+            + "uniform float uHitInk;\n"
+            + "uniform float2 uZoom;\n"
+            + "uniform float4 uHitK;\n"
+            + "void wave(float2 p, float4 w, float4 g, float2 b, float3 hue, inout float2 off, inout float2 tilt, inout half3 tint, inout half3 glow, inout half dark) {\n"
             + "  if (w.w <= 0.002) return;\n"
             + "  float2 d = p - w.xy;\n"
-            + "  float len = length(d) + 0.001;\n"
-            + "  float x = len / uScale - w.z;\n" // 相对波前：正 = 还没扫到
+            + "  float d2 = dot(d, d);\n"
+            + "  if (d2 > b.y || d2 < b.x) return;\n"
+            + "  float len = sqrt(d2) + 0.001;\n"
+            + "  float x = len / uScale - w.z;\n"
             + "  if (x > 40.0 || x * g.x < -2.4) return;\n"
             + "  float2 n = d / len;\n"
             + "  half3 col = half3(hue);\n"
@@ -58,20 +63,24 @@ final class Ripple {
             + "  half a = half(g.z * exp(-fall * fall));\n"
             + "  float ph = x * g.y;\n"
             + "  float slope = -sin(ph) * float(a);\n"
-            + "  off += n * slope * g.w;\n" // 位移的导数 < 1，画面不会自己折叠
+            + "  off += n * slope * g.w;\n"
             + "  tilt += n * slope;\n"
             + "  tint += col * a;\n"
             + "  half c = half(max(cos(ph), 0.0));\n"
             + "  c = c * c;\n"
-            + "  c = c * c * c;\n" // 只在波峰上留一道细亮线（焦散）
+            + "  c = c * c * c;\n"
             + "  glow += (col * 0.55 + 0.2) * (c * a);\n"
-            + "  if (x < -18.0) return;\n" // 下面三样都贴着波前，再往里全是 0
-            + "  float e = x / 4.5;\n"
-            + "  half edge = half(exp(-e * e)) * amp;\n"
-            + "  float core = x / 1.7;\n" // 波前正中一根刺眼的细线
-            + "  glow += col * (edge * 0.6) + half3(edge * 0.55 + half(exp(-core * core)) * amp * 0.6);\n"
-            + "  float ahead = (x - 15.0) / 8.0;\n" // 波前外面压一道暗带，亮线才跳得出来
-            + "  dark += half(exp(-ahead * ahead)) * amp * 0.34;\n"
+            + "  if (x < -13.0) return;\n"
+            + "  if (abs(x) < 12.5) {\n"
+            + "    float e = x * 0.222222;\n"
+            + "    half edge = half(exp(-e * e)) * amp;\n"
+            + "    half cAdd = abs(x) < 4.5 ? half(exp(-(x * 0.588235) * (x * 0.588235))) * amp * 0.6 : half(0.0);\n"
+            + "    glow += col * (edge * 0.6) + half3(edge * 0.55 + cAdd);\n"
+            + "  }\n"
+            + "  if (x > -8.0 && x < 38.0) {\n"
+            + "    float ahead = (x - 15.0) * 0.125;\n"
+            + "    dark += half(exp(-ahead * ahead)) * amp * 0.34;\n"
+            + "  }\n"
             + "}\n"
             + "half4 main(float2 p) {\n"
             + "  float2 off = float2(0.0);\n"
@@ -79,67 +88,76 @@ final class Ripple {
             + "  half3 tint = half3(0.0);\n"
             + "  half3 glow = half3(0.0);\n"
             + "  half dark = 0.0;\n"
-            + "  wave(p, uW0, uG0, uC0, off, tilt, tint, glow, dark);\n"
-            + "  wave(p, uW1, uG1, uC1, off, tilt, tint, glow, dark);\n"
-            + "  wave(p, uW2, uG2, uC2, off, tilt, tint, glow, dark);\n"
-            + "  wave(p, uW3, uG3, uC3, off, tilt, tint, glow, dark);\n"
-            // 冲击帧（各项随时间的强弱在 hit() 里算好）
+            + "  wave(p, uW0, uG0, uB0, uC0, off, tilt, tint, glow, dark);\n"
+            + "  wave(p, uW1, uG1, uB1, uC1, off, tilt, tint, glow, dark);\n"
+            + "  wave(p, uW2, uG2, uB2, uC2, off, tilt, tint, glow, dark);\n"
+            + "  wave(p, uW3, uG3, uB3, uC3, off, tilt, tint, glow, dark);\n"
             + "  float2 q = p;\n"
-            + "  float2 d = p - uHit.xy;\n"
-            + "  float r = length(d) / uScale;\n"
+            + "  float2 d = float2(0.0);\n"
+            + "  float r = 0.0;\n"
             + "  float split = uHitK.x;\n"
             + "  half flash = half(clamp(uHitK.y, 0.0, 60.0));\n"
             + "  half lines = half(uHitK.z);\n"
             + "  half shade = half(uHitK.w);\n"
-            + "  if (uHit.w > 0.001) q = uHit.xy + d * (1.0 + uZoom.x + (uZoom.y > 0.0 ? uZoom.y * exp(-r / 300.0) : 0.0));\n"
+            + "  bool hitFx = uHit.w > 0.001 && (shade > 0.004 || lines > 0.01 || flash > 0.01);\n"
+            + "  if (uHit.w > 0.001) {\n"
+            + "    d = p - uHit.xy;\n"
+            + "    if (uZoom.y > 0.0 || hitFx) r = length(d) / uScale;\n"
+            + "    q = uHit.xy + d * (1.0 + uZoom.x + (uZoom.y > 0.0 ? uZoom.y * exp(-r / 300.0) : 0.0));\n"
+            + "  }\n"
             + "  float2 hi = uSize - 1.0;\n"
             + "  float2 s = q - off;\n"
             + "  half4 base = src.eval(clamp(s, float2(0.0), hi));\n"
-            + "  if (uHit.w <= 0.001 && dot(tilt, tilt) < 0.00002 && glow.r + glow.g + glow.b < 0.006 && dark < 0.006) return base;\n"
-            + "  float2 spread = (p - uHit.xy) * split;\n"
+            + "  float tilt2 = dot(tilt, tilt);\n"
+            + "  if (!hitFx && split <= 0.0001 && tilt2 < 0.00002 && glow.r + glow.g + glow.b < 0.006 && dark < 0.006) return base;\n"
+            + "  float2 spread = d * split;\n"
             + "  half3 rgb = base.rgb;\n"
-            + "  float2 apart = abs(off) * 0.14 + abs(spread);\n" // 三色错开不到 1/50 像素就不必再采两次
-            + "  if (max(apart.x, apart.y) > 0.02) {\n"
+            + "  float2 apart = abs(off) * 0.14 + abs(spread);\n"
+            + "  if (max(apart.x, apart.y) > 0.65) {\n"
             + "    rgb.r = src.eval(clamp(q - off * 1.14 + spread, float2(0.0), hi)).r;\n"
             + "    rgb.b = src.eval(clamp(q - off * 0.86 - spread, float2(0.0), hi)).b;\n"
             + "  }\n"
             + "  rgb *= 1.0 - min(dark, half(0.45));\n"
-            // 水面法线：左上一盏白光（明暗 + 锐利高光），右下一盏带波色的补光，陡的地方泛出菲涅尔色边
             + "  half3 hue = tint / max(max(tint.r, max(tint.g, tint.b)), half(0.001));\n"
             + "  half3 hit = half3(uHitCol);\n"
-            + "  if (dot(tilt, tilt) > 0.0000004) {\n" // 平水面：法线朝天，下面每一项都是 0
-            + "  float3 nm = normalize(float3(-tilt * 1.5, 1.0));\n"
-            + "  float3 L = float3(-0.5025, -0.7236, 0.4734);\n"
-            + "  float3 H = float3(-0.2929, -0.4217, 0.8581);\n"
-            + "  float3 H2 = float3(0.3352, 0.3631, 0.8695);\n"
-            + "  float diff = dot(nm, L) - L.z;\n"
-            + "  half spec = half(max(pow(max(dot(nm, H), 0.0), 70.0) - 0.0001, 0.0));\n"
-            + "  half spec2 = half(max(pow(max(dot(nm, H2), 0.0), 28.0) - 0.02, 0.0));\n"
-            + "  half fres = half(1.0 - nm.z);\n"
-            + "  half amp = half(min(length(tilt) * 1.6, 1.0));\n"
-            + "  rgb *= half(1.0 + 0.78 * diff);\n"
-            + "  rgb += half3(1.0, 0.97, 0.92) * (spec * 0.95);\n"
-            + "  rgb += hue * (spec2 * 0.75 + fres * 0.55) * amp;\n"
+            + "  if (tilt2 > 0.0000004) {\n"
+            + "    half3 nm = normalize(half3(half2(-tilt) * 1.5, 1.0));\n"
+            + "    const half3 L = half3(-0.5025, -0.7236, 0.4734);\n"
+            + "    const half3 H = half3(-0.2929, -0.4217, 0.8581);\n"
+            + "    const half3 H2 = half3(0.3352, 0.3631, 0.8695);\n"
+            + "    half diff = dot(nm, L) - L.z;\n"
+            + "    half nh = max(dot(nm, H), half(0.0));\n"
+            + "    half nh2 = nh * nh; half nh4 = nh2 * nh2; half nh8 = nh4 * nh4; half nh16 = nh8 * nh8; half nh32 = nh16 * nh16;\n"
+            + "    half spec = max(nh32 * nh32 * nh4 * nh2 - half(0.0001), half(0.0));\n"
+            + "    half mh = max(dot(nm, H2), half(0.0));\n"
+            + "    half mh2 = mh * mh; half mh4 = mh2 * mh2; half mh8 = mh4 * mh4; half mh16 = mh8 * mh8;\n"
+            + "    half spec2 = max(mh16 * mh8 * mh4 - half(0.02), half(0.0));\n"
+            + "    half fres = 1.0 - nm.z;\n"
+            + "    half amp = min(half(sqrt(tilt2)) * 1.6, half(1.0));\n"
+            + "    rgb *= 1.0 + 0.78 * diff;\n"
+            + "    rgb += half3(1.0, 0.97, 0.92) * (spec * 0.95);\n"
+            + "    rgb += hue * (spec2 * 0.75 + fres * 0.55) * amp;\n"
             + "  }\n"
-            // 波峰的光：深色底上直接提亮；浅色底（纸页、雪原）再加白只会糊成一片，改成染上波的颜色
             + "  if (glow.r + glow.g + glow.b > 0.0005) {\n"
             + "    half lum = dot(rgb, half3(0.3, 0.6, 0.1));\n"
             + "    rgb += glow * (1.0 - 0.8 * clamp(lum, half(0.0), half(1.0)));\n"
             + "    rgb = mix(rgb, hue * 0.92, clamp(dot(glow, half3(0.33)) * lum * 0.6, half(0.0), half(0.55)));\n"
             + "  }\n"
-            + "  rgb *= 1.0 - shade * half(smoothstep(30.0, 280.0, r));\n" // 四周压暗，爆心显得更亮
-            + "  if (lines > 0.01 && r > 45.0 + uHit.z * 620.0) {\n" // 漫画集中线：从爆心往外窜的放射光条
-            + "    float ang = atan(d.y, d.x) * 28.6479;\n"
-            + "    float h = fract(sin(floor(ang) * 91.7 + 7.3) * 43758.5453);\n"
-            + "    float w = 1.0 - abs(fract(ang) - 0.5) * 2.0;\n"
-            + "    float from = 45.0 + 170.0 * h + uHit.z * 620.0;\n"
-            + "    half m = half(step(0.6, h) * w * w * smoothstep(from, from + 110.0, r));\n"
-            + "    rgb = mix(rgb, mix(half3(1.0), hit, half(0.3 + 0.4 * uHitInk)), clamp(m * lines * 0.95, half(0.0), half(1.0)));\n"
+            + "  if (hitFx) {\n"
+            + "    rgb *= 1.0 - shade * half(smoothstep(30.0, 280.0, r));\n"
+            + "    if (lines > 0.01 && r > 45.0 + uHit.z * 620.0) {\n"
+            + "      float ang = atan(d.y, d.x) * 28.6479;\n"
+            + "      float h = fract(sin(floor(ang) * 91.7 + 7.3) * 43758.5453);\n"
+            + "      float w = 1.0 - abs(fract(ang) - 0.5) * 2.0;\n"
+            + "      float from = 45.0 + 170.0 * h + uHit.z * 620.0;\n"
+            + "      half m = half(step(0.6, h) * w * w * smoothstep(from, from + 110.0, r));\n"
+            + "      rgb = mix(rgb, mix(half3(1.0), hit, half(0.3 + 0.4 * uHitInk)), clamp(m * lines * 0.95, half(0.0), half(1.0)));\n"
+            + "    }\n"
+            + "    if (flash > 0.01 && uHitInk > 0.5) {\n"
+            + "      rgb = mix(rgb, rgb * half3(0.62, 0.13, 0.18), min(flash, half(1.0)) * 0.88 * half(smoothstep(50.0, 270.0, r)));\n"
+            + "      rgb += (hit * 0.75 + 0.25) * (min(flash, half(1.0)) * 0.85 * half(exp(-r * r / 7000.0)));\n"
+            + "    } else if (flash > 0.01) rgb = mix(rgb, mix(half3(1.0), hit, half(0.28)), clamp(flash * half(0.7 * exp(-r / 170.0) + 0.22), half(0.0), half(1.0)));\n"
             + "  }\n"
-            + "  if (flash > 0.01 && uHitInk > 0.5) {\n"
-            + "    rgb = mix(rgb, rgb * half3(0.62, 0.13, 0.18), min(flash, half(1.0)) * 0.88 * half(smoothstep(50.0, 270.0, r)));\n"
-            + "    rgb += (hit * 0.75 + 0.25) * (min(flash, half(1.0)) * 0.85 * half(exp(-r * r / 7000.0)));\n"
-            + "  } else if (flash > 0.01) rgb = mix(rgb, mix(half3(1.0), hit, half(0.28)), clamp(flash * half(0.7 * exp(-r / 170.0) + 0.22), half(0.0), half(1.0)));\n"
             + "  return half4(clamp(rgb, half3(0.0), half3(1.0)), 1.0);\n"
             + "}\n";
 
@@ -168,6 +186,7 @@ final class Ripple {
         RuntimeShader sh = (RuntimeShader) shader33;
         sh.setFloatUniform("uSize", 4, 4);
         sh.setFloatUniform("uScale", 1);
+        for (int i = 0; i < WAVES; i++) sh.setFloatUniform(B[i], 0, 1e9f);
         n.setRenderEffect(RenderEffect.createRuntimeShaderEffect(sh, "src"));
         c.drawRenderNode(n);
     }
@@ -235,6 +254,8 @@ final class Ripple {
             sh.setFloatUniform(W[i], ox + x * s, oy + y * s, front, amp);
             float wide = 55 + front * 0.22f, k = 6.2832f / (34 + front * 0.075f); // 走得越远，拖的余波越长，波长也越长
             sh.setFloatUniform(G[i], 1 / wide, k, amp * (0.5f + 0.5f * (float) Math.sqrt(90 / (front + 90))), 0.92f / k * s);
+            float rMin = Math.max(0f, front - 2.4f * wide) * s, rMax = (front + 40.5f) * s;
+            sh.setFloatUniform(B[i], rMin * rMin, rMax * rMax);
             sh.setFloatUniform(K[i], ((col >> 16) & 255) / 255f, ((col >> 8) & 255) / 255f, (col & 255) / 255f);
         }
         hit(g, ox, oy, s, themeCol, sh);

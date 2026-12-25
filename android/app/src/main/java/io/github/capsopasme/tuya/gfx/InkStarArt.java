@@ -438,6 +438,11 @@ final class InkStarArt {
         }
     }
 
+    private final SoftLayer plumLayer = new SoftLayer();
+    private final SoftLayer sealLayer = new SoftLayer();
+    private float plumCacheR = -1f, sealCacheR = -1f;
+    private boolean plumCacheBaked, sealCacheBaked;
+
     private void plum(Pen p, float cx, float cy, float R, float f, boolean still, float clock) {
         float g = clamp(f / 0.44f, 0, 1), a = sm(f / 0.10f) * (1 - sm((f - (still ? 0.55f : 0.66f)) / 0.50f));
         if (a <= 0) return;
@@ -453,13 +458,104 @@ final class InkStarArt {
         try {
             RuntimeShader s = plumShader();
             if (plumP.getShader() != s) plumP.setShader(s);
-            s.setFloatUniform("uA", g, p.ga * a, clock % 100f, R);
-            s.setFloatUniform("uB", R * 0.80f, R * 0.84f, still ? 0 : clamp((f - 0.26f) / 0.11f, 0, 1), 5.5f);
-            s.setFloatUniform("uC", 0.30f, 0.05f * f, 0, 0);
+            float op = p.ga * a;
+            float sc = 1 + 0.05f * f;
+            float rot = 0.05f * f;
+            float sealZ = still ? 0f : clamp((f - 0.26f) / 0.11f, 0f, 1f);
+            float sx = R * 0.80f, sy = R * 0.84f;
+            boolean hasTab = bake.table != null;
+
             c.save();
             c.translate(cx, cy);
-            c.scale(1 + 0.05f * f, 1 + 0.05f * f);
-            c.drawRect(-R * 1.12f, -R * 1.12f, R * 1.12f, R * 1.12f, plumP);
+            c.scale(sc, sc);
+            // 花完全绽开后（f >= 0.44s，占整朵花寿命 62%）形状静止，按原生分辨率烘进显存层，后续仅旋转缩放淡出
+            if (g >= 1.079f && Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated() && R >= 30f) {
+                float box = R;
+                c.save();
+                c.rotate(-deg(rot));
+                plumLayer.alpha(op);
+                if (plumCacheR == R && plumCacheBaked == hasTab && plumLayer.again(c, -box, -box)) {
+                    c.restore();
+                } else {
+                    Canvas lc = plumLayer.begin(c, box * 2f, box * 2f, viewScale);
+                    if (lc != null) {
+                        s.setFloatUniform("uA", g, 1f, 0f, R);
+                        s.setFloatUniform("uB", sx, sy, 0f, 5.5f);
+                        s.setFloatUniform("uC", 0.30f, 1f, 0f, 0f);
+                        lc.translate(box, box);
+                        lc.drawCircle(0f, 0f, R * 0.99f, plumP);
+                        plumLayer.alpha(op);
+                        plumLayer.end(c, -box, -box);
+                        plumCacheR = R;
+                        plumCacheBaked = hasTab;
+                    } else {
+                        s.setFloatUniform("uA", g, op, 0f, R);
+                        s.setFloatUniform("uB", sx, sy, 0f, 5.5f);
+                        s.setFloatUniform("uC", 0.30f, 1f, 0f, 0f);
+                        c.drawCircle(0f, 0f, R * 0.99f, plumP);
+                    }
+                    c.restore();
+                }
+                if (sealZ > 0f) {
+                    if (sealZ >= 0.999f) {
+                        float sb = 20f;
+                        sealLayer.alpha(op);
+                        if (!(sealCacheR == R && sealCacheBaked == hasTab && sealLayer.again(c, sx - sb, sy - sb))) {
+                            Canvas lc = sealLayer.begin(c, sb * 2f, sb * 2f, viewScale);
+                            if (lc != null) {
+                                s.setFloatUniform("uA", g, 1f, 0f, R);
+                                s.setFloatUniform("uB", sx, sy, 1f, 5.5f);
+                                s.setFloatUniform("uC", 0.30f, 1f, 0f, 0f);
+                                lc.translate(sb - sx, sb - sy);
+                                lc.drawRect(sx - sb, sy - sb, sx + sb, sy + sb, plumP);
+                                sealLayer.alpha(op);
+                                sealLayer.end(c, sx - sb, sy - sb);
+                                sealCacheR = R;
+                                sealCacheBaked = hasTab;
+                            } else {
+                                s.setFloatUniform("uA", g, op, 0f, R);
+                                s.setFloatUniform("uB", sx, sy, 1f, 5.5f);
+                                s.setFloatUniform("uC", 0.30f, 1f, 0f, 0f);
+                                c.drawRect(sx - sb, sy - sb, sx + sb, sy + sb, plumP);
+                            }
+                        }
+                    } else {
+                        float sb = 19f * (1f + 0.9f * (1f - sealZ) * (1f - sealZ));
+                        s.setFloatUniform("uA", g, op, 0f, R);
+                        s.setFloatUniform("uB", sx, sy, sealZ, 5.5f);
+                        s.setFloatUniform("uC", 0.30f, cos(rot), sin(rot), 0f);
+                        c.drawRect(sx - sb, sy - sb, sx + sb, sy + sb, plumP);
+                    }
+                }
+            } else {
+                // 绽开过程（f < 0.44s）没骨水墨花本体降采样进 SoftLayer，朱印保留原生分辨率清晰度
+                plumCacheR = -1f;
+                float bloomD = SoftLayer.density(1f / Math.max(0.25f, viewScale), 1.85f);
+                float box = R;
+                Canvas lc = Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated() && R >= 30f && bloomD < viewScale * 0.92f
+                        ? plumLayer.begin(c, box * 2f, box * 2f, bloomD) : null;
+                if (lc != null) {
+                    s.setFloatUniform("uA", g, 1f, 0f, R);
+                    s.setFloatUniform("uB", sx, sy, 0f, 5.5f);
+                    s.setFloatUniform("uC", 1f / bloomD, cos(rot), sin(rot), 0f);
+                    lc.translate(box, box);
+                    lc.drawCircle(0f, 0f, R * 0.99f, plumP);
+                    plumLayer.alpha(op);
+                    plumLayer.end(c, -box, -box);
+                } else {
+                    s.setFloatUniform("uA", g, op, 0f, R);
+                    s.setFloatUniform("uB", sx, sy, 0f, 5.5f);
+                    s.setFloatUniform("uC", 0.30f, cos(rot), sin(rot), 0f);
+                    c.drawCircle(0f, 0f, R * 0.99f, plumP);
+                }
+                if (sealZ > 0f) {
+                    float sb = 19f * (1f + 0.9f * (1f - sealZ) * (1f - sealZ));
+                    s.setFloatUniform("uA", g, op, 0f, R);
+                    s.setFloatUniform("uB", sx, sy, sealZ, 5.5f);
+                    s.setFloatUniform("uC", 0.30f, cos(rot), sin(rot), 0f);
+                    c.drawRect(sx - sb, sy - sb, sx + sb, sy + sb, plumP);
+                }
+            }
             c.restore();
         } catch (RuntimeException e) {
             Log.w(TAG, "墨梅的着色器不可用", e);

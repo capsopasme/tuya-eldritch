@@ -257,6 +257,21 @@ final class BatchCanvas extends Canvas {
         return true;
     }
 
+    /** 纯色凸多边形扇（64, 0 处的着色器输出恒为 1.0，可与圆点/光晕合并成同一批，零 flush） */
+    void poly(float[] pts, int n, int argb) {
+        if (n < 3 || argb >>> 24 == 0) return;
+        room(n, dots);
+        int s = nv;
+        for (int i = 0; i < n; i++) put(pts[i * 2], pts[i * 2 + 1], 64, 0, argb);
+        int k = ni;
+        for (int i = 1; i < n - 1; i++) {
+            idx[k++] = (short) s;
+            idx[k++] = (short) (s + i);
+            idx[k++] = (short) (s + i + 1);
+        }
+        ni = k;
+    }
+
     /**
      * 贴图里的一块（u0, v0）-（u1, v1），乘上 argb：左上角 (x, y)，(ax, ay) = 上边的走向和长度，(bx, by) = 左边的。
      * q 挂着那张贴图的 BitmapShader，同一支笔连着画的并成一批。

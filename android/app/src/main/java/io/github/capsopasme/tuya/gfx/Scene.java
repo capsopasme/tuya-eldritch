@@ -75,27 +75,44 @@ public final class Scene {
         private RenderEffect effect;
         private float effectR = -1f;
         private int nw, nh;
+        private float scale = 1f;
 
-        Canvas begin(Canvas c) {
+        Canvas begin(Canvas c, float radius) {
             int w = c.getWidth(), h = c.getHeight();
             if (w <= 0 || h <= 0) return null;
-            if (w != nw || h != nh) {
-                nw = w;
-                nh = h;
-                node.setPosition(0, 0, w, h);
+            float s = radius >= 4f ? 0.5f : 1f;
+            int rw = Math.max(1, Math.round(w * s)), rh = Math.max(1, Math.round(h * s));
+            scale = s;
+            if (rw != nw || rh != nh) {
+                nw = rw;
+                nh = rh;
+                node.setPosition(0, 0, rw, rh);
             }
-            return node.beginRecording(w, h);
+            Canvas rc = node.beginRecording(rw, rh);
+            if (s < 1f) rc.scale(rw / (float) w, rh / (float) h);
+            return rc;
+        }
+
+        float scale() {
+            return scale;
         }
 
         void endAndDraw(Canvas c, float radius) {
             node.endRecording();
-            float qr = Math.round(clamp(radius, 0.8f, 24f) * 2f) * 0.5f;
+            float qr = Math.round(clamp(radius * scale, 0.8f, 24f) * 2f) * 0.5f;
             if (effect == null || qr != effectR) {
                 effectR = qr;
                 effect = RenderEffect.createBlurEffect(qr, qr, Shader.TileMode.CLAMP);
             }
             node.setRenderEffect(effect);
-            c.drawRenderNode(node);
+            if (scale < 1f) {
+                c.save();
+                c.scale(c.getWidth() / (float) nw, c.getHeight() / (float) nh);
+                c.drawRenderNode(node);
+                c.restore();
+            } else {
+                c.drawRenderNode(node);
+            }
         }
 
         void clearEffect() {
@@ -1115,22 +1132,15 @@ public final class Scene {
     // ---------- 灰烬 ----------
     private boolean fxFrozen; // 暂停 / 结算时画的静止场景：不闪光
     private float camLerp; // 渲染镜头（插值）比物理镜头多出的那一小截，每帧开头更新
+    private static final float[] ASH_PX = {-1f, -0.4f, 0.8f, 1f, 0.3f, -0.7f};
+    private static final float[] ASH_PY = {-0.3f, -1f, -0.7f, 0.2f, 1f, 0.6f};
+    private final float[] ashV = new float[12];
     private Path ashPath;
 
     /** 一片飘落的灰：不规则的小薄片，一边翻滚一边下落；带火星的先烧红再冷成灰，出生和消失时淡入淡出 */
     void ash(Fx f, float al, float cx, float cy) {
         Pen p = pen;
         Canvas c = p.c;
-        if (ashPath == null) {
-            ashPath = new Path();
-            ashPath.moveTo(-1, -0.3f);
-            ashPath.lineTo(-0.4f, -1);
-            ashPath.lineTo(0.8f, -0.7f);
-            ashPath.lineTo(1, 0.2f);
-            ashPath.lineTo(0.3f, 1);
-            ashPath.lineTo(-0.7f, 0.6f);
-            ashPath.close();
-        }
         float age = (float) (f.max - f.life);
         float fade = Math.min(1, age / 0.22f) * Math.min(1, al / 0.35f);
         float r = (float) f.r;
@@ -1142,6 +1152,28 @@ public final class Scene {
             p.glowCircle(cx, cy, r * 3.2f, Grad.glow(0xff5a3a), 1);
         }
         p.ga = fade * 0.92f;
+        if (c instanceof BatchCanvas b) {
+            float cs = (float) Math.cos(f.rot), sn = (float) Math.sin(f.rot);
+            float sx = r, sy = r * tumble;
+            for (int i = 0; i < 6; i++) {
+                float lx = ASH_PX[i] * sx, ly = ASH_PY[i] * sy;
+                ashV[i * 2] = cx + lx * cs - ly * sn;
+                ashV[i * 2 + 1] = cy + lx * sn + ly * cs;
+            }
+            b.poly(ashV, 6, p.mul(col, 1));
+            p.ga = 1;
+            return;
+        }
+        if (ashPath == null) {
+            ashPath = new Path();
+            ashPath.moveTo(-1, -0.3f);
+            ashPath.lineTo(-0.4f, -1);
+            ashPath.lineTo(0.8f, -0.7f);
+            ashPath.lineTo(1, 0.2f);
+            ashPath.lineTo(0.3f, 1);
+            ashPath.lineTo(-0.7f, 0.6f);
+            ashPath.close();
+        }
         c.save();
         c.translate(cx, cy);
         c.rotate(deg((float) f.rot));
@@ -1802,9 +1834,13 @@ public final class Scene {
     private BatchCanvas batch, batchBg, batchWarm;
 
     private static BatchCanvas batched(BatchCanvas b, Canvas target) {
+        return batched(b, target, 1f);
+    }
+
+    private static BatchCanvas batched(BatchCanvas b, Canvas target, float scale) {
         if (!target.isHardwareAccelerated()) return null;
         if (b == null) b = BatchCanvas.create();
-        return b == null ? null : b.wrap(target, 1);
+        return b == null ? null : b.wrap(target, scale);
     }
 
     private void frame(Canvas c, Game g, float alpha, boolean frozen, int shownScore, String perfText) {
@@ -1918,12 +1954,15 @@ public final class Scene {
         float blurPx = focusBlur > 0.02f ? clamp(focusBlur * 4.4f * v.s, 0f, 22f) : 0f;
         Canvas bc = c;
         boolean blurBg = false;
+        float bgScale = 1f;
         if (blurPx >= 0.8f && Build.VERSION.SDK_INT >= 31 && c.isHardwareAccelerated()) {
             if (blur31Obj == null) blur31Obj = new Blur31();
-            Canvas rc = ((Blur31) blur31Obj).begin(c);
+            Blur31 b31 = (Blur31) blur31Obj;
+            Canvas rc = b31.begin(c, blurPx);
             if (rc != null) {
                 bc = rc;
                 blurBg = true;
+                bgScale = b31.scale();
             }
         } else if (blur31Obj != null && Build.VERSION.SDK_INT >= 31) {
             ((Blur31) blur31Obj).clearEffect();
@@ -1955,7 +1994,7 @@ public final class Scene {
             }
         }
 
-        BatchCanvas bg = bc == c ? null : batched(batchBg, bc);
+        BatchCanvas bg = bc == c ? null : batched(batchBg, bc, bgScale);
         if (bg != null) bc = batchBg = bg;
         try {
             p.c = bc;

@@ -249,7 +249,8 @@ final class Hero3D {
     private final Matrix inv = new Matrix();
     private final float[] m9 = new float[9], b9 = new float[9];
     private final float[] uni = new float[83];
-    private final Path boundPath = new Path();
+    private final float[] boundV = new float[16];
+    private static final short[] FAN8 = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7};
     private float bx0, bx1, by0, by1, bu0, bu1, bv0, bv1, curAa, curRPad, curDPad;
 
     private Hero3D(RuntimeShader s) {
@@ -411,17 +412,15 @@ final class Hero3D {
             bx1 = Math.min(bx1, Math.min(bu1 - by0, Math.min(bv1 + by1, 0.5f * (bu1 + bv1))));
             if (bx1 <= bx0 || by1 <= by0) return;
 
-            Path bp = boundPath;
-            bp.rewind();
-            bp.moveTo(Math.max(bx0, bu0 - by0), by0);
-            bp.lineTo(Math.min(bx1, bv1 + by0), by0);
-            bp.lineTo(bx1, Math.max(by0, bx1 - bv1));
-            bp.lineTo(bx1, Math.min(by1, bu1 - bx1));
-            bp.lineTo(Math.min(bx1, bu1 - by1), by1);
-            bp.lineTo(Math.max(bx0, bv0 + by1), by1);
-            bp.lineTo(bx0, Math.min(by1, bx0 - bv0));
-            bp.lineTo(bx0, Math.max(by0, bu0 - bx0));
-            bp.close();
+            float[] bv = boundV;
+            bv[0] = Math.max(bx0, bu0 - by0); bv[1] = by0;
+            bv[2] = Math.min(bx1, bv1 + by0); bv[3] = by0;
+            bv[4] = bx1;                      bv[5] = Math.max(by0, bx1 - bv1);
+            bv[6] = bx1;                      bv[7] = Math.min(by1, bu1 - bx1);
+            bv[8] = Math.min(bx1, bu1 - by1); bv[9] = by1;
+            bv[10] = Math.max(bx0, bv0 + by1); bv[11] = by1;
+            bv[12] = bx0;                     bv[13] = Math.min(by1, bx0 - bv0);
+            bv[14] = bx0;                     bv[15] = Math.max(by0, bu0 - bx0);
 
             body.invert(inv);
             inv.getValues(m9);
@@ -462,7 +461,7 @@ final class Hero3D {
             u[81] = m9[Matrix.MSKEW_Y] * 4.5f + m9[Matrix.MSCALE_Y] * 5.5f;
             u[82] = HeroArt.redK(d);
             shader.setFloatUniform("u", u);
-            c.drawPath(bp, paint);
+            c.drawVertices(Canvas.VertexMode.TRIANGLES, 16, bv, 0, bv, 0, null, 0, FAN8, 0, 18, paint);
         } catch (RuntimeException e) {
             Log.w(TAG, "3D 主角绘制失败，退回 2D", e);
             failed = true;

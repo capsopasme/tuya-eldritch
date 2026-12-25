@@ -34,7 +34,7 @@ final class AbyssArt {
     private static final String TAG = "tuya";
     private static final int N = AbyssRig.N, MH = 4;
     /** 每两个关节之间细分几段、整条一共几列 */
-    private static final int SUB = 3, J = (N - 1) * SUB + 1;
+    private static final int SUB = 2, J = (N - 1) * SUB + 1;
     private static final int TW = 768, TH = 128;
     /** 贴图版躯体：贴图里的半径（像素）和贴图边长 */
     private static final float RPX = 290f;

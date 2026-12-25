@@ -42,21 +42,21 @@ final class BossArt {
     private static final String DISSOLVE_SRC = String.join("\n",
             "uniform float4 uK;", // x 进度 y 哪一遍
             "uniform float4 uEdge;",
-            "float hs(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }",
-            "float ns(float2 p) {",
+            "uniform shader uHash;",
+            "half ns(float2 p) {",
             "  float2 i = floor(p), f = fract(p);",
             "  f = f * f * (3.0 - 2.0 * f);",
-            "  return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);",
+            "  return uHash.eval(i + f + 0.5).r;",
             "}",
             "half4 main(float2 p) {",
             "  float2 q = p * 0.040 + float2(0.0, uK.x * 0.9);",
-            "  float v = ns(q) * 0.56 + ns(q * 2.4 + 7.1) * 0.30 + ns(q * 5.3 + 3.3) * 0.14;",
-            "  v = v * 0.82 + 0.26 * clamp(1.0 - length(p) / 150.0, 0.0, 1.0);",
-            "  float th = uK.x * 1.16 - 0.04;",
-            "  if (uK.y > 0.5) return half4(0.0, 0.0, 0.0, 1.0 - smoothstep(th - 0.012, th + 0.012, v));",
-            "  float e = 1.0 - smoothstep(th + 0.012, th + 0.085, v);",
-            "  float core = 1.0 - smoothstep(th, th + 0.030, v);",
-            "  half3 col = half3(mix(uEdge.rgb, float3(1.0, 0.97, 0.90), core));",
+            "  half v = ns(q) * 0.56 + ns(q * 2.4 + 7.1) * 0.30 + ns(q * 5.3 + 3.3) * 0.14;",
+            "  v = v * 0.82 + 0.26 * half(clamp(1.0 - length(p) / 150.0, 0.0, 1.0));",
+            "  half th = half(uK.x * 1.16 - 0.04);",
+            "  if (uK.y > 0.5) return half4(0.0, 0.0, 0.0, 1.0 - smoothstep(th - half(0.012), th + half(0.012), v));",
+            "  half e = 1.0 - smoothstep(th + half(0.012), th + half(0.085), v);",
+            "  half core = 1.0 - smoothstep(th, th + half(0.030), v);",
+            "  half3 col = mix(half3(uEdge.rgb), half3(1.0, 0.97, 0.90), core);",
             "  return half4(col * e, e);",
             "}");
     private RuntimeShader dissolve;
@@ -68,7 +68,7 @@ final class BossArt {
         if (dissolveFailed || Build.VERSION.SDK_INT < 33) return false;
         if (dissolve == null) {
             try {
-                dissolve = new RuntimeShader(DISSOLVE_SRC);
+                dissolve = Noise.fx(DISSOLVE_SRC);
                 dissolvePaint.setShader(dissolve);
             } catch (RuntimeException e) {
                 Log.w("tuya", "化烟着色器不可用，退回淡出", e);
@@ -622,38 +622,49 @@ final class BossArt {
             "uniform float3 uCol0;",
             "uniform float3 uCol1;",
             "uniform float2 uS;", // x 随机种子 y 横向星芒强度
-            "uniform float uAdd;", // 1 = 直接画（画笔自己是叠加混合）；0 = 画进低清层（透明度给 0，铺回去就等于叠加）
-            "float hs(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }",
-            "float ns(float2 p) {",
+            "uniform float4 uTrig;", // cos(t*0.15), sin(t*0.15), cos(t*0.25+s*TAU), sin(t*0.25+s*TAU)
+            "uniform float uAdd;",
+            "uniform shader uHash;",
+            "half ns(float2 p) {",
             "  float2 i = floor(p), f = fract(p);",
             "  f = f * f * (3.0 - 2.0 * f);",
-            "  return mix(mix(hs(i), hs(i + float2(1.0, 0.0)), f.x), mix(hs(i + float2(0.0, 1.0)), hs(i + float2(1.0, 1.0)), f.x), f.y);",
+            "  return uHash.eval(i + f + 0.5).r;",
             "}",
             "half4 main(float2 p) {",
             "  float2 q = p - uC;",
             "  float d = length(q);",
             "  float R = uP.x, t = uP.y;",
-            "  float a = atan(q.y, q.x);",
-            "  float2 dir = float2(cos(a), sin(a));",
-            "  float wob = (ns(dir * 2.2 + float2(t * 0.35 + uS.x, t * 0.2)) - 0.5) * 5.0 + (ns(dir * 6.0 + float2(3.0 + uS.x, -t * 0.6)) - 0.5) * 2.2;",
-            "  float dd = d - R - wob;",
-            "  float line = exp(-dd * dd / 5.0);",
-            "  float halo = 1.0 / (1.0 + (max(dd, 0.0) * max(dd, 0.0)) / 520.0);",
-            "  halo *= smoothstep(-26.0, 0.0, dd) * 0.55;",
-            "  float ca = cos(t * 0.15), sa = sin(t * 0.15);",
-            "  float2 rd = float2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);",
-            "  float rn = ns(rd * 7.5 + float2(uS.x * 9.0, d * 0.012 - t * 0.5));",
-            "  float rn2 = ns(float2(dir.x * 16.0 - t * 0.22, dir.y * 16.0 + d * 0.02 + t * 0.3 + 5.0));",
-            "  float rays = pow(rn, 2.6) * 0.9 + pow(rn2, 3.2) * 0.5;",
-            "  rays *= smoothstep(R - 4.0, R + 6.0, d) * exp(-max(d - R, 0.0) / 78.0) * uP.w;",
-            "  float diamond = pow(max(0.0, cos(a - (t * 0.25 + uS.x * 6.28))), 24.0);",
-            "  float hot = line * (0.55 + 1.4 * diamond);",
-            "  float ay = abs(q.y), ax = abs(q.x);",
-            "  float streak = (exp(-ay / 1.5) + 0.22 * exp(-ay / 9.0)) * exp(-ax / (R * 2.6)) * uS.y * smoothstep(R * 0.55, R * 1.0, ax);",
-            "  float3 col = uCol0 * (halo + rays * 0.9 + line * 0.9) + uCol1 * (hot * 1.1 + streak * 0.8);",
-            "  float al = clamp(max(max(halo, rays), max(line, min(streak, 1.0))), 0.0, 1.0);",
-            "  col *= uP.z;",
-            "  return half4(half3(col), half(uAdd)) * half(clamp(al * uP.z, 0.0, 1.0));",
+            "  float2 dir = q / max(d, 0.001);",
+            "  half wob = (ns(dir * 2.2 + float2(t * 0.35 + uS.x, t * 0.2)) - 0.5) * 5.0 + (ns(dir * 6.0 + float2(3.0 + uS.x, -t * 0.6)) - 0.5) * 2.2;",
+            "  float dd = d - R - float(wob);",
+            "  half line = half(exp(-min(dd * dd / 5.0, 24.0)));",
+            "  float ddPos = max(dd, 0.0);",
+            "  half halo = half((1.0 / (1.0 + ddPos * ddPos / 520.0)) * smoothstep(-26.0, 0.0, dd) * 0.55);",
+            "  half rays = 0.0;",
+            "  if (uP.w > 0.002 && d > R - 4.0) {",
+            "    float2 rd = float2(dir.x * uTrig.x - dir.y * uTrig.y, dir.x * uTrig.y + dir.y * uTrig.x);",
+            "    half rn = ns(rd * 7.5 + float2(uS.x * 9.0, d * 0.012 - t * 0.5));",
+            "    half rn2 = ns(float2(dir.x * 16.0 - t * 0.22, dir.y * 16.0 + d * 0.02 + t * 0.3 + 5.0));",
+            "    half r1 = rn * rn * sqrt(rn);",
+            "    half r2 = rn2 * rn2 * rn2;",
+            "    rays = (r1 * 0.9 + r2 * 0.5) * half(smoothstep(R - 4.0, R + 6.0, d) * exp(-min(max(d - R, 0.0) / 78.0, 24.0)) * uP.w);",
+            "  }",
+            "  half hot = 0.0;",
+            "  if (line > 0.002) {",
+            "    half dm = max(half(0.0), half(dot(dir, uTrig.zw)));",
+            "    half dm2 = dm * dm; half dm4 = dm2 * dm2; half dm8 = dm4 * dm4;",
+            "    hot = line * (0.55 + 1.4 * dm8 * dm8 * dm8);",
+            "  }",
+            "  half streak = 0.0;",
+            "  if (uS.y > 0.002) {",
+            "    float ay = abs(q.y), ax = abs(q.x);",
+            "    streak = half((exp(-min(ay / 1.5, 24.0)) + 0.22 * exp(-min(ay / 9.0, 24.0))) * exp(-min(ax / (R * 2.6), 24.0)) * uS.y * smoothstep(R * 0.55, R * 1.0, ax));",
+            "  }",
+            "  half3 col = half3(uCol0) * (halo + rays * 0.9 + line * 0.9) + half3(uCol1) * (hot * 1.1 + streak * 0.8);",
+            "  half al = clamp(max(max(halo, rays), max(line, min(streak, half(1.0)))), half(0.0), half(1.0));",
+            "  half pz = half(uP.z);",
+            "  col *= pz;",
+            "  return half4(col, half(uAdd)) * clamp(al * pz, half(0.0), half(1.0));",
             "}");
     private RuntimeShader coronaSh;
     private final Paint coronaPaint = new Paint();
@@ -666,7 +677,7 @@ final class BossArt {
         if (coronaFailed || Build.VERSION.SDK_INT < 33) return false;
         if (coronaSh == null) {
             try {
-                coronaSh = new RuntimeShader(CORONA_SRC);
+                coronaSh = Noise.fx(CORONA_SRC);
                 coronaPaint.setShader(coronaSh);
                 coronaPaint.setBlendMode(BlendMode.PLUS);
             } catch (RuntimeException e) {
@@ -697,10 +708,12 @@ final class BossArt {
                 coronaSh.setFloatUniform("uCol0", c0[0], c0[1], c0[2]);
                 coronaSh.setFloatUniform("uCol1", c1[0], c1[1], c1[2]);
                 coronaSh.setFloatUniform("uS", 0.3f, streak);
+                float a1 = t * 0.15f, a2 = t * 0.25f + 0.3f * 6.28f;
+                coronaSh.setFloatUniform("uTrig", (float) Math.cos(a1), (float) Math.sin(a1), (float) Math.cos(a2), (float) Math.sin(a2));
                 float box = r * 1.85f + 28f;
                 // 日冕是一圈柔光和射线：只算露在屏幕里的那块，低清画完再叠上去
                 float l = Math.max(-40, cx - box), r1 = Math.min(360, cx + box), t0 = Math.max(-60, cy - box), b1 = cy + box;
-                Canvas lc = r1 > l && b1 > t0 ? coronaLayer.begin(p.c, r1 - l, b1 - t0, SoftLayer.density(px, 2.1f)) : null;
+                Canvas lc = r1 > l && b1 > t0 ? coronaLayer.begin(p.c, r1 - l, b1 - t0, SoftLayer.density(px, 1.45f)) : null;
                 coronaSh.setFloatUniform("uAdd", lc == null ? 1 : 0);
                 if (lc != null) {
                     lc.translate(-l, -t0);

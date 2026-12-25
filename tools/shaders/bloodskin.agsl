@@ -1,21 +1,20 @@
-// 暗红血铠·实时材质：造型取自用户原画（uTex），质感现算——像凝成刀羽的活血：
-// 又深又亮的液面高光跟着动作滑动，血光顺着呼吸从心口推到翼尖，轮廓不是剪出来的边，而是不断被扯散成血雾。
-//   uAux：RG = 法线，B = 到轮廓的有向距离；uGlow：血光外溢的辉光。
+// 暗红血铠·实时材质：造型取自用户原画（uTex），质感现算。
 uniform shader uTex;
 uniform shader uAux;
 uniform shader uGlow;
 uniform float uT;
 uniform float uAlpha;
-uniform float uBreath;  // 0 = 吸满（邪气收拢），1 = 呼尽（邪气外放）
-uniform float uMist;    // 血雾被扯多长（像素）
+uniform float uBreath;
+uniform float uMist;
 uniform float2 uTilt;
 uniform float2 uSrc;
-uniform float uLen;     // 心口到翼尖（像素）
-uniform float uOut;     // 退场进度
-uniform shader uHash;    // Noise：哈希表
+uniform float uLen;
+uniform float uOut;
+uniform float3 uL1;     // 预计算主光方向
+uniform float3 uH1;     // 预计算主光半程向量
+uniform float3 uH2;     // 预计算补光半程向量
+uniform shader uHash;
 
-// 位置、法线、高光的幂用 float；颜色、遮罩、噪声值用 half（显卡上快一倍，精度 1/2048）
-// 值噪声：四个格点的哈希在 Noise 烘好的表里，f 弯好以后双线性取样一次就是原来那个插值
 half vn(float2 p) {
   float2 i = floor(p);
   float2 f = fract(p);
@@ -23,74 +22,92 @@ half vn(float2 p) {
   return uHash.eval(i + f + 0.5).r;
 }
 
+// 一次双线性采样同时拿 R/G 两套独立哈希值噪声
+half2 vn2(float2 p) {
+  float2 i = floor(p);
+  float2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return uHash.eval(i + f + 0.5).rg;
+}
+
 half4 main(float2 fc) {
   half3 ax = uAux.eval(fc * 0.5).rgb;
   half sd = ax.b * 2.0 - 1.0;
   half breath = half(uBreath);
   float2 td = fc - uSrc;
-  float r = length(td) / uLen;
-  float2 dir = td / max(length(td), 1.0);
-  half n = vn(float2(fc.x * 0.026, fc.y * 0.013 - uT * 2.8));
+  float tdLen = length(td);
+  float r = tdLen / uLen;
+  float2 dir = td / max(tdLen, 1.0);
+  half2 n12 = vn2(float2(fc.x * 0.026, fc.y * 0.013 - uT * 2.8));
+  half n = n12.x;
 
-  // ---- 血雾：沿“向外 + 向后”从轮廓上扯下来 ----
-  half3 mist = half3(0.0);
-  half ma = 0.0;
-  if (sd < 0.40 && fc.y > 14.0) {
-    half n2 = vn(float2(fc.x * 0.044 + float(n) * 1.3, fc.y * 0.019 - uT * 4.2));
-    float2 pull = (dir * float2(0.55, 0.20) + float2(0.0, 1.0)) * uMist * float(0.25 + 1.15 * n2 * (0.45 + 0.55 * n));
-    half s1 = uAux.eval((fc - pull + float2((float(n) - 0.5) * 24.0, 0.0)) * 0.5).b * 2.0 - 1.0;
-    half o = smoothstep(half(-0.26), half(0.22), s1);
-    half strand = 1.0 - abs(n2 * 2.0 - 1.0);
-    ma = clamp(o * (0.28 + 0.62 * strand * strand), half(0.0), half(0.85));
-    mist = mix(half3(0.24, 0.0, 0.03), half3(0.72, 0.02, 0.09), strand * smoothstep(half(0.2), half(0.8), n)) * ma;
+  // 先采本体：sd <= -0.35（>16.8px 外，超出 loose 最大位移）必透明；实心内部跳过血雾
+  half4 c = half4(0.0);
+  if (sd > -0.35) {
+    c = uTex.eval(fc);
+    half loose = 1.0 - smoothstep(half(0.55), half(0.95), c.a);
+    if (loose > 0.05) c = uTex.eval(fc + float2(n12 - half2(0.5)) * 15.0 * float(loose));
   }
-
-  // ---- 本体 ----
-  half4 c = uTex.eval(fc);
-  half loose = 1.0 - smoothstep(half(0.55), half(0.95), c.a);
-  if (loose > 0.05) c = uTex.eval(fc + float2(float(n) - 0.5, float(vn(fc * 0.030 + float2(5.1, -uT * 2.3))) - 0.5) * 15.0 * float(loose));
   half a = c.a;
+
   half3 col = half3(0.0);
   if (a > 0.004) {
     half3 rgb = c.rgb / max(a, half(0.02));
-    // 原画里画死的白高光压回血色，把“亮”交给实时光
     half wht = smoothstep(half(0.25), half(0.85), rgb.g);
     rgb = mix(rgb, half3(rgb.r * 0.86, rgb.g * 0.16, rgb.b * 0.24), 0.80 * wht + 0.20);
-    rgb = rgb * mix(half(0.42), half(1.0), smoothstep(half(0.25), half(0.92), rgb.r)); // 暗部压深，红才有分量
-    float3 N = float3(float2(ax.rg) * 2.0 - 1.0, 0.0);
-    N.z = sqrt(max(0.05, 1.0 - dot(N.xy, N.xy)));
-    // 液面：法线上再叠一层流动的细波
-    float2 rip = float2(float(vn(fc * 0.050 - dir * uT * 1.6)), float(vn(fc * 0.050 + 9.0 - dir * uT * 1.6))) - 0.5;
-    float3 W = normalize(float3(N.xy + rip * 0.40 + uTilt, N.z));
-    float orb = uT * 0.7;
-    float3 L1 = normalize(float3(-0.55 + 0.25 * sin(orb), -0.62, 0.62));
-    float3 L2 = normalize(float3(0.75, 0.10 + 0.3 * cos(orb), 0.60));
-    half dif = half(max(dot(W, L1), 0.0));
+    rgb = rgb * mix(half(0.42), half(1.0), smoothstep(half(0.25), half(0.92), rgb.r));
+    half3 N = half3(ax.rg * 2.0 - 1.0, 0.0);
+    N.z = sqrt(max(half(0.05), half(1.0) - dot(N.xy, N.xy)));
+    float2 ripUv = fc * 0.050 - dir * uT * 1.6;
+    half2 rip = vn2(ripUv) - half2(0.5);
+    half3 W = normalize(half3(N.xy + rip * 0.40 + half2(uTilt), N.z));
+    half dif = max(dot(W, half3(uL1)), half(0.0));
     half3 mat = rgb * (0.20 + 0.98 * dif);
-    half sp = half(pow(max(dot(W, normalize(L1 + float3(0.0, 0.0, 1.0))), 0.0), 60.0));
-    half sp2 = half(pow(max(dot(W, normalize(L2 + float3(0.0, 0.0, 1.0))), 0.0), 26.0));
+    half nh1 = max(dot(W, half3(uH1)), half(0.0));
+    half nh1_2 = nh1 * nh1;
+    half nh1_4 = nh1_2 * nh1_2;
+    half nh1_8 = nh1_4 * nh1_4;
+    half nh1_16 = nh1_8 * nh1_8;
+    half nh1_32 = nh1_16 * nh1_16;
+    half sp = nh1_32 * nh1_16 * nh1_8 * nh1_4;
+    half nh2 = max(dot(W, half3(uH2)), half(0.0));
+    half nh2_2 = nh2 * nh2;
+    half nh2_4 = nh2_2 * nh2_2;
+    half nh2_8 = nh2_4 * nh2_4;
+    half sp2 = nh2_8 * nh2_8 * nh2_8 * nh2_2;
     mat += half3(1.0, 0.80, 0.82) * (sp * (0.12 + 0.68 * smoothstep(half(0.30), half(0.85), rgb.r))) + half3(0.95, 0.06, 0.16) * (sp2 * 0.34);
-    // 薄处透光（次表面）：越靠近刃口越是通透的猩红
     half thin = 1.0 - smoothstep(half(0.03), half(0.42), sd);
     mat += half3(0.85, 0.02, 0.09) * (thin * (0.08 + 0.20 * breath));
-    // 呼吸：血光从心口往外推
     float bd = (r - uBreath * 1.15) / 0.18;
     half band = half(exp(-bd * bd));
     half vein = smoothstep(half(0.30), half(0.95), rgb.r);
     half heart = half(exp(-r * r * 16.0)) * (1.0 - breath);
     mat += half3(1.0, 0.13, 0.20) * vein * (0.42 * band + 0.75 * heart);
-    // 轮廓被雾咬掉一点，不留剪纸边
     half bite = smoothstep(half(-0.02), half(0.09), sd + (n - 0.42) * 0.10);
     a *= mix(half(1.0), bite, half(0.85));
     col = mat * a;
   }
+
+  half3 mist = half3(0.0);
+  half ma = 0.0;
+  if (a < 0.996 && sd < 0.40 && fc.y > 14.0) {
+    half n2 = vn(float2(fc.x * 0.044 + float(n) * 1.3, fc.y * 0.019 - uT * 4.2));
+    float2 pull = (dir * float2(0.55, 0.20) + float2(0.0, 1.0)) * uMist * float(0.25 + 1.15 * n2 * (0.45 + 0.55 * n));
+    half s1 = uAux.eval((fc - pull + float2((float(n) - 0.5) * 24.0, 0.0)) * 0.5).b * 2.0 - 1.0;
+    if (s1 > -0.26) {
+      half o = smoothstep(half(-0.26), half(0.22), s1);
+      half strand = 1.0 - abs(n2 * 2.0 - 1.0);
+      ma = clamp(o * (0.28 + 0.62 * strand * strand), half(0.0), half(0.85));
+      mist = mix(half3(0.24, 0.0, 0.03), half3(0.72, 0.02, 0.09), strand * smoothstep(half(0.2), half(0.8), n)) * ma;
+    }
+  }
+
   col += mist * (1.0 - a);
   half A = a + ma * (1.0 - a);
   half3 gl = uGlow.eval(fc * 0.25).rgb * half3(1.0, 0.30, 0.40) * (0.65 + 0.55 * breath + 0.3 * n);
   half ga = clamp(gl.r * 0.55, half(0.0), half(0.6));
   col += gl * (1.0 - 0.35 * A);
   A = A + ga * (1.0 - A);
-  // 退场：从刀尖往心口一点点化成血——前沿先被血光浸透、起皱，再化成雾被心口吸回去
   if (uOut > 0.002) {
     float bn = float(vn(fc * 0.026 + float2(0.0, uT * 0.8))) * 0.55 + float(vn(fc * 0.085)) * 0.30 + float(vn(fc * 0.24)) * 0.15;
     float d = r + (bn - 0.5) * 0.50 - (1.26 - uOut * 1.46);

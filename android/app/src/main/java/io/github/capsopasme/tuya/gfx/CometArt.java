@@ -313,25 +313,36 @@ final class CometArt {
         }
     }
 
-    private final Path eyePath = new Path();
+    private static Path eyeSlitP, eyeSlitN;
+
+    private static Path eyeSlitPath(int s) {
+        Path p = s > 0 ? eyeSlitP : eyeSlitN;
+        if (p == null) {
+            p = new Path();
+            float out = s * 3.0f, in = -s * 1.1f;
+            p.moveTo(1f, 0);
+            p.quadTo(0.2f, out, -1f, s * 0.5f);
+            p.quadTo(-0.1f, in, 1f, 0);
+            p.close();
+            if (s > 0) eyeSlitP = p;
+            else eyeSlitN = p;
+        }
+        return p;
+    }
 
     /** 眼缝：原点在中心、+x 指向吻尖、half = 半长；外缘（背着中缝那一侧）鼓得多，内缘平，看着是怒目 */
     private void eyeSlit(float x, float y, float deg, float half, int s) {
         Canvas c = p.c;
+        Path ep = eyeSlitPath(s);
         c.save();
         c.translate(x, y);
         c.rotate(deg);
-        float out = s * 3.0f, in = -s * 1.1f;
-        eyePath.rewind();
-        eyePath.moveTo(half, 0);
-        eyePath.quadTo(0.2f * half, out, -half, s * 0.5f);
-        eyePath.quadTo(-0.1f * half, in, half, 0);
-        eyePath.close();
-        p.stroke(eyePath, 0xd0120600, 1.7f); // 深色眼窝：把光嵌进鳞甲里，而不是浮在上面
-        p.fill(eyePath, 0xffffb428);
         c.save();
+        c.scale(half, 1f);
+        p.stroke(ep, 0xd0120600, 1.7f / Math.max(1f, half * 0.35f + 0.65f));
+        p.fill(ep, 0xffffb428);
         c.scale(0.62f, 0.5f, 0, s * 0.5f);
-        p.fill(eyePath, 0xfffff6cc);
+        p.fill(ep, 0xfffff6cc);
         c.restore();
         p.line(half + 0.6f, -s * 0.7f, -half * 0.9f, -s * 1.5f, 0xd0200a00, 1.0f); // 压下来的眉棱
         c.restore();
@@ -348,6 +359,7 @@ final class CometArt {
         float power = clamp((float) (d.stateT - C.DRAGON_BURST) / 0.25f, 0, 1) * clamp(1 - 2.0f * dragon.cool(), 0, 1) * dragon.trail();
         if (power <= 0.01f) return;
         float tanNow = eyeTan(dragon.speed() * (float) C.DRAGON_V), ky = LAYERS_D[6][2], kx = LAYERS_D[6][1];
+        float minX = 1e9f, maxX = -1e9f;
         for (int s = 0; s < 2; s++) {
             int side = s * 2 - 1;
             float ex0 = dragon.eyeX(side), ey0 = dragon.eyeY(side);
@@ -364,13 +376,22 @@ final class CometArt {
             }
             int j = 0;
             for (int k = 0; k < HeatHaze.KNOTS; k++) {
-                float y = hz.y0 + (hz.y1 - hz.y0) * k / (HeatHaze.KNOTS - 1);
+                float u0 = (float) k / (HeatHaze.KNOTS - 1);
+                float y = hz.y0 + (hz.y1 - hz.y0) * u0;
                 while (j < np - 2 && ly[j + 1] < y) j++;
                 float span = ly[j + 1] - ly[j], u = span < 1e-3f ? 0 : clamp((y - ly[j]) / span, 0, 1);
-                hz.knots[k * 4 + s] = lx[j] + (lx[j + 1] - lx[j]) * u;
-                hz.knots[k * 4 + 2] = pow085((float) k / (HeatHaze.KNOTS - 1));
+                float xk = lx[j] + (lx[j + 1] - lx[j]) * u;
+                hz.knots[k * 4 + s] = xk;
+                if (xk < minX) minX = xk;
+                if (xk > maxX) maxX = xk;
+                if (s == 0) {
+                    hz.knots[k * 4 + 2] = pow085(u0);
+                    hz.knots[k * 4 + 3] = 1f / (13f + 27f * (float) Math.sqrt(u0));
+                }
             }
         }
+        hz.minX = minX;
+        hz.maxX = maxX;
         hz.power = power;
     }
 
@@ -440,27 +461,11 @@ final class CometArt {
         int m = outM[L], ne = m * 2;
         float len = gLen[L], cosR = (float) Math.cos(Math.toRadians(gDeg[L])), sinR = (float) Math.sin(Math.toRadians(gDeg[L]));
         float ox = gx0[L] + dx, oy = gy0[L];
-        if (folded(X, Y, m)) {
-            st.flush();
-            Path path = paths[L];
-            path.rewind();
-            path.moveTo(X[0], Y[0]);
-            for (int i = 1; i < ne - 1; i++) path.quadTo(X[i], Y[i], (X[i] + X[i + 1]) * 0.5f, (Y[i] + Y[i + 1]) * 0.5f);
-            path.lineTo(X[ne - 1], Y[ne - 1]);
-            path.close();
-            Canvas c = p.c;
-            c.save();
-            c.translate(ox, oy);
-            c.rotate(gDeg[L]);
-            c.scale(len, len);
-            p.fillShader(path, grads[kind][L], fade);
-            c.restore();
-            return;
-        }
         int[] cols = (kind == 0 ? COLS : kind == 1 ? COLS_B : COLS_D)[L];
         float al = Pen.clamp255(fade * p.ga) / 255f;
         st.cut();
-        // 行：头 → 各段中点和曲线顶点交替 → 尾
+        float prevLx = 0, prevLy = 0, prevRx = 0, prevRy = 0, prevCx = 0, prevCy = 0;
+        // 行：头 → 各段中点和曲线顶点交替 → 尾；急弯处把往回折的内侧顶点钉在前一点，零自交且彻底消除 hwuiTask 软光栅路径回退
         for (int k = 0; k <= 2 * (m - 1); k++) {
             int i = k >> 1;
             float lx0, ly0, rx0, ry0;
@@ -481,6 +486,24 @@ final class CometArt {
                 rx0 = (X[r - 1] + 6 * X[r] + X[r + 1]) * 0.125f;
                 ry0 = (Y[r - 1] + 6 * Y[r] + Y[r + 1]) * 0.125f;
             }
+            float cx = (lx0 + rx0) * 0.5f, cy = (ly0 + ry0) * 0.5f;
+            if (k > 0) {
+                float cdx = cx - prevCx, cdy = cy - prevCy;
+                if ((lx0 - prevLx) * cdx + (ly0 - prevLy) * cdy < 0f) {
+                    lx0 = prevLx;
+                    ly0 = prevLy;
+                }
+                if ((rx0 - prevRx) * cdx + (ry0 - prevRy) * cdy < 0f) {
+                    rx0 = prevRx;
+                    ry0 = prevRy;
+                }
+            }
+            prevLx = lx0;
+            prevLy = ly0;
+            prevRx = rx0;
+            prevRy = ry0;
+            prevCx = cx;
+            prevCy = cy;
             float nx = lx0 - rx0, ny = ly0 - ry0, l2 = nx * nx + ny * ny;
             if (l2 < 1e-12f) { // 尖上：用下一行的方向
                 int j = Math.min(m - 1, i + 1);
@@ -665,6 +688,10 @@ final class CometArt {
     private android.graphics.RuntimeShader ribbonSh;
     private Paint ribbonPaint;
     private boolean bloodShInit, bloodShFailed;
+    private final SoftLayer smokeLayer = new SoftLayer();
+    private final SoftLayer flameLayer = new SoftLayer();
+    private float smokeX, smokeY, smokeT = Float.NaN, smokeFade = Float.NaN;
+    private float flameX, flameY, flameT = Float.NaN, flameFade = Float.NaN;
 
     // 沿轨迹生成的动态三角形飘带缓冲（零分配）
     private final float[] ribVerts = new float[MAXP * 4];
@@ -747,10 +774,63 @@ final class CometArt {
                 nVert++;
             }
             try {
-                ribbonSh.setFloatUniform("uT", tclk % 1000f);
-                ribbonSh.setFloatUniform("uAlpha", clamp(fade * (pass == 0 ? 0.90f : 0.62f), 0f, 1f));
-                ribbonSh.setFloatUniform("uMode", pass == 0 ? 0f : 1f);
-                c.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
+                if (pass == 0) {
+                    if (tclk == smokeT && fade == smokeFade && smokeLayer.again(c, smokeX, smokeY)) {
+                        drawn = true;
+                        continue;
+                    }
+                    float l = 1e9f, u = 1e9f, r = -1e9f, d = -1e9f;
+                    for (int i = 0; i < nVert * 2; i += 2) {
+                        float vx = ribVerts[i], vy = ribVerts[i + 1];
+                        if (vx < l) l = vx;
+                        if (vx > r) r = vx;
+                        if (vy < u) u = vy;
+                        if (vy > d) d = vy;
+                    }
+                    ribbonSh.setFloatUniform("uT", tclk % 1000f);
+                    ribbonSh.setFloatUniform("uAlpha", clamp(fade * 0.90f, 0f, 1f));
+                    ribbonSh.setFloatUniform("uMode", 0f);
+                    Canvas lc = r > l && d > u ? smokeLayer.begin(c, r - l, d - u, SoftLayer.density(blood.px, 1.45f)) : null;
+                    if (lc != null) {
+                        smokeX = l;
+                        smokeY = u;
+                        smokeT = tclk;
+                        smokeFade = fade;
+                        lc.translate(-l, -u);
+                        lc.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
+                        smokeLayer.end(c, l, u);
+                    } else {
+                        c.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
+                    }
+                } else {
+                    if (tclk == flameT && fade == flameFade && flameLayer.again(c, flameX, flameY)) {
+                        drawn = true;
+                        continue;
+                    }
+                    float l = 1e9f, u = 1e9f, r = -1e9f, d = -1e9f;
+                    for (int i = 0; i < nVert * 2; i += 2) {
+                        float vx = ribVerts[i], vy = ribVerts[i + 1];
+                        if (vx < l) l = vx;
+                        if (vx > r) r = vx;
+                        if (vy < u) u = vy;
+                        if (vy > d) d = vy;
+                    }
+                    ribbonSh.setFloatUniform("uT", tclk % 1000f);
+                    ribbonSh.setFloatUniform("uAlpha", clamp(fade * 0.62f, 0f, 1f));
+                    ribbonSh.setFloatUniform("uMode", 1f);
+                    Canvas lc = r > l && d > u ? flameLayer.begin(c, r - l, d - u, SoftLayer.density(blood.px, 1.85f)) : null;
+                    if (lc != null) {
+                        flameX = l;
+                        flameY = u;
+                        flameT = tclk;
+                        flameFade = fade;
+                        lc.translate(-l, -u);
+                        lc.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
+                        flameLayer.end(c, l, u);
+                    } else {
+                        c.drawVertices(Canvas.VertexMode.TRIANGLES, nVert * 2, ribVerts, 0, ribTex, 0, null, 0, ribIdx, 0, (m - 1) * 6, ribbonPaint);
+                    }
+                }
                 drawn = true;
             } catch (RuntimeException e) {
                 bloodShFailed = true;

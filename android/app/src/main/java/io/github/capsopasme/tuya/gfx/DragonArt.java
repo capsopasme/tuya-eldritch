@@ -43,7 +43,7 @@ final class DragonArt {
     // ---------- 龙脊网格 ----------
     /** dragon_spine 贴图在原画里的左上角 */
     private static final int SP_Y = 14, SP_W = 324, SP_H = 1152, SP_TAIL = 1090;
-    private static final int SC = 14, SR = 56;
+    private static final int SC = 8, SR = 36;
     private final float[] spine = new float[(SC + 1) * (SR + 1) * 2];
     private final float neckY = (240 - DragonWing.CY) * DragonWing.S, hipY = (500 - DragonWing.CY) * DragonWing.S;
     /** 贴图里尾巴画出来的中轴线（贴图像素：y, x）。拉直就靠它：胯（y≈486）以上就是龙脊正中 161 */

@@ -3,12 +3,15 @@ package io.github.capsopasme.tuya.gfx;
 import static io.github.capsopasme.tuya.gfx.Pen.clamp;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Shader;
+import android.os.Build;
 import android.util.Log;
 
 import io.github.capsopasme.tuya.game.Boss;
@@ -34,6 +37,25 @@ final class BossFigure {
 
     private static final int MW = 12, MH = 18;
     private final float[] verts = new float[(MW + 1) * (MH + 1) * 2];
+    private static final short[] MESH_IDX = new short[MW * MH * 6];
+    static {
+        int k = 0;
+        for (int r = 0; r < MH; r++) {
+            for (int c = 0; c < MW; c++) {
+                int a = r * (MW + 1) + c, b = a + 1, d = a + MW + 1, e = d + 1;
+                MESH_IDX[k++] = (short) a;
+                MESH_IDX[k++] = (short) b;
+                MESH_IDX[k++] = (short) d;
+                MESH_IDX[k++] = (short) b;
+                MESH_IDX[k++] = (short) e;
+                MESH_IDX[k++] = (short) d;
+            }
+        }
+    }
+    private final Bitmap[] cachedBmp = new Bitmap[12];
+    private final BitmapShader[] cachedSh = new BitmapShader[12];
+    private final float[][] cachedUv = new float[12][];
+    private int cachedN;
 
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint add = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
@@ -107,12 +129,35 @@ final class BossFigure {
         }
     }
 
+    private int cacheSlot(Bitmap b) {
+        for (int i = 0; i < cachedN; i++) if (cachedBmp[i] == b) return i;
+        int slot = cachedN < cachedBmp.length ? cachedN++ : 0;
+        cachedBmp[slot] = b;
+        BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        if (Build.VERSION.SDK_INT >= 33) s.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+        cachedSh[slot] = s;
+        float w = b.getWidth(), h = b.getHeight();
+        float[] uv = new float[(MW + 1) * (MH + 1) * 2];
+        int k = 0;
+        for (int r = 0; r <= MH; r++) {
+            float v = h * r / MH;
+            for (int c = 0; c <= MW; c++) {
+                uv[k++] = w * c / MW;
+                uv[k++] = v;
+            }
+        }
+        cachedUv[slot] = uv;
+        return slot;
+    }
+
     private void mesh(Bitmap b, Paint pt, float alpha, ColorFilter cf) {
         int a = Pen.clamp255(p.ga * alpha);
         if (a <= 0 || !ok(b)) return;
+        int slot = cacheSlot(b);
+        pt.setShader(cachedSh[slot]);
         pt.setAlpha(a);
         pt.setColorFilter(cf);
-        p.c.drawBitmapMesh(b, MW, MH, verts, 0, null, 0, pt);
+        p.c.drawVertices(Canvas.VertexMode.TRIANGLES, verts.length, verts, 0, cachedUv[slot], 0, null, 0, MESH_IDX, 0, MESH_IDX.length, pt);
     }
 
     /** 当前网格上的一层：景深软底 -> 清晰层 -> 暗场剪影 -> 辉光 -> 受击白闪 */

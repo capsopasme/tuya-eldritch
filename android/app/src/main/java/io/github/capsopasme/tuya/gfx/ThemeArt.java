@@ -539,7 +539,7 @@ final class ThemeArt {
 
     // 不动的剪影：每样录一次，往后直接贴（见 Still）
     private final Still stillVillage = new Still(), stillWindows = new Still(), stillSnow = new Still(), stillSand = new Still(), stillFuji = new Still(), stillSun = new Still(), stillWire = new Still(),
-            stillFar = new Still(), stillVolcano = new Still(), stillGlow13 = new Still(), stillGlow7 = new Still(), stillRivers = new Still(), stillCrags = new Still();
+            stillFar = new Still(), stillVolcano = new Still(), stillGlow = new Still(), stillRivers = new Still(), stillCrags = new Still();
     private final Still.Art artVillage = p -> {
         p.fill(village, 0xff181c42);
         p.fill(windows, 0xffffd977);
@@ -568,7 +568,10 @@ final class ThemeArt {
     }, artVolcano = p -> {
         p.fill(volcano, 0xff2b142d);
         p.stroke(volcanoRim, 0x9ce87238, 1.4f);
-    }, artGlow13 = p -> p.stroke(streaks, 0xffff6828, 13), artGlow7 = p -> p.stroke(streaks, 0xffff782c, 7), artRivers = p -> p.fillShader(rivers, riverG, 1), artCrags = p -> {
+    }, artGlow = p -> {
+        p.stroke(streaks, 0x94ff6828, 13);
+        p.stroke(streaks, 0xffff782c, 7);
+    }, artRivers = p -> p.fillShader(rivers, riverG, 1), artCrags = p -> {
         p.fill(crags, 0xff1a0d20);
         p.stroke(cragsRim, 0xb2f87c34, 1.5f);
     };
@@ -1091,9 +1094,8 @@ final class ThemeArt {
 
         plume(78, H - 170);
         still(stillVolcano, 200, 1, artVolcano);
-        // 熔岩：先铺两层光晕，再画由亮黄渐变到暗红的熔岩带
-        still(stillGlow13, 200, 0.14f + 0.06f * pulse, artGlow13);
-        still(stillGlow7, 200, 0.25f + 0.08f * pulse, artGlow7);
+        // 熔岩：合并两层光晕为单次贴图，再画由亮黄渐变到暗红的熔岩带
+        still(stillGlow, 200, 0.25f + 0.08f * pulse, artGlow);
         still(stillRivers, 200, 1, artRivers);
         p.glowCircle(78, H - 170, 34 + 8 * pulse, Grad.glow(0xff9432), 0.90f);
         p.glowCircle(285, H - 106, 19 + 4 * (1 - pulse), Grad.glow(0xff842c), 0.76f);

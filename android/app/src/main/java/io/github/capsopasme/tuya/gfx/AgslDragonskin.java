@@ -39,15 +39,18 @@ half sd = ax.b * 2.0 - 1.0;
 half3 gl = uGlow.eval(fc * 0.25).rgb;
 half live = 1.0;
 half power = half(uPower);
+half4 c = sd > -0.20 ? uTex.eval(fc) : half4(0.0);
+half a = c.a;
 half n = vn(float2(fc.x * 0.036, fc.y * 0.016 - uT * 4.2));
 half3 fire = half3(0.0);
 half fa = 0.0;
-if (sd < 0.45) {
+if (a < 0.996 && sd < 0.45) {
 half n2 = vn(float2(fc.x * 0.058 + float(n) * 1.1, fc.y * 0.024 - uT * 6.4));
-half n3 = vn(float2(fc.x * 0.13, fc.y * 0.050 - uT * 9.5) + float(n2));
 float len = uFire * float(0.30 + 1.05 * n2 * (0.45 + 0.55 * n));
 half s1 = uAux.eval((fc + float2((float(n) - 0.5) * 24.0, -len)) * 0.5).b * 2.0 - 1.0;
 half s2 = uAux.eval((fc + float2((float(n2) - 0.5) * 16.0, -len * 0.45)) * 0.5).b * 2.0 - 1.0;
+if (s1 > -0.24 || s2 > -0.18) {
+half n3 = vn(float2(fc.x * 0.13, fc.y * 0.050 - uT * 9.5) + float(n2));
 half o = smoothstep(half(-0.24), half(0.16), s1) * smoothstep(half(0.12), half(0.62), n2 * 0.55 + n3 * 0.45);
 half i = smoothstep(half(-0.18), half(0.14), s2) * smoothstep(half(0.24), half(0.74), n2 * 0.5 + n3 * 0.5);
 fa = min(o * 0.74 + i * 0.5, half(1.0));
@@ -55,32 +58,46 @@ half heat = min(o * 0.42 + i * 0.72, half(1.0));
 fire = mix(half3(0.30, 0.17, 0.02), half3(0.86, 0.60, 0.12), smoothstep(half(0.15), half(0.60), heat));
 fire = mix(fire, half3(1.0, 0.93, 0.62), smoothstep(half(0.66), half(1.05), heat)) * fa;
 }
-half4 c = uTex.eval(fc);
-half a = c.a;
+}
 half3 col = half3(0.0);
 if (a > 0.004) {
 half3 rgb = c.rgb / max(a, half(0.02));
 half hot = smoothstep(half(0.22), half(0.60), rgb.g) * smoothstep(half(0.60), half(0.92), rgb.r);
-float3 N = float3(float2(ax.rg) * 2.0 - 1.0, 0.0);
-N.z = sqrt(max(0.05, 1.0 - dot(N.xy, N.xy)));
-float3 W = normalize(float3(N.x * uMir + uTilt.x, N.y + uTilt.y, N.z));
-float3 L = float3(-0.46, -0.60, 0.655);
-half dif = half(max(dot(W, L), 0.0));
+half3 N = half3(ax.rg * 2.0 - 1.0, 0.0);
+N.z = sqrt(max(half(0.05), half(1.0) - dot(N.xy, N.xy)));
+half3 W = normalize(half3(N.x * half(uMir) + half(uTilt.x), N.y + half(uTilt.y), N.z));
+const half3 L = half3(-0.46, -0.60, 0.655);
+const half3 H1 = half3(-0.252815, -0.329759, 0.909584);
+const half3 H2 = half3(0.607039, 0.236071, 0.758800);
+half dif = max(dot(W, L), half(0.0));
 half3 mat = rgb * (0.30 + 1.05 * dif);
-half sp = half(pow(max(dot(W, normalize(L + float3(0.0, 0.0, 1.0))), 0.0), 34.0));
-half sp2 = half(pow(max(dot(W, normalize(float3(0.72, 0.28, 0.9))), 0.0), 20.0));
+half nh1 = max(dot(W, H1), half(0.0));
+half nh1_2 = nh1 * nh1;
+half nh1_4 = nh1_2 * nh1_2;
+half nh1_8 = nh1_4 * nh1_4;
+half nh1_16 = nh1_8 * nh1_8;
+half sp = nh1_16 * nh1_16 * nh1_2;
+half nh2 = max(dot(W, H2), half(0.0));
+half nh2_2 = nh2 * nh2;
+half nh2_4 = nh2_2 * nh2_2;
+half nh2_8 = nh2_4 * nh2_4;
+half sp2 = nh2_8 * nh2_8 * nh2_4;
 mat += (half3(1.0, 0.88, 0.76) * (sp * 0.62) + half3(1.0, 0.30, 0.10) * (sp2 * 0.40)) * (1.0 - hot);
 float2 td = uSrc - fc;
 float dl = length(td);
-half hl = half(max(dot(N, normalize(float3(td, 90.0))), 0.0) * exp(-dl * 0.0052));
+half hl = max(dot(N, half3(normalize(float3(td, 90.0)))), half(0.0)) * half(exp(-dl * 0.0052));
 mat += half3(1.0, 0.26, 0.05) * (hl * hl * (0.32 + 0.75 * power));
-half rim = (1.0 - smoothstep(half(0.02), half(0.30), sd)) * half(smoothstep(0.35, 0.95, W.y * 0.6 + 0.55));
+half rim = (1.0 - smoothstep(half(0.02), half(0.30), sd)) * smoothstep(half(0.35), half(0.95), W.y * 0.6 + 0.55);
 mat += half3(1.0, 0.36, 0.07) * (rim * (0.30 + 0.50 * n));
+half3 mixed = mat;
+if (hot > 0.002) {
 half flow = vn(fc * 0.020 + float2(0.0, -uT * 1.6));
 half pulse = half(0.5 + 0.5 * sin(dl * 0.022 - uT * 6.5 + float(flow) * 5.0));
 half3 lava = rgb * (0.62 + 0.55 * pulse + 0.45 * power);
 lava = mix(lava, lava * half3(1.0, 0.62, 0.42), (1.0 - pulse) * 0.75);
-half3 body = gild(mix(mat, lava, hot));
+mixed = mix(mat, lava, hot);
+}
+half3 body = gild(mixed);
 body += half3(1.0, 0.86, 0.52) * (sp * 0.34 + sp2 * 0.10) * (1.0 - hot);
 col = min(body, half3(1.0)) * a;
 }

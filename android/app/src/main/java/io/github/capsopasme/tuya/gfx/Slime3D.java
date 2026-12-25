@@ -31,8 +31,9 @@ final class Slime3D {
     private final float[] m9 = new float[9], b9 = new float[9];
     private final float[] uni = new float[56];
     private final float[] wt = new float[SlimeArt.FACE_N], kk = new float[4];
-    private final float[] cor = new float[8];
-    private final Path bp = new Path();
+    private final float[] boundV = new float[12];
+    private int boundN;
+    private static final short[] FAN6 = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5};
 
     /** 被撞的那一下，身体往哪边歪 */
     private float hitDir = 1;
@@ -154,7 +155,7 @@ final class Slime3D {
             pack(d, g, body, px, lift, anchorDx);
             paint.setAlpha(Math.round(255 * Pen.clamp(alpha, 0, 1)));
             shader.setFloatUniform("u", uni);
-            c.drawPath(bp, paint);
+            c.drawVertices(Canvas.VertexMode.TRIANGLES, boundN * 2, boundV, 0, boundV, 0, null, 0, FAN6, 0, (boundN - 2) * 3, paint);
         } catch (RuntimeException e) {
             Log.w(TAG, "3D 史莱姆绘制失败，退回 2D", e);
             failed = true;
@@ -287,35 +288,26 @@ final class Slime3D {
         }
         float aa = Math.max(4f, px * 1.6f);
         float x0 = -xr - aa, x1 = xr + aa + 6f, y0 = yt - aa, y1 = yb + aa;
-        Path b = bp;
-        b.rewind();
+        float[] bv = boundV;
         if (E <= 0.01f && dl < 0.1f && Math.abs(lean) < 9f && sThick < 0.02f && splashK < 0.05f) {
             // 常规圆顶态削掉左上 / 右上空角（~20% 零画质损失片元剔除）
             float chX = 0.24f * (x1 - x0);
             float chY = 0.22f * (y1 - y0);
-            cor[0] = x0 + chX; cor[1] = y0;
-            cor[2] = x1 - chX; cor[3] = y0;
-            cor[4] = x1; cor[5] = y0 + chY;
-            cor[6] = x1; cor[7] = y1;
-            body.mapPoints(cor);
-            b.moveTo(cor[0], cor[1]);
-            b.lineTo(cor[2], cor[3]);
-            b.lineTo(cor[4], cor[5]);
-            b.lineTo(cor[6], cor[7]);
-            cor[0] = x0; cor[1] = y1;
-            cor[2] = x0; cor[3] = y0 + chY;
-            body.mapPoints(cor, 0, cor, 0, 2);
-            b.lineTo(cor[0], cor[1]);
-            b.lineTo(cor[2], cor[3]);
-            b.close();
+            bv[0] = x0 + chX; bv[1] = y0;
+            bv[2] = x1 - chX; bv[3] = y0;
+            bv[4] = x1;       bv[5] = y0 + chY;
+            bv[6] = x1;       bv[7] = y1;
+            bv[8] = x0;       bv[9] = y1;
+            bv[10] = x0;      bv[11] = y0 + chY;
+            body.mapPoints(bv, 0, bv, 0, 6);
+            boundN = 6;
         } else {
-            cor[0] = x0; cor[1] = y0; cor[2] = x1; cor[3] = y0; cor[4] = x1; cor[5] = y1; cor[6] = x0; cor[7] = y1;
-            body.mapPoints(cor);
-            b.moveTo(cor[0], cor[1]);
-            b.lineTo(cor[2], cor[3]);
-            b.lineTo(cor[4], cor[5]);
-            b.lineTo(cor[6], cor[7]);
-            b.close();
+            bv[0] = x0; bv[1] = y0;
+            bv[2] = x1; bv[3] = y0;
+            bv[4] = x1; bv[5] = y1;
+            bv[6] = x0; bv[7] = y1;
+            body.mapPoints(bv, 0, bv, 0, 4);
+            boundN = 4;
         }
 
         // 挑出权重最高的 3 张表情（零画质损失，着色器采样分支从 14 降至最多 3）
